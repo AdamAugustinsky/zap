@@ -5358,3 +5358,7 @@ msgstr "opencode"
 #: gnui (AI access)
 msgid "MCP"
 msgstr "MCP"
+
+#: gnui/ui/dialogs/newchat.go
+msgid "Type a name to save this contact"
+msgstr "输入名字以保存此联系人"

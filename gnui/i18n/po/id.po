@@ -5507,3 +5507,7 @@ msgstr "opencode"
 #: gnui (AI access)
 msgid "MCP"
 msgstr "MCP"
+
+#: gnui/ui/dialogs/newchat.go
+msgid "Type a name to save this contact"
+msgstr "Ketik nama untuk menyimpan kontak ini"

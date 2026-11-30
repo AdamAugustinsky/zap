@@ -5311,3 +5311,7 @@ msgstr ""
 #: gnui (AI access)
 msgid "MCP"
 msgstr ""
+
+#: gnui/ui/dialogs/newchat.go
+msgid "Type a name to save this contact"
+msgstr ""
