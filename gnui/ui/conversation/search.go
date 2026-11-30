@@ -454,6 +454,32 @@ func (p *Search) Width(e *screen.Env) float32 { return e.Pt(e.S.Settings.SearchP
 
 const fieldLabel = "chat search"
 
+// Toolbar puts the pane's title and dismissal in the same band as the other
+// inspectors. Back keeps the query when search covers a narrow conversation.
+func (p *Search) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
+	ic, label := p.closeIc, i18n.T("Close search")
+	if e.S.Panes.Covering {
+		ic, label = p.backIc, i18n.T("Back")
+	}
+	close := tb.Item(ic, label)
+	e.TabStop(screen.StopChatSearchClose, close.ID)
+	tb.BeginCustom("search title", ui.Pct(1))
+	k := e.K
+	k.NextPadding(theme.Space2, 0, 0, 0)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "title", ui.Pct(1), ui.Px(tb.Height()), 0)
+	k.NextWidth(ui.Pct(1))
+	rexui.Label(k.Kit, i18n.T("Search messages"), rexui.LabelOpts{Style: rexui.TextHeadline})
+	k.EndContainer()
+	tb.EndCustom()
+	if close.Clicked {
+		if e.S.Panes.Covering {
+			fold(e.S)
+		} else {
+			p.h.search.close(e.S)
+		}
+	}
+}
+
 // Build builds the pane at r.
 func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	if p.h == nil {
@@ -483,28 +509,6 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	c.NextGap(e.Pt(8))
 	c.NextPadding(e.Pt(16), e.Pt(12), e.Pt(16), e.Pt(12))
 	c.Push(c.Box(0, "top"))
-	c.NextSize(ui.Pct(1), ui.Px(e.Pt(32)))
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextGap(e.Pt(8))
-	c.Push(c.Box(0, "title row"))
-	if e.S.Panes.Covering {
-		// Over a narrow window the pane has the whole window: Back folds it
-		// away, the query kept for the header's Search.
-		back := rexui.IconButton(k, p.backIc, i18n.T("Back"), rexui.IconButtonOpts{Variant: rexui.IconBorderless})
-		e.TabStop(screen.StopChatSearchClose, back.ID)
-		if back.Clicked {
-			fold(e.S)
-		}
-	} else {
-		cl := rexui.IconButton(k, p.closeIc, i18n.T("Close search"), rexui.IconButtonOpts{Variant: rexui.IconBorderless})
-		e.TabStop(screen.StopChatSearchClose, cl.ID)
-		if cl.Clicked {
-			st.close(e.S)
-		}
-	}
-	rexui.Label(k, i18n.T("Search messages"), rexui.LabelOpts{Style: rexui.TextTitle3})
-	c.Pop()
 	p.n, p.up, p.down, p.enter = len(st.hits), false, false, false
 	c.NextSize(ui.Pct(1), ui.Children(1))
 	c.NextAxis(ui.AxisX)
@@ -519,7 +523,7 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	c.NextFieldCommander(p, "")
 	k.NextWidth(ui.Pct(1))
 	// named as its placeholder, keyed as fieldLabel
-	fs := rexui.SearchField(k, c.Fmt().Str(i18n.T("Search")).Str("###").Str(fieldLabel).String(), &st.buf, i18n.T("Search"), rexui.FieldOpts{})
+	fs := rexui.SearchField(k, c.Fmt().Str(i18n.T("Search")).Str("###").Str(fieldLabel).String(), &st.buf, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeLarge})
 	e.TabStopKey(screen.StopChatSearchField, fs.Key)
 	c.Pop()
 	if !st.day.none() {
@@ -542,14 +546,18 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	switch {
 	case len(bytes.TrimSpace(st.buf.Bytes())) == 0 && st.day.none():
 		name := a.Model.ChatName(ch)
-		c.NextSize(ui.Pct(1), ui.Children(1))
-		c.NextPadding(e.Pt(16), e.Pt(24), e.Pt(16), 0)
+		c.NextSize(ui.Pct(1), ui.Grow(1))
+		c.NextPadding(e.Pt(16), 0, e.Pt(16), 0)
 		c.NextAxis(ui.AxisY)
 		c.NextCross(ui.CrossCenter)
+		c.NextJustify(ui.JustifyCenter)
+		c.NextGap(e.Pt(12))
 		c.Push(c.Box(0, "hint"))
+		k.Icon(p.findIc, k.Theme().Colors[theme.Label3])
+		k.NextWidth(ui.Pct(1))
 		k.NextAlign(ui.AlignCenter)
 		rexui.LabelBytes(k, fillBytes(c.Fmt(), i18n.T("Search messages with {}"), "{}", name).Bytes(),
-			rexui.LabelOpts{Color: rexui.Of(theme.Label3), Wrap: true})
+			rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
 		c.Pop()
 	case len(st.hits) == 0 && st.pending:
 		c.NextSize(ui.Pct(1), ui.Children(1))

@@ -93,7 +93,7 @@ type Screen struct {
 	nav      base.ListNav
 	rowFocus bool
 	focusRef model.ChatRef
-	mirrors   []*mirror // by account, Serial
+	mirrors  []*mirror // by account, Serial
 
 	// what the chips show
 	counts      [6]int
@@ -756,7 +756,7 @@ func (s *Screen) searchField(e *screen.Env, a *state.Account) {
 	if c.FocusKey() == key {
 		c.NextFieldCommander(&s.cmdr, "")
 	}
-	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeLarge})
+	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search chats"), rexui.FieldOpts{Size: theme.SizeLarge})
 	e.TabStopKey(screen.StopSearch, fs.Key)
 }
 

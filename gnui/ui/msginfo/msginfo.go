@@ -484,6 +484,7 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	s.inBand = true
 	btn := tb.Item(h.ic, h.label)
+	e.TabStop(screen.StopInfoClose, btn.ID)
 	k, c := e.K, e.C()
 	tb.BeginCustom("message-info-title", ui.Children(1))
 	c.NextSize(ui.Children(1), ui.Px(tb.Height()))
@@ -529,11 +530,12 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 		k.BeginContainer(ui.AxisX, ui.CrossCenter, "header", ui.Pct(1), k.Fixed(headerPt), 0)
 		hit := ui.Px(k.Pt(ztheme.T.HitTool)) // a title row's item, as the toolbars'
 		k.NextSize(hit, hit)
-		closed := rexui.IconButton(k.Kit, ic, label, rexui.IconButtonOpts{Variant: rexui.IconBorderless}).Clicked
+		close := rexui.IconButton(k.Kit, ic, label, rexui.IconButtonOpts{Variant: rexui.IconBorderless})
+		e.TabStop(screen.StopInfoClose, close.ID)
 		rexui.Label(k.Kit, i18n.T("Message info"), rexui.LabelOpts{Style: rexui.TextTitle3})
 		k.EndContainer()
 		rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
-		if closed {
+		if close.Clicked {
 			s.closePane(e)
 		}
 	}
@@ -545,8 +547,8 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	} else {
 		k.NextSize(ui.Pct(1), widget.Fill)
 		v := k.BeginScroll(i18n.T("Receipts"), &s.scroll, base.ScrollVertical)
-		k.NextPadding(margin, 8, margin, 8)
-		k.NextGap(0)
+		k.NextPadding(margin, 12, margin, 16)
+		k.NextGap(12)
 		k.BeginContainer(ui.AxisY, ui.CrossStart, "content", ui.Pct(1), ui.Children(1), 0)
 		s.preview(e, r)
 		if s.m.direct {
@@ -583,7 +585,9 @@ func (s *Screen) preview(e *screen.Env, r screen.Rect) {
 		BubbleOpts: rexui.BubbleOpts{Variant: variant, Tail: true, ColumnW: colW, Name: i18n.T("Message")},
 		Styles:     &s.styles,
 	})
-	k.NextJustify(ui.JustifyEnd)
+	if s.m.fromMe {
+		k.NextJustify(ui.JustifyEnd)
+	}
 	k.NextGap(4)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "meta", ui.Pct(1), ui.Children(1), 0)
 	rexui.Label(k.Kit, s.m.clock, rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})
@@ -655,7 +659,11 @@ func (s *Screen) direct(e *screen.Env) {
 	if read {
 		stages[0].col = theme.Accent
 	}
+	card := rexui.BeginCard(k.Kit, "delivery details", rexui.CardOpts{Variant: rexui.CardBox})
 	for i, st := range stages {
+		if i > 0 {
+			rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
+		}
 		when := "—"
 		switch {
 		case st.reached && st.has && st.at > 0:
@@ -663,7 +671,6 @@ func (s *Screen) direct(e *screen.Env) {
 		case st.reached:
 			when = i18n.T("Time not recorded")
 		}
-		k.NextPadding(0, 4, 0, 0)
 		k.NextGap(8)
 		k.BeginContainer(ui.AxisX, ui.CrossStart, "stage "+itoa(i), ui.Pct(1), ui.Children(1), 0)
 		rexui.Label(k.Kit, "✓✓", rexui.LabelOpts{Style: rexui.TextBody, Color: rexui.Of(st.col)})
@@ -674,6 +681,7 @@ func (s *Screen) direct(e *screen.Env) {
 		k.EndContainer()
 		k.EndContainer()
 	}
+	rexui.EndCard(k.Kit, &card)
 }
 
 // group lists who played, read and received a group message.
@@ -697,7 +705,6 @@ func (s *Screen) group(e *screen.Env, a *state.Account) {
 	s.section(e, a, 1, i18n.T("Read by"), theme.Accent)
 	s.section(e, a, 2, i18n.T("Delivered to"), theme.Label2)
 	if r.remaining > 0 {
-		k.NextPadding(0, 12, 0, 0)
 		k.BeginContainer(ui.AxisX, ui.CrossStart, "remaining", ui.Pct(1), ui.Children(1), 0)
 		if s.remainText == "" || s.remainN != r.remaining || s.remainLang != i18n.Current() {
 			s.remainN, s.remainLang = r.remaining, i18n.Current()
@@ -720,9 +727,7 @@ func note(e *screen.Env, name, text string, top float32) {
 func (s *Screen) section(e *screen.Env, a *state.Account, sec int, title string, col theme.Role) {
 	k := e.K
 	list := s.r.sections[sec]
-	k.NextPadding(0, 12, 0, 0)
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisY, ui.CrossStart, "section "+itoa(sec), ui.Pct(1), ui.Children(1), 0)
+	card := rexui.BeginCard(k.Kit, title, rexui.CardOpts{Variant: rexui.CardBox})
 	k.NextGap(8)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "title", ui.Pct(1), ui.Children(1), 0)
 	rexui.Label(k.Kit, "✓✓", rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(col)})
@@ -732,12 +737,12 @@ func (s *Screen) section(e *screen.Env, a *state.Account, sec int, title string,
 		rexui.Label(k.Kit, i18n.T("No one yet"), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})
 	}
 	for i := range list {
-		s.row(e, a, sec, i, &list[i])
+		s.row(e, a, i, &list[i])
 	}
-	k.EndContainer()
+	rexui.EndCard(k.Kit, &card)
 }
 
-func (s *Screen) row(e *screen.Env, a *state.Account, sec, i int, rc *recipient) {
+func (s *Screen) row(e *screen.Env, a *state.Account, i int, rc *recipient) {
 	k := e.K
 	id := s.r.buf[rc.id.off : rc.id.off+rc.id.n]
 	k.NextGap(12)
@@ -746,7 +751,8 @@ func (s *Screen) row(e *screen.Env, a *state.Account, sec, i int, rc *recipient)
 	name := s.r.str(rc.name)
 	rexui.Avatar(k.Kit, strings.TrimPrefix(name, "~"), opts)
 	k.NextGap(2)
-	k.BeginContainer(ui.AxisY, ui.CrossStart, "text", ui.Children(1), ui.Children(1), 0)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "text", ui.Pct(1), ui.Children(1), 0)
+	k.NextWidth(ui.Pct(1))
 	rexui.Label(k.Kit, name, rexui.LabelOpts{Style: rexui.TextBody})
 	if rc.when.n > 0 {
 		rexui.Label(k.Kit, s.r.str(rc.when), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})

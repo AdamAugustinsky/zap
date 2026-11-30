@@ -112,16 +112,12 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 func (s *Screen) beginCard(e *screen.Env, r screen.Rect, tagline string) {
 	k := e.K
 	s.scroll.Begin(e, r, "Lock")
-	k.NextWidth(ui.Px(min(e.Pt(460), max(r.W-e.Pt(24), 0))))
+	k.NextWidth(ui.Px(min(e.Pt(376), max(r.W-e.Pt(24), 0))))
 	s.card = rexui.BeginCard(k.Kit, "card", rexui.CardOpts{Variant: rexui.CardBox})
-	k.NextPad(20)
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisY, ui.CrossCenter, "body", ui.Pct(1), ui.Children(1), 0)
-	login.Mark(e)
-	k.Space(4)
-	rexui.Label(k.Kit, "Zap", rexui.LabelOpts{Style: rexui.TextTitle1})
-	rexui.Label(k.Kit, tagline, rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
-	k.Space(8)
+	k.NextPad(16)
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "body", ui.Pct(1), ui.Children(1), 0)
+	login.Header(e, tagline)
 }
 
 func (s *Screen) endCard(e *screen.Env) {
@@ -165,6 +161,7 @@ func (s *Screen) password(e *screen.Env) {
 		rexui.Spinner(k.Kit, tr("Checking")+"###spin", rexui.SpinnerOpts{Size: theme.SizeSmall})
 	} else {
 		k.BeginDisabled(!ready)
+		k.NextWidth(ui.Pct(1))
 		if rexui.Button(k.Kit, tr("Unlock"), rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeLarge}).Clicked {
 			submit = true
 		}
@@ -173,7 +170,7 @@ func (s *Screen) password(e *screen.Env) {
 	if submit && ready {
 		s.submit(st)
 	}
-	k.Space(8)
+	rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
 	if rexui.Link(k.Kit, tr("Forgot password? Unlink this computer"), rexui.LinkOpts{}).Clicked {
 		s.forgot(st, true)
 	}

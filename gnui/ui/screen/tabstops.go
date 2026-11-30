@@ -56,6 +56,8 @@ const (
 	StopChannels     TabStop = 760
 	StopLabel        TabStop = 800
 	StopManageLabels TabStop = 900
+	StopEmptyNewChat TabStop = 910
+	StopEmptySearch  TabStop = 920
 )
 
 // shellStop reports whether stop is one the shell itself registers (the

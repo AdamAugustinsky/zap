@@ -346,8 +346,8 @@ func (s *Screen) fit(e *screen.Env, anchor [4]float32) float32 {
 // least height the picker takes, in points.
 const popRoomPt, minHeightPt = 28, 160
 
-// panel builds the picker's content, height pixels tall: the tab's body
-// over the tab strip.
+// panel builds the media tabs above their content. A reaction picker has
+// only emoji, so its message header takes the place of those tabs.
 func (s *Screen) panel(e *screen.Env, height float32) {
 	k := e.K
 	c := k.Context()
@@ -355,8 +355,21 @@ func (s *Screen) panel(e *screen.Env, height float32) {
 	k.NextGap(tabsGapPt)
 	k.BeginContainer(ui.AxisY, ui.CrossStart, "picker", ui.Px(e.Pt(widthPt+2*marginPt)), ui.Px(height), 0)
 
+	if !s.react.on {
+		c.NextSize(ui.Pct(1), ui.Children(1))
+		c.NextAxis(ui.AxisX)
+		c.NextJustify(ui.JustifyCenter)
+		c.Push(c.Box(0, "tabs"))
+		s.sel = int(s.tab) - 1
+		if rexui.SegmentedControl(k.Kit, i18n.T("Picker tab"), &s.sel, s.tabLabels(), rexui.SegmentedOpts{Role: rexui.SegmentedTabs}).Changed {
+			s.opened(e, state.Picker(s.sel+1))
+			e.S.Panes.Picker = s.tab
+		}
+		c.Pop()
+	}
+
 	k.NextGap(tabsGapPt)
-	k.BeginContainer(ui.AxisY, ui.CrossStart, "body", ui.Pct(1), ui.Pct(1), 0)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "body", ui.Pct(1), ui.Grow(1), 0)
 	var picked string
 	switch {
 	case s.react.on:
@@ -371,19 +384,6 @@ func (s *Screen) panel(e *screen.Env, height float32) {
 	}
 	k.EndContainer()
 
-	if !s.react.on {
-		// the tabs stay at the bottom
-		c.NextSize(ui.Pct(1), ui.Children(1))
-		c.NextAxis(ui.AxisX)
-		c.NextJustify(ui.JustifyCenter)
-		c.Push(c.Box(0, "tabs"))
-		s.sel = int(s.tab) - 1
-		if rexui.SegmentedControl(k.Kit, i18n.T("Picker tab"), &s.sel, s.tabLabels(), rexui.SegmentedOpts{Role: rexui.SegmentedTabs}).Changed {
-			s.opened(e, state.Picker(s.sel+1))
-			e.S.Panes.Picker = s.tab
-		}
-		c.Pop()
-	}
 	k.EndContainer()
 	if picked != "" {
 		s.choose(e, picked)

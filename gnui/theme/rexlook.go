@@ -6,27 +6,35 @@ import (
 	"gonativeui/theme/rex"
 )
 
-// ZapFast is Rex only (Superlogical's look) in WhatsApp's green: where
-// upstream and Messages fill with the accent, your bubbles and the open
-// chat's row, Rex lays the accent lightly over the pane, glass included, and
-// the text keeps its own colours. The recipes are rexui's, set once for every window before the
-// first frame.
+// The stock look uses a neutral window and selections. Outgoing messages
+// and primary actions carry Zap's green.
 func init() {
 	tuneRecipes()
 	rexui.BubbleLook.Outgoing = rexui.OfAlpha(gtheme.Accent, ownTint, ownTintDark)
 	rexui.BubbleLook.TextOut = rexui.Of(gtheme.Label)
-	rexui.ChatRowLook.Selected = rexui.OfAlpha(gtheme.Accent, rowTint, rowTintDark)
+	rexui.ChatRowLook.Selected = rexui.OfAlpha(gtheme.Label, 0.09, 0.12)
 	rexui.ChatRowLook.TitleSelected = rexui.Of(gtheme.Label)
 	rexui.ChatRowLook.PreviewSelected = rexui.Of(gtheme.Label2)
+	// The selected filter has stronger contrast than an ordinary chip. Its
+	// ink and fill follow the window's palette, including custom themes.
+	on := &rexui.ToggleOnLook
+	on.Fill = rexui.OfAlpha(gtheme.Label, 0.72, 0.72)
+	on.Label = rexui.Of(gtheme.ControlBackground)
+	on.FillPressed = rexui.OfAlpha(gtheme.Label, 0.84, 0.84)
+	on.LabelPressed = on.Label
 
-	// the titlebar's tabs: Rex's capsule and pill in the field's greens
-	// rather than its lilacs
+	rexui.SidebarLook.Symbol = rexui.Of(gtheme.Label2)
+	rexui.SidebarLook.Sel = rexui.OfAlpha(gtheme.Label, 0.12, 0.17)
+	rexui.SidebarLook.OnSel = rexui.Of(gtheme.Label)
+	rexui.AvatarLook.Palette = []gtheme.Role{gtheme.Gray, gtheme.Accent, gtheme.Brown}
+
+	// The titlebar tabs use the same neutral surfaces as the window.
 	rexui.TintTabs(&rexui.TabsRecipes[rexui.TabsRex], rexui.TabsTint{
-		Capsule: [2]uint32{0xDEE4E0, 0x282D2B}, CapsuleInactive: [2]uint32{0xDAE1DC, 0x252A28},
-		Pill: [2]uint32{0xFCFDFC, 0x343A37}, PillInactive: [2]uint32{0xF8FAF9, 0x303633},
-		Ink:  0x26302B,
-		Name: [2]uint32{0x575F5B, 0xA9B0AC}, Detail: [2]uint32{0x8B9490, 0x8C9591}, Chosen: [2]uint32{0x1C211F, 0xEEF1EF},
-		Sep: [2]uint32{0x848E89, 0xB3BCB7},
+		Capsule: [2]uint32{0xE1E1DE, 0x2C2D2D}, CapsuleInactive: [2]uint32{0xDDDEDA, 0x292A2A},
+		Pill: [2]uint32{0xFDFDFB, 0x393A3A}, PillInactive: [2]uint32{0xF9F9F7, 0x353636},
+		Ink:  0x2A2C2B,
+		Name: [2]uint32{0x595D5B, 0xAFB1AF}, Detail: [2]uint32{0x8F9390, 0x939694}, Chosen: [2]uint32{0x202221, 0xF0F1EE},
+		Sep: [2]uint32{0x898D89, 0xB7BAB7},
 	})
 }
 
@@ -48,24 +56,12 @@ func tuneMetrics(th *gtheme.Theme) {
 	th.SetDurations(gtheme.Durations{Micro: T.DurMicro, Short: T.DurShort, Standard: T.DurStandard, Long: T.DurLong, ExitScale: T.ExitScale})
 }
 
-// How much of the accent tints your bubbles and the open chat's row, in light
-// and in dark (where the same share reads fainter over the darker panes);
-// rexui's chosen toggles and segments take the row's.
-const (
-	ownTint, ownTintDark = 0.11, 0.22
-	rowTint, rowTintDark = 0.10, 0.18
-)
+// Outgoing bubbles keep a sage tint in both appearances.
+const ownTint, ownTintDark = 0.13, 0.18
 
-// Rex is ZapFast's stock theme: Rex in WhatsApp's colours. Its field is a
-// quiet grey with a trace of green in light, a near-neutral ink in dark
-// (flat across, so with transparency off the window is solid), and the accent is WhatsApp's green, as a Mac whose accent were set
-// to it: the default buttons, the badges, the focus ring, the selection and
-// the tints of your bubbles and of the open chat. The macOS roles' neutral
-// greys (fields, the window, menus, the selection without focus) would read
-// cold on the dark field, so in dark every grey that is opaque or nearly
-// takes its green, and the System ones among them keep it over the system's
-// colours (Theme.Own); labels, fills and lines stay the system's, and light
-// keeps macOS's own.
+// Rex is Zap's stock theme. The field is warm grey in light mode and
+// charcoal in dark mode. Standard macOS label and separator roles keep
+// their system contrast.
 func Rex() *gtheme.Theme {
 	th := rex.ThemeWithField(field)
 	tuneMetrics(th)
@@ -76,18 +72,16 @@ func Rex() *gtheme.Theme {
 	// a pane and what is raised over it are the dark field's surfaces
 	d[gtheme.Pane], d[gtheme.Raised] = darkPane, darkRaised
 
-	// WhatsApp's green is the accent whatever the system's is, its deeper
-	// one in light under white text and its own under dark text in dark, as
-	// WhatsApp pairs them; links are green too, deep enough to read on the
-	// bubbles (4.5:1 on both, measured by Zap's QA)
 	th.SetAccent(accentLight, accentDark)
-	th.Roles[0][gtheme.Link], d[gtheme.Link] = 0x00705BFF, 0x88E6C3FF
+	// Text-entry rings sit outside the field, on the pane or group box.
+	th.Roles[0][gtheme.FocusRing] = gtheme.WithAlpha(accentLight, 0.72)
+	d[gtheme.FocusRing] = gtheme.WithAlpha(accentDark, 0.64)
+	th.Roles[0][gtheme.Link], d[gtheme.Link] = 0x375F50FF, 0xB1CBBDFF
 	return th
 }
 
-// The accent is WhatsApp's green: its web app's #008069 in light (white
-// reads on it at 4.9:1, on #00A884 at 3:1) and #00A884 in dark.
-const accentLight, accentDark = 0x008069FF, 0x00A884FF
+// The primary accent is deep pine on light surfaces and sage on dark ones.
+const accentLight, accentDark = 0x416650FF, 0x90AF9AFF
 
 // Accent is Zap's own accent, in dark or in light: what a space without a
 // colour of its own shows (the spaces' crossfade goes through it).
@@ -101,40 +95,23 @@ func Accent(dark bool) uint32 {
 // The fields' base colours (the Field role: rings and backdrops drawn on
 // it), and the dark panes'.
 const (
-	lightField = 0xE6E9E7FF
-	darkField  = 0x181B1AFF
-	darkPane   = 0x212524FF
-	darkRaised = 0x2A2F2DFF
+	lightField = 0xEAEAE7FF
+	darkField  = 0x1C1D1DFF
+	darkPane   = 0x262727FF
+	darkRaised = 0x303131FF
 )
 
-// field is the window background: in light a mint, greener toward the left
-// edge, that turns to WhatsApp's chat beige (#EFEAE2) toward the bottom; in
-// dark a green ink, lifted toward the teal at the top, and the glass of the
-// unfocused panes the same ink, lighter.
+// Only the top edge lifts slightly. Unfocused glass sits on the same
+// neutral field as the focused pane.
 var field = rex.FieldColors{
-	// Flat across, a few shades down: a solid window, not a wash.
 	Light: []rex.FieldStop{
-		{Y: 0, Mid: 0xF4F6F5, Left: 0xF4F6F5, Right: 0xF4F6F5},
-		{Y: 6, Mid: 0xEBEEEC, Left: 0xEBEEEC, Right: 0xEBEEEC},
-		{Y: 40, Mid: 0xE8EBE9, Left: 0xE8EBE9, Right: 0xE8EBE9},
-		{Y: 160, Mid: 0xE6E9E7, Left: 0xE6E9E7, Right: 0xE6E9E7},
-		{Y: 520, Mid: 0xE6E8E6, Left: 0xE6E8E6, Right: 0xE6E8E6},
-		{Y: 900, Mid: 0xE7E8E5, Left: 0xE7E8E5, Right: 0xE7E8E5},
-		{Y: 1278, Mid: 0xE9E9E6, Left: 0xE9E9E6, Right: 0xE9E9E6},
+		{Y: 0, Mid: 0xF2F2F0, Left: 0xF2F2F0, Right: 0xF2F2F0},
+		{Y: 80, Mid: 0xEAEAE7, Left: 0xEAEAE7, Right: 0xEAEAE7},
 	},
 	Dark: []rex.FieldStop{
-		{Y: 0, Mid: 0x242827, Left: 0x242827, Right: 0x242827},
-		{Y: 6, Mid: 0x202423, Left: 0x202423, Right: 0x202423},
-		{Y: 40, Mid: 0x1D2120, Left: 0x1D2120, Right: 0x1D2120},
-		{Y: 160, Mid: 0x1B1F1E, Left: 0x1B1F1E, Right: 0x1B1F1E},
-		{Y: 520, Mid: 0x191C1B, Left: 0x191C1B, Right: 0x191C1B},
-		{Y: 900, Mid: 0x181B1A, Left: 0x181B1A, Right: 0x181B1A},
-		{Y: 1278, Mid: 0x181B1A, Left: 0x181B1A, Right: 0x181B1A},
+		{Y: 0, Mid: 0x252626, Left: 0x252626, Right: 0x252626},
+		{Y: 80, Mid: 0x1C1D1D, Left: 0x1C1D1D, Right: 0x1C1D1D},
 	},
-	DarkGlass: 0x2B302E,
-	// the dark ink's green on every opaque grey: a grey's red, green and
-	// blue as the dark panes have them (#262A28 for #282828)
-	DarkCast: [3]float32{0.98, 1.02, 1.0},
-	// over the glass (Settings.Transparency): a quiet grey-green
-	Scrim: [2]uint32{0xEAEEEB, 0x181B1A},
+	DarkGlass: 0x2D2E2E,
+	Scrim:     [2]uint32{0xEBEBE8, 0x1C1D1D},
 }

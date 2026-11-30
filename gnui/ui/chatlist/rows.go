@@ -209,8 +209,8 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	col := c.BoxKeyed(0, ui.KeyN(p.Key, 20), nil)
 	c.Push(col)
 	ts := &r.Styles[theme.StyleHeadline]
-	if !unread {
-		ts = &r.Styles[theme.StyleBodySemibold]
+	if !unread && !selected {
+		ts = &r.Styles[theme.StyleBody]
 	}
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)

@@ -23,8 +23,8 @@ import (
 
 // Layout, in points (zf:src/ui/conversation.rs:1326-1941).
 const (
-	marginPt = 8 // the band's inset at the sides and the bottom
-	stripGap = 8 // from a strip (reply, edit) to the field
+	marginPt = 12 // the band's inset at the sides and the bottom
+	stripGap = 8  // from a strip (reply, edit) to the field
 	maxText  = 65536
 	// composingTimeout is how long typing pauses before "typing…" stops
 	// (zf:src/app.rs:161).
@@ -353,7 +353,7 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	theme.At(c, r.X, r.Y, r.W, r.H)
 	c.NextAxis(ui.AxisY)
 	m := e.Pt(marginPt)
-	c.NextPadding(m, 0, m, m)
+	c.NextPadding(m, e.Pt(theme.Space1), m, m)
 	c.NextGap(e.Pt(stripGap))
 	c.NextSize(ui.Px(r.W), ui.Children(1))
 	c.Push(c.BoxKeyed(base.Floating, s.bandKey, nil))

@@ -90,10 +90,9 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// In the smallest window the card scrolls, and the QR code comes whole into
-// view at 260 pt, not scaled down.
+// A stacked card scrolls the complete QR code into view at its scan size.
 func TestTheQRCodeScrollsWholeIntoViewInTheSmallestWindow(t *testing.T) {
-	r := newRigAt(t, 600, 400)
+	r := newRigAt(t, 480, 400)
 	r.emit(t, unlinked("2@abcdef,ghij=="))
 	qrBox := func() [4]float32 { return r.Must(ui.RoleImage, "Link this computer").Bounds }
 	if b := qrBox(); b[3] <= 400 {
@@ -107,5 +106,19 @@ func TestTheQRCodeScrollsWholeIntoViewInTheSmallestWindow(t *testing.T) {
 	}
 	if !whole {
 		t.Errorf("scrolling never brought the whole QR code into view; it is at %v", qrBox())
+	}
+}
+
+// At the minimum supported desktop size the English directions fit beside the
+// code. Both the full-size code and the alternate link are immediately usable.
+func TestCompactWindowShowsTheWholeQRAndAlternateLink(t *testing.T) {
+	r := newRigAt(t, 600, 400)
+	r.emit(t, unlinked("2@abcdef,ghij=="))
+	r.Frames(6)
+	code := r.Must(ui.RoleImage, "Link this computer").Bounds
+	link := r.Must(ui.RoleLink, "Link with phone number instead").Bounds
+	if code[2]-code[0] != qrSide || code[3]-code[1] != qrSide || code[3] > 400 || code[1] < 0 ||
+		link[2] > code[0] || link[3] > 400 || link[1] < 0 {
+		t.Fatalf("expected a fully visible code and link, got %v and %v", code, link)
 	}
 }

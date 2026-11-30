@@ -174,6 +174,20 @@ func TestNewChatOpensTheChosenChat(t *testing.T) {
 	}
 }
 
+func TestNewChatReturnRequiresOneMatchingContact(t *testing.T) {
+	r := newRig(t, baseEvents()...)
+	r.open(state.Dialog{Kind: state.DialogNewChat})
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(2))
+	if !r.s.Dialog.Open() {
+		t.Fatal("Return opened a chat before the search identified a person")
+	}
+	r.typeInto("Search contacts", "grace")
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(2))
+	if r.s.Dialog.Open() || r.a.Open != r.ref("2@s.whatsapp.net") {
+		t.Fatal("Return did not open the matching chat")
+	}
+}
+
 // DL-006: a number is formatted with its country code; anything else is
 // refused with the reason; the phone checkbox needs a name and is remembered.
 func TestNewContactNumberAndPhoneChoice(t *testing.T) {

@@ -62,6 +62,29 @@ func TestSearchFindsSettings(t *testing.T) {
 	}
 }
 
+// A category narrows the desktop form. Search is global, and choosing a
+// category from search cancels the query before showing that section.
+func TestSettingsCategoryAndGlobalSearch(t *testing.T) {
+	r := newRig(t, 760, 640, nil)
+	connect(r)
+	r.click(ui.RoleListItem, "Notifications")
+	if !r.has(ui.RoleSwitch, "Desktop notifications") || r.has(ui.RoleSwitch, "Enter sends") {
+		t.Fatal("the Notifications category did not narrow the form")
+	}
+	r.Play(widgettest.Click(ui.RoleSearchField, "Search settings"), widgettest.Type("Enter sends"), widgettest.Idle(2))
+	if !r.has(ui.RoleSwitch, "Enter sends") {
+		t.Fatal("search did not find a setting outside Notifications")
+	}
+	r.click(ui.RoleListItem, "Appearance")
+	if r.scr.query.Len() != 0 || !r.has(ui.RoleComboBox, "Font") || r.has(ui.RoleSwitch, "Enter sends") {
+		t.Fatal("choosing Appearance did not replace the search with its settings")
+	}
+	r.click(ui.RoleListItem, "All")
+	if !r.has(ui.RoleSwitch, "Enter sends") || !r.has(ui.RoleComboBox, "Font") {
+		t.Fatal("All did not restore the full form")
+	}
+}
+
 // SE-003: found in the interface language and in English; accents fold.
 func TestSearchInTheInterfaceLanguage(t *testing.T) {
 	i18n.SetLocale(i18n.German)

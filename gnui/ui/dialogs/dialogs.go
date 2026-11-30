@@ -143,7 +143,9 @@ func width(k state.DialogKind, window float32) float32 {
 		return shortcutsWidth(window)
 	case state.DialogLabels:
 		return 460
-	case state.DialogNewChat, state.DialogForward, state.DialogCreatePoll, state.DialogSendLocation, state.DialogStickerPack:
+	case state.DialogNewChat, state.DialogNewContact, state.DialogCreatePoll:
+		return min(420, window-32)
+	case state.DialogForward, state.DialogSendLocation, state.DialogStickerPack:
 		return 420
 	case state.DialogPollResults, state.DialogInteractiveList:
 		return min(420, max(window-64, 180))

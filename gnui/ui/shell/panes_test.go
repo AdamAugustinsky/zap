@@ -89,6 +89,24 @@ func (p *paneRig) open(id string) {
 	p.frames()
 }
 
+func TestEmptyConversationOpensNewChatAndSearch(t *testing.T) {
+	p := newPaneRig(t, 900)
+	p.r.Play(widgettest.Click(ui.RoleButton, "New chat"))
+	if p.s.Dialog.Kind != state.DialogNewChat {
+		t.Fatal("New chat did not open the contact picker")
+	}
+	p.s.CloseDialog()
+	p.s.Panes.ListHidden = true
+	p.frames()
+	if _, ok := p.r.Find(ui.RoleLabel, "Select a chat on the left."); ok {
+		t.Error("the empty pane points to the hidden list")
+	}
+	p.r.Play(widgettest.Click(ui.RoleButton, "Search everything"))
+	if !p.s.Spotlight {
+		t.Fatal("Search everything did not open the global search")
+	}
+}
+
 // The list is as wide as the settings say, within 260 to 520 points, and
 // goes with ⌘B; the side pane takes its width beside an open chat, leaving
 // the conversation at least 320 points.

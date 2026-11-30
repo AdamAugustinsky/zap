@@ -120,7 +120,16 @@ func (s *Screen) Build(e *screen.Env) {
 	k := e.K
 	s.pal.Show(string(st.Req.SpotlightText)) // opens it, and adds what a key typed
 	st.Req.SpotlightText = st.Req.SpotlightText[:0]
-	p, ok := rexui.BeginPalette(k.Kit, i18n.T("Search everything")+"###spotlight", &s.pal, rexui.PaletteOpts{Placeholder: i18n.T("Chats, people, messages, files")})
+	// Keep the search field and its keyboard hints in view even when the
+	// window is short. Only the results between them should scroll.
+	_, height := e.C().Size()
+	windowPt := float32(height) / k.Scale()
+	top := min(rexui.PaletteLook.Top, windowPt/10)
+	p, ok := rexui.BeginPalette(k.Kit, i18n.T("Search everything")+"###spotlight", &s.pal, rexui.PaletteOpts{
+		Placeholder: i18n.T("Chats, people, messages, files"),
+		Top:         top,
+		MaxHeight:   min(rexui.PaletteLook.MaxHeight, max(rowPt, windowPt-top-104)),
+	})
 	if !ok { // a click outside closed it
 		s.close(e)
 		return

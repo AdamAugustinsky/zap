@@ -33,12 +33,13 @@ func (s *Screen) boost(e *screen.Env, a *state.Account) {
 	if s.boostOpen {
 		c.NextSemState(ui.SemExpanded)
 	}
-	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), k.Fixed(36), 0, nil)
+	c.NextBG(theme.WithAlpha(k.Theme().Colors[theme.Label], 0.06*p.Hot))
+	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), k.Fixed(32), ui.DrawBackground, nil)
 	k.NextWidth(widget.Fill)
 	c.NextSize(ui.Pct(1), ui.Px(k.Pt(18)))
-	c.NextFont(s.font(e, 13.5, 400))
-	c.NextTextColor(th.Colors[theme.Label2])
-	c.BoxKeyed(ui.DrawText, ui.KeyN(p.Key, 1), base.StrBytes(p.Name))
+	c.NextFont(k.Theme().Styles[theme.StyleBodySemibold].Font)
+	c.NextTextColor(th.Colors[theme.Label])
+	c.BoxKeyed(ui.DrawText|ui.FadeOverflowX, ui.KeyN(p.Key, 1), base.StrBytes(p.Name))
 	chev := s.ic.chevronRight
 	if s.boostOpen {
 		chev = s.ic.chevronDown

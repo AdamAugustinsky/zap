@@ -49,6 +49,7 @@ type stickerState struct {
 	shelfDir string // the pack, for shelfPack
 
 	search   ui.TextBuffer
+	focus    bool // focus the search when the media tab opens
 	cmd      fieldCmd
 	found    []string
 	foundFor string
@@ -75,6 +76,7 @@ func (st *stickerState) init() {
 
 func (st *stickerState) reset() {
 	st.search.Reset()
+	st.focus = true
 }
 
 // apply takes a Stickers event (zf:src/app.rs, Event::Stickers): rows in
@@ -171,7 +173,11 @@ func (s *Screen) stickerBody(e *screen.Env) {
 	st.cmd = fieldCmd{}
 	c.NextFieldCommander(&st.cmd, "")
 	search := i18n.T("Search by emoji, word, or pack")
-	rexui.SearchField(k.Kit, search, &st.search, search, rexui.FieldOpts{})
+	field := rexui.SearchField(k.Kit, search, &st.search, search, rexui.FieldOpts{})
+	if st.focus {
+		k.Focus(field.Key)
+		st.focus = false
+	}
 	if st.cmd.esc {
 		s.wantClose = true
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gonativeui/app"
+	"gonativeui/rexui"
 	gtheme "gonativeui/theme"
 	"gonativeui/ui"
 	"gonativeui/widget"
@@ -131,6 +132,35 @@ func TestChoiceSetsTheModeAndThePalette(t *testing.T) {
 				t.Errorf("Bubble(true) = %08X, want %08X", got, tc.bubbleOut)
 			}
 		})
+	}
+}
+
+// Stock selections, links and keyboard focus share a muted palette. Check
+// their contrast on the surfaces that actually sit behind them.
+func TestStockControlContrast(t *testing.T) {
+	defer func() { cur = initialTheme() }()
+	for _, choice := range []state.Theme{state.ThemeLight, state.ThemeDark} {
+		r := open(t, NewIn("", false), newState(choice), choice == state.ThemeDark, 1)
+		r.settle(t)
+		look := r.k.Theme()
+		c := &look.Colors
+		pane := c[gtheme.Pane]
+		for _, pair := range []struct {
+			name      string
+			ink, fill uint32
+			min       float64
+		}{
+			{"primary action", c[gtheme.OnAccent], c[gtheme.Accent], 4.5},
+			{"active filter", rexui.ToggleOnLook.Label.RGBA(look), rexui.ToggleOnLook.Fill.RGBA(look), 4.5},
+			{"sidebar selection", rexui.SidebarLook.OnSel.RGBA(look), rexui.SidebarLook.Sel.RGBA(look), 4.5},
+			{"outgoing link", c[gtheme.Link], rexui.BubbleLook.Outgoing.RGBA(look), 4.5},
+			{"focus on pane", c[gtheme.FocusRing], pane, 3},
+			{"focus on form", c[gtheme.FocusRing], c[gtheme.GroupBox], 3},
+		} {
+			if got := gtheme.ContrastOn(pair.ink, pair.fill, pane); got < pair.min {
+				t.Errorf("theme %v: %s contrast %.2f, want at least %.1f", choice, pair.name, got, pair.min)
+			}
+		}
 	}
 }
 

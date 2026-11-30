@@ -133,22 +133,33 @@ func (s *Screen) overview(e *screen.Env, a *state.Account, r screen.Rect) {
 	contentPt := r.W/scale - 2*ztheme.T.InfoMargin - 17
 	k.NextSize(ui.Pct(1), widget.Fill)
 	v := k.BeginScroll(i18n.T("Chat info"), &s.scroll, base.ScrollVertical)
-	k.NextPadding(ztheme.T.InfoMargin, 12, ztheme.T.InfoMargin, 12)
-	k.NextGap(8)
+	k.NextPadding(ztheme.T.InfoMargin, 20, ztheme.T.InfoMargin, 16)
+	k.NextGap(16)
 	k.BeginContainer(ui.AxisY, ui.CrossCenter, "content", ui.Pct(1), ui.Children(1), 0)
 
 	c.BeginSelection(&s.sel, ui.ScopeOpts{Text: s})
-	s.identity(e, a, contentPt)
+	k.NextGap(8)
+	k.BeginContainer(ui.AxisY, ui.CrossCenter, "identity", ui.Pct(1), ui.Children(1), 0)
+	s.identity(e, a)
 	s.actions(e, a)
+	k.EndContainer()
 	s.description(e)
-	if s.allowed(a) {
-		s.mediaRow(e, a, contentPt)
+	media := s.allowed(a)
+	if media || s.v.hasChat {
+		card := rexui.BeginCard(k.Kit, "chat details", rexui.CardOpts{Variant: rexui.CardBox})
+		if media {
+			s.mediaRow(e, a, contentPt-2*rexui.CardLook.Pad)
+		}
+		if s.v.hasChat {
+			if media {
+				rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
+			}
+			s.boost(e, a)
+		}
+		rexui.EndCard(k.Kit, &card)
 	}
 	if s.v.hasChat && !s.v.locked && !s.v.channel {
 		s.ai(e, a)
-	}
-	if s.v.hasChat {
-		s.boost(e, a)
 	}
 	if s.v.group && s.v.members > 0 {
 		s.members(e, a, r)
@@ -207,11 +218,11 @@ func (s *Screen) picture(e *screen.Env, a *state.Account, size float32) (img.Han
 }
 
 // identity is the picture, name and details.
-func (s *Screen) identity(e *screen.Env, a *state.Account, contentPt float32) {
+func (s *Screen) identity(e *screen.Env, a *state.Account) {
 	k := e.K
 	c := e.C()
 	r := k.Theme()
-	photo := min(max(0.55*contentPt, 120), 200)
+	const photo = 96
 	name := model.S(s.v.name)
 	handle, hasPic := s.picture(e, a, photo)
 	saving := s.isSaving(s.jid[:s.jidN])

@@ -43,7 +43,17 @@ func TestEscapeClosesThePicker(t *testing.T) {
 // toggle (state.Panes.Picker) does as well.
 func TestTheTabsSwitchTheBody(t *testing.T) {
 	r := newRig(t)
+	r.s.Settings.GiphyKey = []byte("demo-key")
 	r.open(state.PickerEmoji)
+	r.Click(ui.RoleTab, "GIF")
+	r.Frames(2)
+	r.Type("frogs")
+	r.Key(ui.KeyEnter, 0)
+	r.Frames(2)
+	searches := r.sent(abi.CommandTagSearchGifs)
+	if len(searches) == 0 || string(searches[len(searches)-1].SearchGifs.Query) != "frogs" {
+		t.Fatal("switching to GIF did not direct typing and Return to GIF search")
+	}
 	r.Click(ui.RoleTab, "Stickers")
 	r.Frames(2)
 	if r.s.Panes.Picker != state.PickerStickers {
@@ -51,6 +61,11 @@ func TestTheTabsSwitchTheBody(t *testing.T) {
 	}
 	if _, ok := r.Find(ui.RoleSearchField, "Search by emoji, word, or pack"); !ok {
 		t.Error("no sticker search")
+	}
+	r.Type("frogs")
+	r.Frames(2)
+	if _, ok := r.Find(ui.RoleLabel, "No stickers match your search."); !ok {
+		t.Error("switching to Stickers did not direct typing to sticker search")
 	}
 	if len(r.sent(abi.CommandTagRecentStickers)) != 1 {
 		t.Errorf("opening the stickers asked for them %d times", len(r.sent(abi.CommandTagRecentStickers)))

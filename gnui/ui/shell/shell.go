@@ -847,7 +847,7 @@ func (sh *Shell) chatIn(a *state.Account, r [4]float32, open bool, i int) {
 	sh.header(tb, sh.chatLabel[min(i, len(sh.chatLabel)-1)], "Zap", r)
 	if open && conv != nil {
 		conv.Toolbar(e, tb)
-	} else {
+	} else if open {
 		tb.Title()
 	}
 	tb.End()
@@ -989,9 +989,7 @@ func paneName(p state.Pane) string {
 	return "Message info"
 }
 
-// empty is the conversation pane with no chat open (zf:src/ui/conversation.rs:
-// 274-315): the logo, ZapFast, where the chats are, and the shortcut hint
-// while the hints show. Upstream draws the two middle lines untranslated.
+// empty gives the unselected conversation a route into an existing or new chat.
 func (sh *Shell) empty(r screen.Rect) {
 	s, e, k := sh.S, &sh.env, sh.env.K
 	c, rr := k.Context(), k.Theme()
@@ -1000,35 +998,65 @@ func (sh *Shell) empty(r screen.Rect) {
 	if a := s.Acct(); a == nil || a.Model.Chats.Len() == 0 {
 		msg = i18n.T("Your chats appear on the left as they load.")
 	}
+	if s.Panes.ListHidden {
+		msg = ""
+	}
 	c.NextSize(ui.Px(r.W), ui.Px(r.H))
 	c.NextAxis(ui.AxisY)
 	c.NextCross(ui.CrossCenter)
 	c.NextJustify(ui.JustifyCenter)
-	c.NextPadding(0, 0, 0, e.Pt(60)) // upstream's centre is 30 pt up
 	c.NextRole(ui.RoleGroup)
 	c.NextSemName("Zap")
 	c.NextSemValueBytes(base.StrBytes(msg))
 	c.Push(c.Box(0, "empty column"))
-	d := e.Pt(72)
-	c.NextSize(ui.Px(d), ui.Px(d))
-	c.NextBG(rr.Colors[theme.Fill2])
-	c.NextRadius(d / 2)
-	c.NextAxis(ui.AxisY)
-	c.NextCross(ui.CrossCenter)
-	c.NextJustify(ui.JustifyCenter)
-	c.Push(c.Box(ui.DrawBackground, "logo"))
-	k.Icon(sh.ic.logo, rr.Colors[theme.Label3])
-	c.Pop()
-	c.NextSize(ui.Px(1), ui.Px(e.Pt(12)))
-	c.Box(0, "logo gap")
+	if r.H >= e.Pt(220) {
+		d := e.Pt(64)
+		c.NextSize(ui.Px(d), ui.Px(d))
+		c.NextBG(rexui.ChatRowLook.Selected.RGBA(rr))
+		c.NextRadius(d / 2)
+		c.NextAxis(ui.AxisY)
+		c.NextCross(ui.CrossCenter)
+		c.NextJustify(ui.JustifyCenter)
+		c.Push(c.Box(ui.DrawBackground, "logo"))
+		k.Icon(sh.ic.logo, rr.Colors[theme.Accent])
+		c.Pop()
+		c.NextSize(ui.Px(1), ui.Px(e.Pt(12)))
+		c.Box(0, "logo gap")
+	}
 	rexui.Label(k.Kit, "Zap", rexui.LabelOpts{Style: rexui.TextLargeTitle})
-	c.NextSize(ui.Px(1), ui.Px(e.Pt(4)))
-	c.Box(0, "title gap")
-	rexui.Label(k.Kit, msg, rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
+	if msg != "" {
+		k.NextWidth(ui.Pct(1))
+		k.NextAlign(ui.AlignCenter)
+		rexui.Label(k.Kit, msg, rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
+	}
+	c.NextSize(ui.Px(1), ui.Px(e.Pt(16)))
+	c.Box(0, "action gap")
+	create, search := i18n.T("New chat"), i18n.T("Search everything")
+	font := rr.Sizes[theme.SizeLarge].Font.Font
+	axis := ui.AxisX
+	if k.TextWidth(font, create)+k.TextWidth(font, search)+e.Pt(80) > r.W {
+		axis = ui.AxisY
+	}
+	k.NextGap(theme.Space2)
+	k.BeginContainer(axis, ui.CrossCenter, "chat actions", ui.Children(1), ui.Children(1), 0)
+	start := rexui.Button(k.Kit, create, rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeLarge})
+	e.TabStop(screen.StopEmptyNewChat, start.ID)
+	if start.Clicked {
+		s.OpenDialog(state.Dialog{Kind: state.DialogNewChat})
+	}
+	find := rexui.Button(k.Kit, search, rexui.ButtonOpts{Size: theme.SizeLarge})
+	e.TabStop(screen.StopEmptySearch, find.ID)
+	if find.Clicked {
+		s.Spotlight = true
+		s.Touch()
+	}
+	k.EndContainer()
 	if s.Settings.ShowShortcutHints {
 		c.NextSize(ui.Px(1), ui.Px(e.Pt(8)))
 		c.Box(0, "hint gap")
-		rexui.Label(k.Kit, sh.emptyHint(), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label3)})
+		k.NextWidth(ui.Pct(1))
+		k.NextAlign(ui.AlignCenter)
+		rexui.Label(k.Kit, sh.emptyHint(), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), Wrap: true})
 	}
 	c.Pop()
 	e.End()
@@ -1382,6 +1410,13 @@ func (sh *Shell) count(a *state.Account) {
 	}
 }
 
+var currentDestination = func() rexui.ButtonRecipe {
+	recipe := rexui.IconButtonRecipes[rexui.IconBorderless]
+	recipe.Label = rexui.Of(theme.Accent)
+	recipe.LabelPressed = recipe.Label
+	return recipe
+}()
+
 // dest builds one destination: its icon on a plate that is lit while the
 // window shows it, with tip as its tooltip ("": the name); Archived carries
 // how many archived chats are unread.
@@ -1398,9 +1433,11 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 	c.NextJustify(ui.JustifyCenter)
 	c.NextRadius(plate / 2) // round, as Rex's icon buttons
 	flags := ui.Flags(0)
+	opts := rexui.IconButtonOpts{Variant: rexui.IconBorderless, Size: theme.SizeLarge}
 	if lit {
-		c.NextBG(r.Colors[theme.Fill2])
+		c.NextBG(rexui.ChatRowLook.Selected.RGBA(r))
 		flags = ui.DrawBackground
+		opts.Recipe = &currentDestination
 	}
 	c.Push(c.Box(flags, "plate"))
 	var st ui.SemState
@@ -1409,7 +1446,7 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 	}
 	c.NextSemState(st)
 	k.NextSize(ui.Px(plate), ui.Px(plate)) // the whole plate answers, not its glyph
-	sig := rexui.IconButton(k.Kit, ic, name, rexui.IconButtonOpts{Variant: rexui.IconBorderless, Size: theme.SizeLarge})
+	sig := rexui.IconButton(k.Kit, ic, name, opts)
 	if tip == "" {
 		tip = name
 	}

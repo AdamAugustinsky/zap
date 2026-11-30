@@ -7,6 +7,7 @@ import (
 
 	"gonativeui/img"
 	"gonativeui/rexui"
+	"gonativeui/theme"
 	"gonativeui/ui"
 	"gonativeui/widget"
 	"gonativeui/widget/base"
@@ -131,8 +132,7 @@ func listHeight(e *screenEnv, rowPt float32) float32 {
 
 func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	k, c, n := e.K, e.C(), &s.chat
-	addContact := rexui.Button(k.Kit, i18n.T("Add contact"), rexui.ButtonOpts{}).Clicked
-	sig := rexui.SearchField(k.Kit, i18n.T("Search contacts"), &n.search, i18n.T("Search contacts"), rexui.FieldOpts{})
+	sig := rexui.SearchField(k.Kit, i18n.T("Search contacts"), &n.search, i18n.T("Search name or number"), rexui.FieldOpts{Size: theme.SizeLarge})
 	if s.age == 2 {
 		c.SetFocus(sig.Key)
 	}
@@ -148,35 +148,32 @@ func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	if self {
 		total++
 	}
+	var pick *contactRow
 	if total == 0 {
 		para(k, i18n.T("No matching contacts"), rexui.TextCallout, secondary)
-	}
-	const rowPt = 56
-	k.NextHeight(k.Fixed(min(listHeight(e, rowPt), float32(max(total, 1))*rowPt+6)))
-	v := k.BeginScroll("new-chat-contacts", &s.scroll, widget.ScrollVertical)
-	first, last := c.ListRange(v.Inner, total, k.Pt(rowPt), 2)
-	var pick []byte
-	var pickName string
-	var pickSelf bool
-	for i := first; i < last; i++ {
-		var r contactRow
-		if self && i == 0 {
-			r = n.me
-		} else {
-			j := i
-			if self {
-				j--
+	} else {
+		rowPt := rexui.ChatRowLook.H[0]
+		k.NextHeight(k.Fixed(min(listHeight(e, rowPt), float32(total)*rowPt)))
+		v := k.BeginScroll("new-chat-contacts", &s.scroll, widget.ScrollVertical)
+		first, last := c.ListRange(v.Inner, total, k.Pt(rowPt), 2)
+		singleMatch := n.needle != "" && total == 1
+		for i := first; i < last; i++ {
+			r := &n.me
+			if !self {
+				r = &n.rows[i]
+			} else if i > 0 {
+				r = &n.rows[i-1]
 			}
-			r = n.rows[j]
+			label := c.Fmt().Str("contact").Int(i).String()
+			opts := rexui.ChatRowOpts{Image: s.avatar(a, r.id), Selected: singleMatch}
+			if rexui.ChatListRow(k.Kit, label, r.name, r.phone, "", opts).Clicked || (singleMatch && sig.Submitted) {
+				pick = r
+			}
 		}
-		label := c.Fmt().Str("contact").Int(i).String()
-		opts := rexui.ChatRowOpts{Image: s.avatar(a, r.id)}
-		if rexui.ChatListRow(k.Kit, label, r.name, r.phone, "", opts).Clicked {
-			pick, pickName, pickSelf = r.id, r.name, r.self
-		}
+		k.EndScroll(v)
 	}
-	k.EndScroll(v)
 	beginActions(e)
+	addContact := dl.Action(i18n.T("Add contact"), rexui.ButtonDefault)
 	dl.Action(i18n.T("Cancel"), rexui.ButtonDefault)
 	endActions(e)
 	if addContact {
@@ -186,11 +183,11 @@ func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	if pick == nil {
 		return
 	}
-	if pickSelf && locked(a, pick) {
+	if pick.self && locked(a, pick.id) {
 		s.next(e, state.Dialog{Kind: state.DialogUnlockLockedChats})
 		return
 	}
-	startChat(a, pick, pickName)
+	startChat(a, pick.id, pick.name)
 	s.open = false
 }
 
@@ -231,25 +228,32 @@ func (n *newContact) cancel(a *state.Account) {
 
 func (s *Screen) newContact(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	k, c, n := e.K, e.C(), &s.contact
-	para(k, i18n.T("Enter a phone number with its country code. Add a name to save the contact, or leave it blank to message the number without saving it. WhatsApp uses the first name as the display name."), rexui.TextCallout, secondary)
-	pf := rexui.TextField(k.Kit, i18n.T("Phone number"), &n.phone, "+1 555 123 4567", rexui.FieldOpts{})
+	rexui.Label(k.Kit, c.Fmt().Str(i18n.T("Phone number")).Str("###phone heading").String(), rexui.LabelOpts{Style: rexui.TextSemibold})
+	pf := rexui.TextField(k.Kit, i18n.T("Phone number"), &n.phone, "+1 555 123 4567", rexui.FieldOpts{Size: theme.SizeLarge})
 	if s.age == 2 {
 		c.SetFocus(pf.Key)
 	}
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisX, ui.CrossCenter, "names", ui.Pct(1), ui.Children(1), 0)
-	k.NextWidth(widget.Fill)
-	ff := rexui.TextField(k.Kit, i18n.T("First name"), &n.first, i18n.T("First name"), rexui.FieldOpts{})
-	k.NextWidth(widget.Fill)
-	lf := rexui.TextField(k.Kit, i18n.T("Surname"), &n.last, i18n.T("Surname"), rexui.FieldOpts{})
-	k.EndContainer()
-
 	digits, valid := InternationalPhone(n.phone.String())
 	ready := valid && !n.pending
 	if !valid && n.phone.Len() > 0 {
 		// Upstream says this on the disabled buttons' tooltip.
-		para(k, i18n.T(invalidNumber), rexui.TextCaption, secondary)
+		para(k, i18n.T(invalidNumber), rexui.TextCaption, danger)
 	}
+	k.Space(theme.Space1)
+	k.NextGap(theme.Space3)
+	k.BeginContainer(ui.AxisX, ui.CrossStart, "names", ui.Pct(1), ui.Children(1), 0)
+	nameField := func(label string, buf *ui.TextBuffer) base.FieldSignal {
+		k.NextGap(theme.Space1)
+		k.BeginContainer(ui.AxisY, ui.CrossStart, label, widget.Fill, ui.Children(1), 0)
+		rexui.Label(k.Kit, c.Fmt().Str(label).Str("###name heading").String(), rexui.LabelOpts{Style: rexui.TextSemibold})
+		f := rexui.TextField(k.Kit, label, buf, "", rexui.FieldOpts{Size: theme.SizeLarge})
+		k.EndContainer()
+		return f
+	}
+	ff := nameField(i18n.T("First name"), &n.first)
+	lf := nameField(i18n.T("Surname"), &n.last)
+	k.EndContainer()
+	para(k, i18n.T("Type a name to save this contact"), rexui.TextCallout, secondary)
 	full, short, named := ComposeName(n.first.String(), n.last.String())
 
 	k.BeginDisabled(!named)
@@ -268,8 +272,8 @@ func (s *Screen) newContact(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	beginActions(e)
 	dl.Action(i18n.T("Cancel"), rexui.ButtonDefault)
 	k.BeginDisabled(!ready)
-	save := dl.Action(i18n.T("Save contact"), variant(named))
 	msg := dl.Action(i18n.T("Message"), variant(!named))
+	save := named && dl.Action(i18n.T("Save contact"), rexui.ButtonPrimary)
 	k.EndDisabled()
 	endActions(e)
 

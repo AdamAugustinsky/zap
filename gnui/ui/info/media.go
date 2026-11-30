@@ -67,12 +67,13 @@ func (s *Screen) mediaRow(e *screen.Env, a *state.Account, contentPt float32) {
 	c.NextCross(ui.CrossCenter)
 	c.NextGap(k.Pt(4))
 	c.NextRadius(k.Pt(6))
-	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), k.Fixed(36), 0, nil)
+	c.NextBG(theme.WithAlpha(k.Theme().Colors[theme.Label], 0.06*p.Hot))
+	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), k.Fixed(32), ui.DrawBackground, nil)
 	k.NextWidth(widget.Fill)
 	c.NextSize(ui.Pct(1), ui.Px(k.Pt(18)))
-	c.NextFont(s.font(e, 13.5, 400))
-	c.NextTextColor(r.Colors[theme.Label2])
-	c.BoxKeyed(ui.DrawText, ui.KeyN(p.Key, 1), base.StrBytes(p.Name))
+	c.NextFont(k.Theme().Styles[theme.StyleBodySemibold].Font)
+	c.NextTextColor(r.Colors[theme.Label])
+	c.BoxKeyed(ui.DrawText|ui.FadeOverflowX, ui.KeyN(p.Key, 1), base.StrBytes(p.Name))
 	if s.sh.loaded {
 		total := s.sh.counts[0] + s.sh.counts[1] + s.sh.counts[2]
 		f := c.Fmt().Int(total)
@@ -84,9 +85,6 @@ func (s *Screen) mediaRow(e *screen.Env, a *state.Account, contentPt float32) {
 	k.Icon(s.ic.chevronRight, r.Colors[theme.Label3])
 	sig := k.EndPress(&p)
 	e.TabStop(screen.StopInfoControl+mediaRowStop, sig.ID)
-	if p.Hot > 0 {
-		_ = sig
-	}
 	if sig.Clicked {
 		e.S.Panes.InfoView = state.InfoMedia
 		e.S.Touch()

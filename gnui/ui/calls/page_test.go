@@ -219,6 +219,9 @@ func TestStartCallOpensTheNewCallList(t *testing.T) {
 	r.Play(widgettest.Click(ui.RoleButton, "Start call"), widgettest.Idle(2))
 	has(t, r.Rig, ui.RoleButton, "Back to the calls")
 	has(t, r.Rig, ui.RoleListItem, "Alan Turing")
+	if n, ok := r.Focused(); !ok || n.Role != ui.RoleSearchField {
+		t.Error("Start call did not put the keyboard in contact search")
+	}
 }
 
 // CA-027: switching numbers keeps the Calls tab, on the other number's

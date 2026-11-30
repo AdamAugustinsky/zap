@@ -301,8 +301,7 @@ func (s *Screen) chip(e *screen.Env, name string, count int, on, dotted bool, do
 	tg := k.ToggleBool(name, &on, base.HoverAuto)
 	fill, fg, _ := rexui.ButtonRecipes[rexui.ButtonDefault].Colors(r, tg.Visual)
 	if on {
-		// Rex's quiet tint, the open chat's row's, in place of the accent
-		fill, fg = rexui.ChatRowLook.Selected.RGBA(r), r.Colors[theme.Label]
+		fill, fg, _ = rexui.ToggleOnLook.Colors(r, tg.Visual)
 	}
 	h := theme.Snap(st.Height + 2*sc)
 	var flags ui.Flags
@@ -329,7 +328,11 @@ func (s *Screen) chip(e *screen.Env, name string, count int, on, dotted bool, do
 	c.NextTextColor(fg)
 	c.BoxKeyed(ui.DrawText, ui.KeyN(tg.Key, 41), base.StrBytes(tg.Name))
 	if count > 0 {
-		rexui.BadgeCountN(k.Kit, count, rexui.BadgeOpts{Color: rexui.Of(theme.Accent)})
+		badge := rexui.BadgeOpts{Color: rexui.Of(theme.Accent)}
+		if on && !tg.Visual.Inactive {
+			badge.Color, badge.TextColor = rexui.OfRGBA(fg), rexui.Of(theme.Label)
+		}
+		rexui.BadgeCountN(k.Kit, count, badge)
 	}
 	if chev {
 		k.Icon(s.ic.more, fg)

@@ -64,15 +64,15 @@ var Defaults = Tunables{
 
 	BubbleRadius: BubbleRadius,
 
-	MetaPt: 11, BubbleTimePt: 8,
+	MetaPt: 11, BubbleTimePt: 10,
 
 	HitTool: gtheme.HitTool, HitLarge: gtheme.HitLarge,
 
 	DurMicro: gtheme.DefaultDurations.Micro, DurShort: gtheme.DefaultDurations.Short, DurStandard: gtheme.DefaultDurations.Standard,
 	DurLong: gtheme.DefaultDurations.Long, ExitScale: gtheme.DefaultDurations.ExitScale,
-	RowHover: 0.05, RowPress: 0.04, ToolRest: 0, ToolLift: 0, ScrimDim: 0.16,
+	RowHover: 0.05, RowPress: 0.04, ToolRest: 0.055, ToolLift: 0.09, ScrimDim: 0.16,
 
-	SoftBlur: 1, SoftFade: gtheme.Space6,
+	SoftBlur: 1, SoftFade: gtheme.Space2,
 
 	MinTabs: 2,
 }
