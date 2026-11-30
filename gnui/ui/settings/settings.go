@@ -142,7 +142,12 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.icons.minus = e.K.AddIcon(icon.Lucide("minus").Size(pt))
 	s.icons.play = e.K.AddIcon(icon.Lucide("play").Filled().Size(pt))
 	s.icons.pencil = e.K.AddIcon(icon.Lucide("pencil").Size(pt))
-	for i, name := range [...]string{"layout-grid", "palette", "message-circle", "bell", "shield", "settings", "download", "user", "folder", "info"} {
+	for i, name := range [numSections + 1]string{
+		0: "layout-grid", secAppearance + 1: "palette", secChats + 1: "message-circle",
+		secNotifications + 1: "bell", secPrivacy + 1: "shield", secAI + 1: "sparkles",
+		secSystem + 1: "settings", secUpdates + 1: "download", secAccount + 1: "user",
+		secFiles + 1: "folder", secAbout + 1: "info",
+	} {
 		s.sectionGlyphs[i] = rexui.Sym(e.K.AddIcon(icon.Lucide(name).Size(16)))
 	}
 	s.sections.Sel = 1          // All settings
