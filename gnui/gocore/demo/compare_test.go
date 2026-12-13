@@ -111,13 +111,17 @@ func readLines(t *testing.T, path string) []string {
 // relativeTime is show's form of a relative time.
 var relativeTime = regexp.MustCompile(`\bt[+-]\d+\b`)
 
-// sameLine compares two shown records: equal but for their relative times,
-// which may differ by two seconds.
+// demoTempPath matches the machine-specific prefix of a demo asset path.
+var demoTempPath = regexp.MustCompile(`"/(?:(?:[^"\\]|\\.)*/)?(zapfast-demo-(?:avatars|media)(?:/|"))`)
+
 // encodedSize is a demo voice note's size, which is the system encoder's
 // (AudioToolbox's Opus differs by macOS release), not the backend's.
 var encodedSize = regexp.MustCompile(`(note-\d+-v\d+\.ogg" Size:)\d+`)
 
+// sameLine compares two shown records after normalizing their system-specific
+// values. Relative times may differ by two seconds.
 func sameLine(want, got string) bool {
+	want, got = demoTempPath.ReplaceAllString(want, `"<tmp>/${1}`), demoTempPath.ReplaceAllString(got, `"<tmp>/${1}`)
 	want, got = encodedSize.ReplaceAllString(want, "${1}n"), encodedSize.ReplaceAllString(got, "${1}n")
 	if relativeTime.ReplaceAllString(want, "t") != relativeTime.ReplaceAllString(got, "t") {
 		return false
