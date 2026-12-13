@@ -3,6 +3,7 @@ package chatlist
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"gonativeui/platform"
 	"gonativeui/ui"
@@ -146,6 +147,30 @@ func TestAIIndicatorFollowsGrantAndGlobalSwitch(t *testing.T) {
 	r.s.Touch()
 	r.Frames(2)
 	want("Team", "")
+}
+
+func TestAIIndicatorExpiresWithoutAChatUpdate(t *testing.T) {
+	r := newRig(t)
+	now := time.Unix(1_800_000_000, 900_000_000)
+	r.s.Now = func() time.Time { return now }
+	r.chats(chat("1", "Ada", now.Unix()))
+	a := r.acct()
+	a.SetAIGrant(jid("1"), agent.Grant{Write: true, Auto: true, Wake: true, Expires: now.Unix() + 1})
+	r.Frames(3)
+	if got := r.value(ui.RoleListItem, "Ada"); got != "AI access · Read and reply" {
+		t.Fatalf("before expiry: %q", got)
+	}
+	if wait := r.Context().WakeAfter(); wait <= 0 || wait > int64(100*time.Millisecond) {
+		t.Fatalf("idle window would miss expiry: wake after %v", time.Duration(wait))
+	}
+	now = now.Add(100 * time.Millisecond)
+	r.Frames(2)
+	if got := r.value(ui.RoleListItem, "Ada"); got != "" {
+		t.Fatalf("expired access still visible: %q", got)
+	}
+	if g, ok := a.AIGrant(jid("1")); ok || g != (agent.Grant{}) {
+		t.Fatal("a new grant would inherit expired settings")
+	}
 }
 
 func TestLastMessageAndDraft(t *testing.T) {

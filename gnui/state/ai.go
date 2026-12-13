@@ -18,12 +18,21 @@ import (
 // kept in the account's settings file; the switch, the hourly limit and the
 // agent a chat wakes are the app's, in settings.json. Nothing reaches an
 // agent unless Settings.AIAccess is on and the chat has a grant, and a
-// locked chat is never given, whatever its grant says.
+// locked chat or channel is never given, whatever its grant says.
 
-// AIGrant is chat jid's grant on a; false when it has none.
+// Channels cannot be granted access, even before the chat list has loaded.
+func aiGrantTarget(jid string) bool {
+	return jid != "" && !strings.HasSuffix(jid, "@newsletter")
+}
+
+// AIGrant returns the chat's unexpired grant, even when the main switch is
+// off. A fresh grant must not inherit the choices of an expired one.
 func (a *Account) AIGrant(jid []byte) (agent.Grant, bool) {
 	g, ok := a.Settings.AI[string(jid)]
-	return g, ok
+	if !ok || !aiGrantTarget(string(jid)) || g.Expires != 0 && !g.Live(a.st.Now().Unix()) {
+		return agent.Grant{}, false
+	}
+	return g, true
 }
 
 // SetAIGrant gives chat jid on a the grant g and saves it. The very first
@@ -31,7 +40,7 @@ func (a *Account) AIGrant(jid []byte) (agent.Grant, bool) {
 // that the switch is theirs alone: with it off, changing a chat's grant
 // opens nothing.
 func (a *Account) SetAIGrant(jid []byte, g agent.Grant) {
-	if len(jid) == 0 {
+	if !aiGrantTarget(string(jid)) {
 		return
 	}
 	first := true
@@ -247,9 +256,8 @@ func (s *State) syncAgent() {
 		if y.done && y.gen == a.settingsGen && y.chats == chats && y.names == names {
 			continue
 		}
-		a.aiDropLocked()
-		y.done, y.gen, y.chats, y.names = true, a.settingsGen, chats, names
 		entries := a.aiEntries()
+		y.done, y.gen, y.chats, y.names = true, a.settingsGen, chats, names
 		if slices.Equal(entries, y.entries) {
 			continue
 		}
@@ -258,26 +266,19 @@ func (s *State) syncAgent() {
 	}
 }
 
-// aiDropLocked takes the grant from a chat that became locked: a locked
-// chat is never given, and is named nowhere (Settings, the activity list)
-// while its folder is closed.
-func (a *Account) aiDropLocked() {
-	for jid := range a.Settings.AI {
-		if ch, ok := a.Model.Chats.Get(a.Model.Chats.Find([]byte(jid))); ok && ch.Locked() {
-			delete(a.Settings.AI, jid)
-			a.SettingsChanged()
-			a.st.Agent.Forget(a.ID, jid)
-		}
-	}
-}
-
-// aiEntries are a's chats with a grant, by id: the ones the model holds and
-// that are not locked.
+// aiEntries drops forbidden grants and their activity before handing the
+// agent the chats loaded so far. A chat still loading keeps its grant.
 func (a *Account) aiEntries() []agent.Entry {
 	var out []agent.Entry
 	for jid, g := range a.Settings.AI {
 		ch, ok := a.Model.Chats.Get(a.Model.Chats.Find([]byte(jid)))
-		if !ok || ch.Locked() {
+		if !aiGrantTarget(jid) || ok && ch.Locked() {
+			delete(a.Settings.AI, jid)
+			a.SettingsChanged()
+			a.st.Agent.Forget(a.ID, jid)
+			continue
+		}
+		if !ok {
 			continue
 		}
 		out = append(out, agent.Entry{Chat: jid, Name: string(a.Model.StoredChatName(ch)), Group: ch.Group(), Grant: g})

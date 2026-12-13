@@ -1,16 +1,18 @@
 package aiaccess
 
 import (
-	"bytes"
+	"time"
 
 	"gonativeui/icon"
 	"gonativeui/theme"
 	"gonativeui/ui"
 	"gonativeui/widget/base"
 
+	"zapfast/agent"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	"zapfast/ui/screen"
 )
 
 // Mode describes the AI access currently available in a chat.
@@ -23,11 +25,21 @@ const (
 	reply
 )
 
-func ForChat(s *state.State, a *state.Account, ch model.Chat) Mode {
-	if !s.Settings.AIAccess || ch.Locked() || bytes.HasSuffix(ch.ID(), []byte("@newsletter")) {
+// Grant schedules a redraw when a visible permission expires, even if the
+// window is idle. The account checks the same deadline as the agent.
+func Grant(e *screen.Env, a *state.Account, jid []byte) (agent.Grant, bool) {
+	g, ok := a.AIGrant(jid)
+	if ok && g.Expires != 0 {
+		e.C().WakeIn(int64(time.Unix(g.Expires, 0).Sub(e.S.Now())))
+	}
+	return g, ok
+}
+
+func ForChat(e *screen.Env, a *state.Account, ch model.Chat) Mode {
+	if !e.S.Settings.AIAccess || ch.Locked() {
 		return Off
 	}
-	g, ok := a.AIGrant(ch.ID())
+	g, ok := Grant(e, a, ch.ID())
 	switch {
 	case !ok:
 		return Off

@@ -12,6 +12,7 @@ import (
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core/fake"
 	"zapfast/state"
 )
@@ -223,6 +224,35 @@ func TestDoubleClickTheEmptySidebar(t *testing.T) {
 	if r.s.Panes.ListHidden {
 		t.Fatal("a double click on the rail's empty part did not show the list")
 	}
+}
+
+// At the divider's minimum the badge must leave room for the name and
+// stay inside the button that opens chat info.
+func TestSplitHeaderFitsAIAccess(t *testing.T) {
+	r, _ := keyRig(t)
+	r.Context().SetNativeTooltips(true)
+	a := r.s.Acct()
+	r.open(adaJID)
+	a.OpenSplit(a.Model.Chats.Find([]byte(graceJID)))
+	r.s.SplitShares = []float32{0.1, 0.9}
+	a.SetAIGrant([]byte(adaJID), agent.Grant{Write: true})
+	r.Frames(6)
+	header := r.Must(ui.RoleButton, "Ada Lovelace").Bounds
+	name := r.Must(ui.RoleLabel, "Ada Lovelace").Bounds
+	if name[2]-name[0] < 40 {
+		t.Fatalf("the badge squeezed the chat name to %v", name)
+	}
+	for _, tip := range r.Context().FrameTooltipRegions() {
+		if string(r.Context().TooltipText(tip.Key, nil)) != "AI access · Reply with approval" || tip.Rect[1] < header[1] || tip.Rect[1] >= header[3] {
+			continue
+		}
+		b := tip.Rect
+		if b[0] < header[0] || b[2] > header[2] || b[3] > header[3] {
+			t.Fatalf("badge %v spills outside chat info %v", b, header)
+		}
+		return
+	}
+	t.Fatal("no AI access badge in the narrow pane")
 }
 
 // The divider follows the pointer, not steps: it stays where the drag

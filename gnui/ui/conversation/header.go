@@ -57,16 +57,20 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	slot := tb.BeginCustom("chat-header", ui.Pct(1))
 	name := a.Model.ChatName(ch)
-	mode := aiaccess.ForChat(e.S, a, ch)
+	mode := aiaccess.ForChat(e, a, ch)
 	access := mode.Label(c)
 	h := tb.Height()
 	// In a narrow split, the avatar, badge and their spacing would leave
 	// less than 40 pt for the name. Give the name the top line and put the
 	// badge first on the second line, clear of the split dock and calls.
 	compact := false
+	pad := e.Pt(ztheme.T.HeaderPadX)
 	if mode != aiaccess.Off {
 		room := c.Rect(slot)
-		compact = room[2]-room[0] < e.Pt(2*ztheme.T.HeaderPadX+140)
+		compact = room[2]-room[0] < 2*pad+e.Pt(140)
+		if compact {
+			pad = min(pad, e.Pt(theme.Space1))
+		}
 	}
 	// The name and subtitle give way to the toolbar's other items (and an
 	// open side pane's header), fading at the end, rather than run over them.
@@ -74,7 +78,7 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
 	c.NextGap(e.Pt(8))
-	c.NextPadding(e.Pt(ztheme.T.HeaderPadX), 0, e.Pt(ztheme.T.HeaderPadX), 0)
+	c.NextPadding(pad, 0, pad, 0)
 	c.NextRole(ui.RoleButton)
 	c.NextSemNameBytes(name)
 	if access != "" {

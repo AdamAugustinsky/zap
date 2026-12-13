@@ -13,6 +13,7 @@ import (
 	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/state"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/screen"
 )
 
@@ -143,51 +144,59 @@ func aiGrantLine(g agent.Grant) string {
 func (s *Screen) aiChatsBlock(e *screen.Env) {
 	k := e.K.Kit
 	c := e.C()
-	total := 0
+	var chats []aiChat
 	for _, a := range e.S.Accounts {
-		total += len(a.Settings.AI)
+		for _, jid := range sortedGrants(a) {
+			g, ok := aiaccess.Grant(e, a, []byte(jid))
+			if !ok {
+				continue
+			}
+			name := jid
+			if ch, loaded := a.Model.Chats.Get(a.Model.Chats.Find([]byte(jid))); loaded {
+				if ch.Locked() {
+					continue
+				}
+				name = string(a.Model.ChatName(ch))
+			}
+			chats = append(chats, aiChat{a, jid, name, g})
+		}
 	}
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "ai chats head", ui.Pct(1), ui.Children(1), 0)
 	rexui.Label(k, i18n.T("Chats with AI access"), rexui.LabelOpts{Style: rexui.TextSemibold})
 	k.Spacer()
-	k.BeginDisabled(total == 0)
+	k.BeginDisabled(len(chats) == 0)
 	if rexui.Button(k, i18n.T("Remove all"), rexui.ButtonOpts{Variant: rexui.ButtonDestructive}).Clicked {
 		e.S.ClearAIGrants()
+		chats = nil
 	}
 	k.EndDisabled()
 	k.EndContainer()
-	if total == 0 {
+	if len(chats) == 0 {
 		rexui.Label(k, i18n.T("No chat has AI access. Right-click a chat and choose AI access."),
 			rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), Wrap: true})
 		return
 	}
-	n := 0
-	for _, a := range e.S.Accounts {
-		for _, jid := range sortedGrants(a) {
-			g := a.Settings.AI[jid]
-			name := jid
-			if ch, ok := a.Model.Chats.Get(a.Model.Chats.Find([]byte(jid))); ok {
-				if ch.Locked() {
-					continue // never given, and not named here (state/ai.go drops its grant)
-				}
-				name = string(a.Model.ChatName(ch))
-			}
-			line := aiGrantLine(g)
-			n++
-			k.NextGap(8)
-			k.BeginContainer(ui.AxisX, ui.CrossCenter, c.Fmt().Str("ai chat ").Int(n).String(), ui.Pct(1), ui.Children(1), 0)
-			k.NextGap(0)
-			k.BeginContainer(ui.AxisY, ui.CrossStart, "words", ui.Children(1), ui.Children(1), 0)
-			rexui.Label(k, name, rexui.LabelOpts{})
-			rexui.Label(k, line, rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
-			k.EndContainer()
-			k.Spacer()
-			if button(e, c.Fmt().Str(i18n.T("Remove")).Str("###remove").Int(n).String()) {
-				a.ClearAIGrant([]byte(jid))
-			}
-			k.EndContainer()
+	for _, chat := range chats {
+		k.NextGap(8)
+		key := c.Fmt().Str("ai chat ").Uint64(ui.HashString(chat.account.Serial, chat.jid)).String()
+		k.BeginContainer(ui.AxisX, ui.CrossCenter, key, ui.Pct(1), ui.Children(1), 0)
+		k.NextGap(0)
+		k.BeginContainer(ui.AxisY, ui.CrossStart, "words", ui.Children(1), ui.Children(1), 0)
+		rexui.Label(k, chat.name, rexui.LabelOpts{})
+		rexui.Label(k, aiGrantLine(chat.grant), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
+		k.EndContainer()
+		k.Spacer()
+		if button(e, i18n.T("Remove")+"###remove") {
+			chat.account.ClearAIGrant([]byte(chat.jid))
 		}
+		k.EndContainer()
 	}
+}
+
+type aiChat struct {
+	account   *state.Account
+	jid, name string
+	grant     agent.Grant
 }
 
 // sortedGrants are the ids of a's chats with access, in a steady order.

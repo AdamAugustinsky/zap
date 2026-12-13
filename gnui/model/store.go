@@ -413,6 +413,67 @@ func (s *Store) pinned(v *Conversation) bool {
 // hint).
 func (s *Store) DisplayName(jid []byte) []byte { return s.PersonName(jid, nil) }
 
+// AppendSenderName names a message's author in the transcript and reply strip.
+func (s *Store) AppendSenderName(dst []byte, m Message) []byte {
+	if m.FromMe() {
+		return append(dst, i18n.T("You")...)
+	}
+	return s.appendAuthor(dst, m.v.Chat(), m.Sender(), m.SenderName())
+}
+
+// AppendQuoteName returns the local name and the sender identity used for
+// the quote's colour. Quote() alone may return a profile name in place of
+// the JID, so use the original fields even for previously archived replies.
+func (s *Store) AppendQuoteName(dst []byte, m Message, scratch *abi.Message) (name, jid []byte, mine bool) {
+	if m.Decode(scratch) != nil || !scratch.HasQuoted {
+		return dst, nil, false
+	}
+	q := &scratch.Quoted
+	jid, hint := q.Sender, q.SenderName
+	chat := m.v.Chat()
+	if q.HasChat && len(q.Chat) > 0 && !bytes.Equal(q.Chat, chat) {
+		// A private reply quotes a participant in the original group.
+		chat = nil
+	}
+	mine = s.Me.Is(jid)
+	if chat != nil {
+		if i := m.v.Find(q.ID); i >= 0 {
+			original := m.v.At(i)
+			mine = original.FromMe()
+			// An older group message may still use a privacy ID even
+			// after the quote's participant was mapped to a contact.
+			if len(jid) == 0 || Phone(original.Sender()) != nil {
+				jid = original.Sender()
+			}
+			if len(hint) == 0 {
+				hint = original.SenderName()
+			}
+		}
+	}
+	if mine {
+		return append(dst, i18n.T("You")...), jid, true
+	}
+	return s.appendAuthor(dst, chat, jid, hint), jid, false
+}
+
+// A direct chat's title follows contact edits. The quoted participant can
+// still use a privacy ID while the chat is filed under a phone number.
+// Keep message hints for unnamed peers and for individual group members.
+func (s *Store) appendAuthor(dst, chat, jid, hint []byte) []byte {
+	if ch, ok := s.Chats.Get(s.Chats.Find(chat)); ok && ch.Kind() == abi.ChatKindDirect {
+		peer := bytes.Equal(chat, jid) ||
+			Phone(chat) != nil && bytes.HasSuffix(jid, []byte("@lid")) ||
+			Phone(jid) != nil && bytes.HasSuffix(chat, []byte("@lid"))
+		if peer && !s.Me.Is(chat) {
+			title := s.ChatName(ch)
+			if !bytes.Equal(title, unknownName) && !onlyNumber(title, true) {
+				return append(dst, title...)
+			}
+		}
+	}
+	return s.AppendPersonName(dst, jid, hint)
+}
+
 // SelfChatID is the target for "Message yourself". Reuse an existing
 // privacy-ID chat before creating a phone-number chat, and never offer a
 // second route to a locked chat.

@@ -65,3 +65,25 @@ func TestReplyStripNamesStayWithTheirAccount(t *testing.T) {
 		t.Fatalf("second account reply label = %q", r.scr.replyWho)
 	}
 }
+
+func TestDirectReplyStripFollowsTheContactName(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	m := textMsg("reply", "42@lid", false, 100, "Synthetic reply")
+	m.SenderName, m.HasSenderName = []byte("Old profile"), true
+	r.messages(ada, m)
+	r.s.Panes.Reply.Add(m.ID)
+	r.Frames(3)
+	if !r.has(ui.RoleLabel, "Replying to Ada Lovelace") {
+		t.Fatalf("first reply label = %q", r.scr.replyWho)
+	}
+	r.f.Emit(ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts = abi.EventContacts{Last: true, Contacts: []abi.Contact{
+			{ID: []byte(ada), FullName: []byte("Ada L."), HasFullName: true},
+		}}
+	}))
+	r.Frames(3)
+	if !r.has(ui.RoleLabel, "Replying to Ada L.") {
+		t.Fatalf("after renaming: %q", r.scr.replyWho)
+	}
+}

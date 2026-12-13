@@ -214,7 +214,7 @@ func grantsToFile(gs map[string]agent.Grant) map[string]agent.Grant {
 func grantsFromFile(fs map[string]agent.Grant) map[string]agent.Grant {
 	var out map[string]agent.Grant
 	for jid, g := range fs {
-		if jid == "" {
+		if !aiGrantTarget(jid) {
 			continue
 		}
 		g.Auto = g.Auto && g.Write

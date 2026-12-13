@@ -211,11 +211,13 @@ func (v *View) place(e *screen.Env, a *state.Account, ch model.Chat, cv *model.C
 
 // Rows holds the text substitutes for media a compact transcript cannot draw.
 type Rows struct {
-	acct uint64
-	conv *model.Conversation
-	gen  uint32
-	lang i18n.Locale
-	text map[int]string
+	acct      uint64
+	conv      *model.Conversation
+	gen       uint32
+	lang      i18n.Locale
+	text      map[int]string
+	quoteName []byte
+	decoded   abi.Message
 }
 
 // Build draws the newest messages in a floating chat or peek. Each local
@@ -372,8 +374,10 @@ func (rows *Rows) bubble(e *screen.Env, a *state.Account, ch model.Chat, m model
 		text = rows.fallback(m)
 	}
 	textW := min(maxW, k.TextWidth(r.Styles[theme.StyleBody].Font, text)+e.Pt(2))
-	if _, sender, summary, ok := m.Quote(); ok {
-		textW = max(textW, quote(e, a, sender, summary, maxW, r))
+	if _, _, summary, ok := m.Quote(); ok {
+		rows.quoteName, _, _ = a.Model.AppendQuoteName(rows.quoteName[:0], m, &rows.decoded)
+		rows.decoded.Release()
+		textW = max(textW, quote(e, rows.quoteName, summary, maxW, r))
 	}
 	if text != "" {
 		k.NextWidth(ui.Px(textW))
@@ -443,13 +447,10 @@ func mediaBlock(e *screen.Env, a *state.Account, ch model.Chat, m model.Message,
 
 // quote is the message a bubble answers: a bar, who wrote it and a line of
 // it, in a nested plate. It returns its width.
-func quote(e *screen.Env, a *state.Account, sender, summary []byte, maxW float32, r *theme.Resolved) float32 {
+func quote(e *screen.Env, name, summary []byte, maxW float32, r *theme.Resolved) float32 {
 	k := e.K
 	c := k.Context()
-	who := i18n.T("You")
-	if len(sender) > 0 && string(sender) != string(a.Model.Me.ID()) {
-		who = model.S(a.Model.DisplayName(sender))
-	}
+	who := model.S(name)
 	line := model.S(summary)
 	f := r.Styles[theme.StyleBody].Font
 	inner := e.Pt(theme.Space2)

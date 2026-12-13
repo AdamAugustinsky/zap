@@ -154,8 +154,12 @@ func (s *Screen) syncReply(e *screen.Env, a *state.Account) {
 	default:
 		status = quoteUnloaded
 	}
-	if same && status == s.replyState && (status != quoteVisible || s.replyGen == conv.At(i).Gen() && s.replyLang == i18n.Current()) {
-		return
+	chats, contacts := a.Model.Chats.Gen(), a.Model.Contacts.Gen()
+	if same && status == s.replyState {
+		if status != quoteVisible || s.replyGen == conv.At(i).Gen() && s.replyLang == i18n.Current() &&
+			s.replyChats == chats && s.replyContacts == contacts {
+			return
+		}
 	}
 	if len(s.edit) > 0 {
 		s.cancelEdit(e)
@@ -174,11 +178,9 @@ func (s *Screen) syncReply(e *screen.Env, a *state.Account) {
 	}
 	m := conv.At(i)
 	s.replyGen, s.replyLang = m.Gen(), i18n.Current()
-	who := i18n.T("You")
-	if !m.FromMe() {
-		who = string(a.Model.PersonName(m.Sender(), m.SenderName()))
-	}
-	s.replyWho = i18n.Format(i18n.T("Replying to {who}"), "{who}", who)
+	s.replyChats, s.replyContacts = chats, contacts
+	s.quoteName = a.Model.AppendSenderName(s.quoteName[:0], m)
+	s.replyWho = i18n.Format(i18n.T("Replying to {who}"), "{who}", string(s.quoteName))
 	s.replyText = s.replyText[:0]
 	if text := m.Text(); len(text) > 0 && m.Kind() != abi.ContentTagUnsupported {
 		s.replyText = append(s.replyText, text...)

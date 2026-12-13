@@ -245,6 +245,16 @@ func TestTheRoster(t *testing.T) {
 	}
 }
 
+func TestAccountSettingsDropSavedChannelGrants(t *testing.T) {
+	var file accountFile
+	if err := json.Unmarshal([]byte(`{"ai_access":{"3@newsletter":{"write":true,"auto":true},"2@g.us":{"write":true}}}`), &file); err != nil {
+		t.Fatal(err)
+	}
+	if grants := file.settings().AI; len(grants) != 1 || !grants["2@g.us"].Write {
+		t.Fatalf("expected only the group's grant, got %+v", grants)
+	}
+}
+
 func TestAccountSettings(t *testing.T) {
 	for _, c := range []struct {
 		l             NotificationLimit

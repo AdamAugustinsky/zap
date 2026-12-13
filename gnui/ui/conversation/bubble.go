@@ -38,12 +38,7 @@ func (s *Screen) sender(a *state.Account, m model.Message) []byte {
 	if m.FromMe() {
 		return nil
 	}
-	return s.personName(a, m.Sender(), m.SenderName())
-}
-
-// personName is a.Model.PersonName in s's scratch, valid until the next.
-func (s *Screen) personName(a *state.Account, jid, hint []byte) []byte {
-	s.name = a.Model.AppendPersonName(s.name[:0], jid, hint)
+	s.name = a.Model.AppendSenderName(s.name[:0], m)
 	return s.name
 }
 
@@ -276,7 +271,7 @@ func (s *Screen) bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.
 		s.senderColumn(e, a, ch, m, first)
 	}
 	o := rexui.BubbleOpts{Tail: last, ColumnW: s.colPt}
-	qid, qs, qsum, quoted := m.Quote()
+	qid, _, qsum, quoted := m.Quote()
 	// A picture with nothing round it (no caption, quote, sender's name or
 	// Forwarded) is the whole bubble: it runs to the edges, the bubble's
 	// corners all round, its time over it.
@@ -360,7 +355,7 @@ func (s *Screen) bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.
 	}
 	s.span = s.settle(e, a, ch, m, out, quoted)
 	if quoted {
-		s.quote(e, a, ch, m, qid, qs, qsum)
+		s.quote(e, a, ch, m, qid, qsum)
 	}
 	// The text goes where kinds says, relative to the block: above a poll
 	// or a card, nowhere for a location or a contact (their block draws it),
@@ -675,29 +670,11 @@ func (s *Screen) phoneMenu(e *screen.Env, a *state.Account) {
 
 // quote is the quoted message at the top of a reply: clicking it jumps to
 // the original (CV-017).
-func (s *Screen) quote(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, qid, qsender, qsum []byte) {
+func (s *Screen) quote(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, qid, qsum []byte) {
 	c, k := e.C(), e.K.Kit
 	r := k.Theme()
-	name := qsender
-	// the quoted sender's JID: the model keeps their name when it came
-	jid := qsender
-	decoded := m.Decode(&s.dec) == nil && s.dec.HasQuoted
-	if decoded && len(s.dec.Quoted.Sender) > 0 {
-		jid = s.dec.Quoted.Sender
-	}
-	mine := len(jid) > 0 && (bytes.Equal(jid, a.Model.Me.ID()) || bytes.Equal(jid, a.Model.Me.LID()))
-	switch {
-	case mine:
-		name = base.StrBytes(i18n.T("You"))
-	case decoded:
-		var hint []byte // the scratch keeps another message's name when this has none
-		if s.dec.Quoted.HasSenderName {
-			hint = s.dec.Quoted.SenderName
-		}
-		name = s.personName(a, jid, hint)
-	case len(name) > 0 && isJID(name):
-		name = a.Model.DisplayName(name)
-	}
+	name, jid, mine := a.Model.AppendQuoteName(s.name[:0], m, &s.dec)
+	s.name = name
 	// As in WhatsApp, the bar and the name take the quoted sender's colour,
 	// the one their name has in groups, kept readable on the bubble's fill
 	// as it shows over the pane (zf:src/ui/conversation.rs quote_colours).
@@ -744,7 +721,7 @@ func (s *Screen) quote(e *screen.Env, a *state.Account, ch model.Chat, m model.M
 	if c.Signal(id).Clicked && len(qid) > 0 {
 		// a private reply's quote is in its group
 		chat := ch.ID()
-		if m.Decode(&s.dec) == nil && s.dec.HasQuoted && s.dec.Quoted.HasChat && len(s.dec.Quoted.Chat) > 0 {
+		if s.dec.HasQuoted && s.dec.Quoted.HasChat && len(s.dec.Quoted.Chat) > 0 {
 			chat = s.dec.Quoted.Chat
 		}
 		a.OpenMessage(chat, qid)
@@ -889,15 +866,6 @@ func lerpRGB(a, b uint32, t float32) uint32 {
 		out |= min(uint32(x+(y-x)*t+0.5), 255) << sh
 	}
 	return out
-}
-
-func isJID(b []byte) bool {
-	for _, c := range b {
-		if c == '@' {
-			return true
-		}
-	}
-	return false
 }
 
 // messageInfo opens Message info on our message m.

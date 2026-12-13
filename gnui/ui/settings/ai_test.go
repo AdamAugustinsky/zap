@@ -57,3 +57,16 @@ func TestAIAccessSection(t *testing.T) {
 		t.Errorf("no empty state")
 	}
 }
+
+func TestExpiredAndChannelGrantsAreAbsentFromSettings(t *testing.T) {
+	r := newRig(t, 900, 900, func(s *state.State, f *fake.Core, scr *Screen) {
+		s.Accounts[0].Settings.AI = map[string]agent.Grant{
+			"1@s.whatsapp.net": {Write: true, Expires: s.Now().Unix() - 1},
+			"3@newsletter":     {},
+		}
+	})
+	r.Play(widgettest.Click(ui.RoleSearchField, "Search settings"), widgettest.Key('A', ui.PrimaryMod()), widgettest.Type("AI access"), widgettest.Idle(2))
+	if !r.text("No chat has AI access. Right-click a chat and choose AI access.") || r.has(ui.RoleButton, "Remove") {
+		t.Error("unavailable grants counted as active chats")
+	}
+}

@@ -18,6 +18,42 @@ const (
 	demoGrace = "441632960123@s.whatsapp.net"
 )
 
+func TestChannelCannotReachAgent(t *testing.T) {
+	const channel = "3@newsletter"
+	r := newRig(t, 1)
+	r.s.Agent = agent.New(agent.Options{})
+	t.Cleanup(r.s.Agent.Close)
+	a := r.s.Acct()
+	grant := agent.Grant{Write: true, Auto: true}
+	a.SetAIGrant([]byte(channel), grant)
+	if r.s.Settings.AIAccess || len(a.Settings.AI) != 0 {
+		t.Fatal("granting a channel enabled AI access")
+	}
+
+	// Bypass the setter to exercise the last check before syncing the agent.
+	a.SetAIGrant([]byte(ada), agent.Grant{})
+	a.Settings.AI[channel] = grant
+	if _, ok := a.AIGrant([]byte(channel)); ok {
+		t.Fatal("channel grant visible before sync")
+	}
+	r.chats(0, abi.Chat{ID: []byte(ada), Name: []byte("Ada")},
+		abi.Chat{ID: []byte(channel), Kind: abi.ChatKindBroadcast, Name: []byte("News")})
+	if _, ok := a.Settings.AI[channel]; ok {
+		t.Fatal("channel kept its grant after sync")
+	}
+	chats := r.s.Agent.Do(t.Context(), agent.Request{Op: "chats"})
+	if len(chats.Chats) != 1 || chats.Chats[0].Chat != agent.Handle(a.ID, ada) {
+		t.Fatalf("expected only the granted direct chat, got %+v", chats)
+	}
+	// A known channel must be indistinguishable from an ungranted chat.
+	read := func(id string) string {
+		return r.s.Agent.Do(t.Context(), agent.Request{Op: "read", Chat: agent.Handle(a.ID, id)}).Error
+	}
+	if got := read(channel); got == "" || got != read(grace) {
+		t.Fatalf("channel read was not denied as an ungranted chat: %q", got)
+	}
+}
+
 // An agent against the demo core, through the state as the app wires it:
 // it reads the chat the person gave it and no other, its reply goes out as
 // the person's own message, and a message arriving ends its wait.

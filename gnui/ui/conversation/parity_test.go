@@ -574,7 +574,7 @@ func TestQuoteAndCardsSettle(t *testing.T) {
 	r.open(ada, short, reply, mine, link)
 
 	b := r.node(ui.RoleGroup, bubble("You", base0+60)).Bounds
-	q := r.node(ui.RoleButton, "~Ada: the plan").Bounds
+	q := r.node(ui.RoleButton, "Ada Lovelace: the plan").Bounds
 	if w := b[2] - b[0]; w < kindsCardPt {
 		t.Errorf("the reply is %v wide, want the card's %v at least", w, kindsCardPt)
 	}

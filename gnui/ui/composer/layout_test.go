@@ -11,6 +11,26 @@ import (
 	"zapfast/ui/screen"
 )
 
+func TestPlaceholderFitsNarrowSplit(t *testing.T) {
+	r := newRigWith(t, nil, nil, func(set *screen.Set) {
+		set.MorePanes = []screen.PaneScreens{{Composer: NewPane("second")}}
+	})
+	r.open(ada)
+	regular := r.scr.hint
+	r.a.OpenSplit(r.a.Model.Chats.Find([]byte(grace)))
+	r.s.SplitShares = []float32{0.1, 0.9}
+	r.Frames(6)
+	if r.scr.hint == "" || r.scr.hint == regular {
+		t.Fatalf("expected a shorter hint in the narrow pane, got %q", r.scr.hint)
+	}
+	r.AuditLayout("narrow split")
+	r.a.Expand(r.a.Model.Chats.Find([]byte(ada)))
+	r.Frames(6)
+	if r.scr.hint != regular {
+		t.Fatalf("expanded pane kept %q, want %q", r.scr.hint, regular)
+	}
+}
+
 // CP-022: the shortcut hints line fits the composer's own width, in the
 // longest languages, at the narrowest window and beside a side pane: no
 // hint runs past its row or under the pane, none is cut in a word, and the

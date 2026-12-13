@@ -343,7 +343,7 @@ func (s *Screen) refresh(e *screen.Env, in *rowInfo, ch model.Chat) {
 	m := a.Model
 	day := dayNumber(e.S.Now())
 	before := in.draftOf
-	in.ai = aiaccess.ForChat(e.S, a, ch) // settings can change independently of the cached row
+	in.ai = aiaccess.ForChat(e, a, ch) // settings can change independently of the cached row
 	s.draftFor(a, in, ch.ID())
 	draft := in.draftOf
 	// Account privacy can change independently of the cached chat row.

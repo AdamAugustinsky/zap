@@ -19,6 +19,37 @@ func namedReply(chat, person, hint string) abi.Message {
 	return m
 }
 
+func TestArchivedDirectQuoteFollowsContactRename(t *testing.T) {
+	r := newRig(t)
+	m := namedReply(ada, "42@lid", "Old profile")
+	m.FromMe, m.Sender = true, []byte("9@s.whatsapp.net")
+	r.open(ada, m) // the quoted message is outside the loaded page
+	r.must(ui.RoleButton, "Ada Lovelace: quoted body")
+	r.f.Emit(ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts = abi.EventContacts{Last: true, Contacts: []abi.Contact{
+			{ID: []byte(ada), FullName: []byte("Ada L."), HasFullName: true},
+		}}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleButton, "Ada L.")
+	r.must(ui.RoleButton, "Ada L.: quoted body")
+	r.mustNot(ui.RoleButton, "~Old profile: quoted body")
+}
+
+func TestGroupQuoteKeepsResolvedContactWhenOriginalUsesPrivacyID(t *testing.T) {
+	r := newRig(t)
+	r.f.Emit(ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts = abi.EventContacts{Last: true, Contacts: []abi.Contact{
+			{ID: []byte(ada), FullName: []byte("Saved Ada"), HasFullName: true},
+		}}
+	}))
+	original := msg(group, "original", base0-60, false, "quoted body")
+	original.Sender = []byte("42@lid")
+	reply := namedReply(group, ada, "Old profile")
+	r.open(group, original, reply)
+	r.must(ui.RoleButton, "Saved Ada: quoted body")
+}
+
 func TestSenderAndQuoteUsePersonNamePrecedence(t *testing.T) {
 	for _, tc := range []struct{ name, saved, profile, hint, fallback, want string }{
 		{"saved", "Address book", "Profile", "Message hint", "Chat name", "Address book"},
@@ -40,11 +71,16 @@ func TestSenderAndQuoteUsePersonNamePrecedence(t *testing.T) {
 				}))
 				r.Frames(2)
 				r.open(chat, namedReply(chat, ada, tc.hint))
-				r.must(ui.RoleGroup, bubble(tc.want, base0))
+				// In a direct chat the peer's title wins over a historical hint.
+				want := tc.want
+				if chat == ada && tc.name == "missing profile" {
+					want = "Chat name"
+				}
+				r.must(ui.RoleGroup, bubble(want, base0))
 				if chat == group {
 					r.must(ui.RoleLabel, tc.want)
 				}
-				r.must(ui.RoleButton, tc.want+": quoted body")
+				r.must(ui.RoleButton, want+": quoted body")
 				if tc.name == "missing profile" {
 					if n := testing.AllocsPerRun(20, r.Frame); n != 0 {
 						t.Errorf("steady frames naming a message-only profile: %v allocations", n)
@@ -53,8 +89,11 @@ func TestSenderAndQuoteUsePersonNamePrecedence(t *testing.T) {
 						Message: namedReply(chat, ada, "Changed hint"),
 					}})
 					r.Frames(2)
-					r.must(ui.RoleGroup, bubble("~Changed hint", base0))
-					r.must(ui.RoleButton, "~Changed hint: quoted body")
+					if chat == group {
+						want = "~Changed hint"
+					}
+					r.must(ui.RoleGroup, bubble(want, base0))
+					r.must(ui.RoleButton, want+": quoted body")
 					r.f.Emit(ev(abi.EventTagContacts, func(e *abi.Event) {
 						e.Contacts = abi.EventContacts{Last: true, Contacts: []abi.Contact{{ID: []byte(ada), PushName: []byte("New profile"), HasPushName: true}}}
 					}))

@@ -55,6 +55,27 @@ func TestTheFloatingChatWindow(t *testing.T) {
 	r.Frames(4)
 	r.Must(ui.RoleDialog, "Floating: Grace Hopper")
 
+	reply := abi.Message{ID: []byte("r1"), Chat: []byte(grace), FromMe: true, Timestamp: s.Now().Unix(),
+		HasQuoted: true, Quoted: abi.Quoted{ID: []byte("original"), Sender: []byte("42@lid"),
+			SenderName: []byte("Old profile"), HasSenderName: true, Summary: []byte("Synthetic question")}}
+	reply.Content.Text.Text = []byte("My reply")
+	f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(grace), Batch: 1, Last: true, Messages: []abi.Message{reply}}
+	}))
+	s.Pump(0)
+	r.Frames(3)
+	r.Must(ui.RoleLabel, "Synthetic question")
+	names := 0
+	tree := r.Tree()
+	for _, node := range tree.Nodes {
+		if node.Role == ui.RoleLabel && string(tree.Text(node.Name)) == "Grace Hopper" {
+			names++
+		}
+	}
+	if names < 2 {
+		t.Fatal("the floating chat title and quote should both name Grace Hopper")
+	}
+
 	r.Play(widgettest.Click(ui.RoleTextField, "Reply to Grace Hopper"), widgettest.Type("brb"), widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
 	if got := sent(f, abi.CommandTagSendText); len(got) != 1 || string(got[0].SendText.Text) != "brb" {
 		t.Fatalf("the reply sent %v", f.SentTags())

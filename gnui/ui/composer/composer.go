@@ -75,13 +75,14 @@ type Screen struct {
 	// edit is the id of the message the composer edits (state.Panes.Edit as
 	// last seen), reply the one the reply strip shows and replyChat its chat
 	// when it is another (a private reply; Panes.ReplyChat).
-	edit, reply, replyChat []byte
-	replyWho               string // "Replying to {who}" of reply
-	replyText              []byte
-	replyState             quoteState
-	replyHidden            bool // QuoteHidden when the reply was last synced
-	replyGen               uint32
-	replyLang              i18n.Locale
+	edit, reply, replyChat    []byte
+	replyWho                  string // "Replying to {who}" of reply
+	replyText                 []byte
+	replyState                quoteState
+	replyHidden               bool // QuoteHidden when the reply was last synced
+	replyGen                  uint32
+	replyChats, replyContacts uint32
+	replyLang                 i18n.Locale
 
 	// aiShown is the agent's reply the strip shows (ai.go), there since
 	// aiSince.
@@ -484,13 +485,28 @@ func (s *Screen) field(e *screen.Env, a *state.Account, ch model.Chat) {
 	}
 }
 
-// placeholder is the empty text's hint: a caption's while something is
-// staged (zf:src/ui/conversation.rs:1657).
-func (s *Screen) placeholder() string {
-	if len(s.state.Staged) > 0 {
-		return i18n.T("Add a caption")
+// placeholder fits the hint in the actual editor, which excludes the
+// microphone or Send. Both Rex's field and AppKit inset each side by
+// InsetX plus 5 pt of line fragment padding.
+func (s *Screen) placeholder(e *screen.Env, editor ui.ID) string {
+	r := e.C().Rect(editor)
+	room := r[2] - r[0] - 2*e.Pt(rexui.ComposerLook.InsetX+5)
+	font := e.K.Theme().Sizes[theme.SizeRegular].Font.Font
+	hint := i18n.T("Type a message")
+	caption := len(s.state.Staged) > 0
+	if caption {
+		hint = i18n.T("Add a caption")
 	}
-	return i18n.T("Type a message")
+	if e.K.TextWidth(font, hint) <= room {
+		return hint
+	}
+	if !caption {
+		short := i18n.P("message field", "Message")
+		if e.K.TextWidth(font, short) <= room {
+			return short
+		}
+	}
+	return ""
 }
 
 // mic is the microphone in the send button's place (Action::StartRecording).
@@ -621,10 +637,6 @@ func (s *Screen) composer(e *screen.Env, a *state.Account, ch model.Chat) {
 			o.Accessory = s.resendButton
 		}
 	}
-	if h := s.placeholder(); h != s.hint {
-		s.hint = h
-		s.st.SetPlaceholder(h)
-	}
 	// The drawn field's Enter policy is the composer's own (the hosted
 	// editor has its own; the drawn field is one line and submits on any
 	// Enter).
@@ -634,6 +646,11 @@ func (s *Screen) composer(e *screen.Env, a *state.Account, ch model.Chat) {
 	k.NextWidth(ui.Pct(1))
 	s.accID = 0
 	sig := rexui.Composer(k.Kit, i18n.P("message field", "Message")+"###message", s.st, o)
+	if h := s.placeholder(e, sig.Editor); h != s.hint {
+		s.hint = h
+		s.st.SetPlaceholder(h)
+		c.RequestFrame()
+	}
 	s.focused, s.fieldID = sig.Focused, sig.ID
 	if e.S.Req.FocusComposer && !e.S.Side {
 		e.S.Req.FocusComposer = false

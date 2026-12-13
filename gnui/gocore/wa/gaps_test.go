@@ -57,6 +57,14 @@ func TestQuotesNameTheirSender(t *testing.T) {
 	if q := messagesOf(h.take())[0].Quoted; string(q.SenderName) != "Lin Dao" {
 		t.Fatalf("from the contact: %+v", q)
 	}
+
+	// Resolve the archived participant for display without rewriting the quote.
+	alias := types.NewJID("88001234567", types.HiddenUserServer)
+	h.f.lids[alias] = peer
+	h.inject(message(peer, me, "R3", t0, reply("M1", alias.String())))
+	if q := messagesOf(h.take())[0].Quoted; string(q.Sender) != peer.String() {
+		t.Fatalf("quote did not resolve the contact's privacy ID: %+v", q)
+	}
 }
 
 func TestCarouselCards(t *testing.T) {

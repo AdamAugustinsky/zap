@@ -31,16 +31,19 @@ type conv struct {
 	// cardState is a carousel card's picture's.
 	cardState func(chat, id string, card int) abi.MediaState
 	// person is the phone-number id of a privacy id WhatsApp has mapped,
-	// else id: a mention names a contact by it.
+	// else id: mentions and quotes name a contact by it.
 	person func(id string) string
 }
 
-func (cv conv) mention(m store.Mention) abi.MentionRef {
-	id := m.ID
+func (cv conv) personID(id string) []byte {
 	if cv.person != nil {
 		id = cv.person(id)
 	}
-	return abi.MentionRef{User: b(m.User), ID: b(id)}
+	return b(id)
+}
+
+func (cv conv) mention(m store.Mention) abi.MentionRef {
+	return abi.MentionRef{User: b(m.User), ID: cv.personID(m.ID)}
 }
 
 func (cv conv) motionState(chat, id string) abi.MediaState {
@@ -265,7 +268,7 @@ func (cv conv) message(r *out.Record, m store.Message) abi.Message {
 	if q := m.Quote; q != nil {
 		x.Quoted, x.HasQuoted = abi.Quoted{
 			ID:      b(q.ID),
-			Sender:  b(q.Sender),
+			Sender:  cv.personID(q.Sender),
 			Summary: b(out.Clip(summary(store.Message{Kind: q.Kind, Text: q.Text}), 1024)),
 		}, true
 		switch {

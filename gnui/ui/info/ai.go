@@ -13,6 +13,7 @@ import (
 	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/state"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/screen"
 )
 
@@ -69,7 +70,7 @@ func (s *Screen) ai(e *screen.Env, a *state.Account) {
 	th := k.Theme()
 	x := &s.aiAcc
 	jid := s.jid[:s.jidN]
-	g, ok := a.AIGrant(jid)
+	g, ok := aiaccess.Grant(e, a, jid)
 	if !x.has || (g.Brief != x.loaded && !x.focused) {
 		x.fill(g) // changed elsewhere (the chat's menu, Settings)
 	}

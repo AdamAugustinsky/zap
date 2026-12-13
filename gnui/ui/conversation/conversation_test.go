@@ -290,7 +290,7 @@ func TestQuoteJumps(t *testing.T) {
 	msgs = append(msgs, reply)
 	r.open(ada, msgs...)
 	r.mustNot(ui.RoleGroup, bubble("Ada Lovelace", base0+3*60))
-	r.Play(widgettest.Click(ui.RoleButton, "~Ada: line 3"), widgettest.Idle(6))
+	r.Play(widgettest.Click(ui.RoleButton, "Ada Lovelace: line 3"), widgettest.Idle(6))
 	r.must(ui.RoleGroup, bubble("Ada Lovelace", base0+3*60))
 	if r.scr.flash == 0 || r.scr.flash != r.scr.t.ids[3] {
 		t.Errorf("flash %x, want q3's item", r.scr.flash)
@@ -461,7 +461,7 @@ func TestCopyFormat(t *testing.T) {
 	sc.Set(ui.Pos{Item: tr.ids[0], Off: 5}, ui.Pos{Item: tr.ids[2], Off: 6})
 	r.Play(widgettest.Key('C', ui.PrimaryMod()), widgettest.Idle(2))
 	want := "[" + stamp(base0) + "] Ada Lovelace: at this\n[" + stamp(base0+60) + "] Ada Lovelace: [photo]\n[" +
-		stamp(base0+120) + "] You: (replying to Ada: \"look at this\") lovely (❤️ Ada Lovelace)"
+		stamp(base0+120) + "] You: (replying to Ada Lovelace: \"look at this\") lovely (❤️ Ada Lovelace)"
 	if got := string(r.Clipboard()); got != want {
 		t.Errorf("copied\n%q\nwant\n%q", got, want)
 	}
