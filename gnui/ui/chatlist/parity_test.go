@@ -36,6 +36,13 @@ func TestLastMessageTicksAndGroupSender(t *testing.T) {
 	if v := r.value(ui.RoleListItem, "Ada"); !strings.Contains(v, "on my way") {
 		t.Errorf("own row %q", v)
 	}
+	r.Must(ui.RoleImage, "Read")
+	r.f.Emit(ev(abi.EventTagReceiptsPrivacy, func(e *abi.Event) { e.ReceiptsPrivacy.Disabled = true }))
+	r.Frames(2)
+	r.Must(ui.RoleImage, "Delivered")
+	if _, ok := r.Find(ui.RoleImage, "Read"); ok {
+		t.Error("cached chat row still shows a direct read receipt")
+	}
 }
 
 // CL-004: a typing contact replaces the preview, a group's names who.
@@ -173,6 +180,75 @@ func TestMessageYourselfInSearch(t *testing.T) {
 	}
 	if !r.hasText("Message yourself") {
 		t.Errorf("no Message yourself line")
+	}
+}
+
+func TestSearchReusesSelfChatUnderPrivacyID(t *testing.T) {
+	for _, query := range []string{"dana", "message yourself", "5511999"} {
+		t.Run(query, func(t *testing.T) {
+			r := newRig(t)
+			lid := []byte("20@lid")
+			r.f.Emit(ev(abi.EventTagMe, func(e *abi.Event) {
+				e.Me = abi.EventMe{ID: jid("5511999"), LID: lid, HasLID: true, Name: []byte("Dana"), HasName: true}
+			}))
+			own := abi.Chat{ID: lid, Name: []byte("Old profile"), LastActivity: 10}
+			r.chats(own)
+			searchFor(r, query)
+			if got := r.rows(); !slices.Equal(got, []string{"Dana (You)"}) {
+				t.Fatalf("self chat search yielded %q", got)
+			}
+			own.Locked = true
+			r.update(own)
+			if r.has(ui.RoleListItem, "Dana (You)") {
+				t.Fatal("a locked self chat has another route through the phone number")
+			}
+			own.Locked = false
+			r.update(own)
+			r.Play(widgettest.Click(ui.RoleListItem, "Dana (You)"), widgettest.Idle(2))
+			if r.acct().Open != r.acct().Model.Chats.Find(lid) {
+				t.Fatal("did not open the existing self chat")
+			}
+			if _, ok := r.lastCmd(abi.CommandTagEnsureChat); ok {
+				t.Fatal("tried to create a second self chat")
+			}
+		})
+	}
+}
+
+func TestSearchFindsUnnamedGroupByMemberSurname(t *testing.T) {
+	r := newRig(t)
+	r.f.Emit(ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts.Contacts = []abi.Contact{{ID: jid("1"), FullName: []byte("Ada Lovelace"), HasFullName: true}}
+	}))
+	group := abi.Chat{ID: []byte("42@g.us"), Kind: abi.ChatKindGroup, Name: []byte("Group"), Participants: [][]byte{jid("1")}, LastActivity: 10}
+	r.chats(group)
+	searchFor(r, "lovelace")
+	if !r.has(ui.RoleListItem, "Ada") {
+		t.Fatalf("missing group with its short title: %v", r.rows())
+	}
+	group.GroupSubjectKnown = true
+	r.update(group)
+	if r.has(ui.RoleListItem, "Group") || r.has(ui.RoleListItem, "Ada") {
+		t.Fatalf("a named group still matched just the member: %v", r.rows())
+	}
+}
+
+func TestOwnChatRowFollowsProfileChanges(t *testing.T) {
+	r := newRig(t)
+	profile := func(name string) {
+		r.f.Emit(ev(abi.EventTagMe, func(e *abi.Event) {
+			e.Me = abi.EventMe{ID: jid("5511999"), Name: []byte(name), HasName: true}
+		}))
+		r.Frames(3)
+	}
+	profile("Dana")
+	r.chats(chat("5511999", "Stored profile", 10))
+	if !r.has(ui.RoleListItem, "Dana (You)") {
+		t.Fatalf("own chat: %v", r.rows())
+	}
+	profile("Lee")
+	if !r.has(ui.RoleListItem, "Lee (You)") {
+		t.Errorf("own chat after changing profile: %v", r.rows())
 	}
 }
 

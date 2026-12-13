@@ -22,6 +22,4 @@ func clock(now time.Time, unix int64) string {
 	return string(format.AppendClock(nil, time.Unix(unix, 0).In(now.Location())))
 }
 
-func duration(seconds uint32) string { return string(format.AppendDuration(nil, seconds)) }
-
 func itoa(n int) string { return strconv.Itoa(n) }

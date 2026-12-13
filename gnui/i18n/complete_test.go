@@ -356,7 +356,6 @@ var tableSpecs = []tableSpec{
 	{file: "ui/settings/rows.go", kind: specTx},
 	{file: "ui/settings/rows.go", kind: specVar, name: "secTitle"},
 	{file: "ui/composer/attach.go", kind: specVar, name: "toolNames"},
-	{file: "ui/composer/strips.go", kind: specAssign, name: "summary", ident: "what"},
 	{file: "ui/picker/picker.go", kind: specVar, name: "tabNames"},
 	{file: "ui/picker/gifs.go", kind: specAssign, name: "giphyKeyPrompt", ident: "text"},
 	{file: "ui/picker/stickers.go", kind: specCall, name: "shelfTab", arg: 1},

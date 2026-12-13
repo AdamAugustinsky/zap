@@ -280,7 +280,7 @@ func (a *Account) aiEntries() []agent.Entry {
 		if !ok || ch.Locked() {
 			continue
 		}
-		out = append(out, agent.Entry{Chat: jid, Name: string(a.Model.ChatName(ch)), Group: ch.Group(), Grant: g})
+		out = append(out, agent.Entry{Chat: jid, Name: string(a.Model.StoredChatName(ch)), Group: ch.Group(), Grant: g})
 	}
 	slices.SortFunc(out, func(x, y agent.Entry) int { return strings.Compare(x.Chat, y.Chat) })
 	return out

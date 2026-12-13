@@ -123,9 +123,9 @@ type Screen struct {
 	qgen                 uint32
 
 	// the rail's avatars
-	cst   base.VListState
-	cids  []uint64
-	cver  uint32
+	cst  base.VListState
+	cids []uint64
+	cver uint32
 }
 
 var _ screen.ListPane = (*Screen)(nil)
@@ -149,13 +149,14 @@ func (s *Screen) Init(e *screen.Env) error {
 
 // viewKey is everything the listed rows are computed from.
 type viewKey struct {
-	acct                   uint64 // Account.Serial
-	state                  uint64
-	chats, order, contacts uint32
-	mir                    uint64
-	query                  uint32
-	open                   model.ChatRef
-	dropped                uint64
+	acct                       uint64 // Account.Serial
+	state                      uint64
+	chats, order, contacts, me uint32
+	lang                       i18n.Locale
+	mir                        uint64
+	query                      uint32
+	open                       model.ChatRef
+	dropped                    uint64
 }
 
 // mirror is account a's mirror, by its Serial: an index moves when an
@@ -262,7 +263,7 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) {
 	s.settle() // an edit rebuilt over frames is in
 	mir := s.mirror(a)
 	s.refreshMirror(a, mir)
-	key := viewKey{acct: a.Serial, state: e.S.Gen(), chats: m.Chats.Gen(), order: m.Chats.OrderGen(), contacts: m.Contacts.Gen(),
+	key := viewKey{acct: a.Serial, state: e.S.Gen(), chats: m.Chats.Gen(), order: m.Chats.OrderGen(), contacts: m.Contacts.Gen(), me: m.Me.Gen(), lang: i18n.Current(),
 		mir: mir.gen, query: uint32(len(s.query)) + s.queryGen(), open: a.Open, dropped: droppedChats(m)}
 	if s.vok && key == s.vkey {
 		return
@@ -462,7 +463,7 @@ func (s *Screen) collect(e *screen.Env, a *state.Account, mir *mirror) {
 				continue
 			}
 		}
-		if s.query != "" && !s.matchChat(e, a, ch) {
+		if s.query != "" && !s.matchChat(a, ch) {
 			continue
 		}
 		if !searching && !a.InSpace(ch.ID()) {
@@ -578,10 +579,10 @@ func (s *Screen) folders(a *state.Account) {
 	}
 }
 
-// matchChat is upstream's search match: the title, the phone number, or the
-// latest message (zf:src/app.rs:2827).
-func (s *Screen) matchChat(e *screen.Env, a *state.Account, ch model.Chat) bool {
-	if format.ContainsFold(s.titleBytes(a, ch), s.needle) {
+// matchChat looks for the title, an unnamed group's full member names,
+// the phone number or the latest message (zf:src/app.rs:2827).
+func (s *Screen) matchChat(a *state.Account, ch model.Chat) bool {
+	if format.ContainsFold(a.Model.ChatName(ch), s.needle) || format.ContainsFold(a.Model.GroupSearchNames(ch), s.needle) {
 		return true
 	}
 	if ph := model.Phone(ch.ID()); ph != nil && len(s.needleB) > 0 && bytes.Contains(ph, s.needleB) {
@@ -600,7 +601,7 @@ func (s *Screen) people(a *state.Account) {
 		ct := m.Contacts.At(i)
 		id := ct.ID()
 		ph := model.Phone(id)
-		if ph == nil || bytes.Equal(id, me) || m.Chats.Find(id) != 0 {
+		if ph == nil || m.Me.Is(id) || m.Chats.Find(id) != 0 {
 			continue
 		}
 		if !format.ContainsFold(ct.DisplayName(), s.needle) && !(len(s.needleB) > 0 && bytes.Contains(ph, s.needleB)) {
@@ -614,23 +615,13 @@ func (s *Screen) people(a *state.Account) {
 	if len(s.contacts) > 15 {
 		s.contacts = s.contacts[:15]
 	}
-	s.offerSelf = false
-	if len(me) > 0 {
-		if ref := m.Chats.Find(me); ref == 0 || !m.Chats.At(ref).Locked() {
-			listed := false
-			for _, r := range s.scratch {
-				if bytes.Equal(m.Chats.At(r).ID(), me) {
-					listed = true
-				}
-			}
-			s.offerSelf = !listed && s.offersSelf(a, me)
-		}
-	}
+	target := m.SelfChatID()
+	s.offerSelf = len(target) > 0 && !slices.Contains(s.scratch, m.Chats.Find(target)) && s.offersSelf(a, me)
 }
 
 // offersSelf is app.offers_self: the search names us.
 func (s *Screen) offersSelf(a *state.Account, me []byte) bool {
-	hay := [...]string{s.selfTitle(a), i18n.T("Message yourself"), i18n.T("You"), "Message yourself"}
+	hay := [...]string{model.S(a.Model.Me.ChatName()), i18n.T("Message yourself"), i18n.T("You"), "Message yourself"}
 	for _, h := range hay {
 		if format.ContainsFold([]byte(h), s.needle) {
 			return true

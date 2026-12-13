@@ -78,8 +78,10 @@ type Screen struct {
 	edit, reply, replyChat []byte
 	replyWho               string // "Replying to {who}" of reply
 	replyText              []byte
-	replyGone              bool // a private reply whose message cannot be shown
+	replyState             quoteState
 	replyHidden            bool // QuoteHidden when the reply was last synced
+	replyGen               uint32
+	replyLang              i18n.Locale
 
 	// aiShown is the agent's reply the strip shows (ai.go), there since
 	// aiSince.

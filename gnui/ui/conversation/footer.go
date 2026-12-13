@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"gonativeui/icon"
 	"gonativeui/rexui"
 	"gonativeui/text"
 	"gonativeui/theme"
@@ -13,6 +12,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -43,95 +43,7 @@ const (
 type footerMarks struct {
 	starred, pinned, edited, failed bool
 	stamp                           []byte
-	tick                            tickMark
-	read                            bool
-}
-
-// tickMark is our message's delivery mark in its footer.
-type tickMark uint8
-
-const (
-	tickNone tickMark = iota
-	tickPending
-	tickFailed
-	tickSent
-	tickBoth // delivered, read or played: two checks
-)
-
-func tickOf(d abi.Delivery) tickMark {
-	switch d {
-	case abi.DeliveryPending:
-		return tickPending
-	case abi.DeliveryFailed:
-		return tickFailed
-	case abi.DeliveryDelivered, abi.DeliveryRead, abi.DeliveryPlayed:
-		return tickBoth
-	}
-	return tickSent
-}
-
-// tickStep is how far right of the first check the second of a pair sits,
-// iw being a check's width: TickStep of it (ztheme).
-func tickStep(iw float32) float32 { return theme.Snap(iw * ztheme.TickStep) }
-
-// tickIcons are a kit's icons for the delivery marks, the chat list's look
-// (chatlist/rows.go, ztheme.TickIcon): a check, a pair of them one
-// overlapping the other, a clock while sending, a red mark when it failed.
-type tickIcons struct{ tick, wait, fail icon.ID }
-
-func addTickIcons(k interface{ AddIcon(icon.Spec) icon.ID }) tickIcons {
-	return tickIcons{
-		tick: k.AddIcon(ztheme.TickIcon("check")),
-		wait: k.AddIcon(ztheme.TickIcon("clock")),
-		fail: k.AddIcon(ztheme.TickIcon("circle-alert")),
-	}
-}
-
-// width is the width of mark t as drawn.
-func (ic tickIcons) width(e *screen.Env, font text.FontKey, t tickMark) float32 {
-	k := e.K.Kit
-	switch t {
-	case tickNone:
-		return 0
-	case tickFailed:
-		w, _ := k.IconSize(ic.fail)
-		return w
-	case tickPending:
-		w, _ := k.IconSize(ic.wait)
-		return w
-	}
-	w, _ := k.IconSize(ic.tick)
-	if t == tickBoth {
-		w += tickStep(w)
-	}
-	return w
-}
-
-// draw draws mark t in the row being built: icons rather than text checks,
-// whose pair the font sets apart.
-func (ic tickIcons) draw(e *screen.Env, font text.FontKey, t tickMark, ink uint32, key ui.Key) {
-	c, k := e.C(), e.K.Kit
-	id := ic.tick
-	switch t {
-	case tickPending:
-		id = ic.wait
-	case tickFailed:
-		id = ic.fail
-	}
-	iw, ih := k.IconSize(id)
-	c.NextSize(ui.Px(ic.width(e, font, t)), ui.Px(ih))
-	c.Push(c.BoxKeyed(0, ui.KeyN(key, 21), nil))
-	one := func(n uint64, x float32) {
-		theme.At(c, x, 0, iw, ih)
-		c.Push(c.BoxKeyed(base.Floating, ui.KeyN(key, 22+n), nil))
-		k.Icon(id, ink)
-		c.Pop()
-	}
-	one(0, 0)
-	if t == tickBoth {
-		one(1, tickStep(iw))
-	}
-	c.Pop()
+	tick                            abi.Delivery
 }
 
 func (s *Screen) marks(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, out bool) footerMarks {
@@ -143,11 +55,7 @@ func (s *Screen) marks(e *screen.Env, a *state.Account, ch model.Chat, m model.M
 		stamp:   clock(e.C().Fmt(), m.Time()).Bytes(),
 	}
 	if out {
-		f.tick = tickOf(m.Status())
-		// display_delivery: privacy masks only Read on outgoing DMs, not
-		// delivery, group reads or played receipts. The archive stays intact.
-		f.read = m.Status() == abi.DeliveryPlayed || m.Status() == abi.DeliveryRead &&
-			!(ch.Kind() == abi.ChatKindDirect && a.Model.ReceiptsOff())
+		f.tick = receipt.Display(m.Status(), ch.Kind(), a.Model.ReceiptsOff())
 	}
 	return f
 }
@@ -169,8 +77,8 @@ func (s *Screen) footWidth(e *screen.Env, f *footerMarks, over bool) float32 {
 	if f.failed && !over {
 		w += k.TextWidthBytes(s.look.smallMed, base.StrBytes(notSentText())) + gap
 	}
-	if f.tick != tickNone {
-		w += s.icons.ticks.width(e, font, f.tick) + gap
+	if f.tick != abi.DeliveryNone {
+		w += s.icons.ticks.Width(k, f.tick) + gap
 	}
 	return theme.Snap(w) + 1
 }
@@ -286,15 +194,9 @@ func (s *Screen) footRow(e *screen.Env, m model.Message, f *footerMarks, out boo
 		k.Icon(s.icons.pinSmall, col)
 	}
 	small(2, f.stamp, s.look.time, col)
-	if f.tick != tickNone {
-		ink := col
-		switch {
-		case f.read:
-			ink = ztheme.OnBubble(out).Read
-		case f.tick == tickFailed:
-			ink = rexui.DangerText.RGBA(k.Theme())
-		}
-		s.icons.ticks.draw(e, font, f.tick, ink, key)
+	if f.tick != abi.DeliveryNone {
+		ink := receipt.Ink(k, f.tick, col, ztheme.OnBubble(out).Read)
+		s.icons.ticks.Draw(k, f.tick, ink, receipt.Name(f.tick))
 	}
 	c.Pop()
 	if info && c.Signal(row).Clicked && !e.S.Panes.Selecting {

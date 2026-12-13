@@ -1,6 +1,11 @@
 package model
 
-import "zapfast/abi"
+import (
+	"bytes"
+
+	"zapfast/abi"
+	"zapfast/i18n"
+)
 
 // Link is the account's link status (zf:src/backend.rs:37): what the login
 // screen shows (the QR code to scan, the pairing code) and the banner's
@@ -76,6 +81,8 @@ func (l *Link) Gen() uint32 { return l.gen }
 // Me is the account's own identity.
 type Me struct {
 	b                     []byte
+	chatName              []byte
+	nameLocale            i18n.Locale
 	id, lid, name, about  Str
 	hasLID, hasName, hasA bool
 	known                 bool
@@ -83,6 +90,7 @@ type Me struct {
 }
 
 func (m *Me) set(e *abi.EventMe) {
+	m.chatName = nil
 	m.b = m.b[:0]
 	put := func(v []byte) Str {
 		off := len(m.b)
@@ -102,6 +110,24 @@ func (m *Me) Known() bool { return m.known }
 // ID is our JID; LID our privacy id.
 func (m *Me) ID() []byte  { return m.at(m.id) }
 func (m *Me) LID() []byte { return m.at(m.lid) }
+
+// Is reports whether jid is either of the account's own identifiers.
+func (m *Me) Is(jid []byte) bool {
+	return len(jid) > 0 && (bytes.Equal(jid, m.ID()) || bytes.Equal(jid, m.LID()))
+}
+
+// ChatName is the title of the chat with yourself, even before it exists.
+func (m *Me) ChatName() []byte {
+	l := i18n.Current()
+	if m.chatName == nil || m.nameLocale != l {
+		title := i18n.TIn(l, "You")
+		if n := bytes.TrimSpace(m.Name()); len(n) > 0 {
+			title = i18n.Format(i18n.TIn(l, "{name} (You)"), "{name}", string(n))
+		}
+		m.chatName, m.nameLocale = []byte(title), l
+	}
+	return m.chatName
+}
 
 // Name is our push name; About our status text. Empty when not set.
 func (m *Me) Name() []byte  { return m.at(m.name) }

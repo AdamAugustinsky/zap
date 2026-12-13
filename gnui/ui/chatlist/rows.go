@@ -2,7 +2,6 @@ package chatlist
 
 import (
 	"bytes"
-	"math"
 	"strconv"
 	"strings"
 
@@ -17,15 +16,18 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	ztheme "zapfast/theme"
+	"zapfast/ui/aiaccess"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
 // icons are the symbols the list draws.
 type icons struct {
-	pin, muted, mention, clock, failed, timer, tick icon.ID
-	newChat, sidebar, back, plus, pencil, trash     icon.ID
-	more                                            icon.ID // the More chip's chevron
-	ai                                              icon.ID // the chat has AI access
+	pin, muted, mention, timer                  icon.ID
+	receipts                                    receipt.Icons
+	newChat, sidebar, back, plus, pencil, trash icon.ID
+	more                                        icon.ID // the More chip's chevron
+	ai                                          aiaccess.Icons
 	// empty-state glyphs (36 pt)
 	eChat, eStar, eLock, eSearch, eArchive icon.ID
 }
@@ -40,12 +42,8 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 	}{
 		{&ic.pin, ztheme.SmallIcon("pin")},
 		{&ic.muted, ztheme.SmallIcon("bell-off")},
-		{&ic.ai, ztheme.SmallIcon("sparkles")},
 		{&ic.mention, ztheme.SmallIcon("at-sign")},
-		{&ic.clock, ztheme.TickIcon("clock")},
-		{&ic.failed, ztheme.TickIcon("circle-alert")},
 		{&ic.timer, icon.Spec{Lucide: "timer", Pt: 9, Weight: 0.3}}, // on the avatar's edge
-		{&ic.tick, ztheme.TickIcon("check")},
 		{&ic.newChat, ztheme.ToolIcon("square-pen")},
 		{&ic.sidebar, ztheme.ToolIcon("panel-left")},
 		{&ic.back, ztheme.ToolIcon("chevron-left")},
@@ -61,6 +59,8 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 	} {
 		*it.dst = k.AddIcon(it.spec)
 	}
+	ic.receipts = receipt.AddIcons(k)
+	ic.ai = aiaccess.AddIcons(k, 13)
 }
 
 // Row geometry, in points: Rex's chat row with a one-line preview.
@@ -94,25 +94,13 @@ type rowInfo struct {
 	unread               int
 	marked, mention      bool
 	muted, pinned, timer bool
-	ai                   bool // the chat has AI access (state/ai.go)
-	ticks                tickKind
+	ai                   aiaccess.Mode
+	ticks                abi.Delivery
 	hasLast, fromMe      bool
 	prefix               []byte // "Ada: " before a group's last message
 	previewFull          []byte
 	previewP             string
 }
-
-// tickKind is the delivery marks before our own last message.
-type tickKind uint8
-
-const (
-	tickNone tickKind = iota
-	tickPending
-	tickSent
-	tickDelivered
-	tickRead
-	tickFailed
-)
 
 // Row builds one chat row (rexui.ChatListRow with the extras of upstream's
 // row: ticks, the draft, the muted and pinned icons, the @ marker, the
@@ -124,6 +112,14 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	}
 	k := e.K
 	c, r := k.Context(), k.Theme()
+	access := in.ai.Label(c)
+	if access != "" {
+		f := c.Fmt().Str(access)
+		if len(value) > 0 {
+			f.Str(". ").Str(model.S(value))
+		}
+		value = f.Bytes()
+	}
 	rc := &rexui.ChatRowLook
 	sc := k.Scale()
 	p := k.PressState("row", base.HoverOn)
@@ -218,10 +214,23 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	c.NextSize(ui.Pct(1), ui.Px(ts.Line))
 	line := c.BoxKeyed(0, ui.KeyN(p.Key, 21), nil)
 	c.Push(line)
-	c.NextSize(ui.Pct(1), ui.Px(ts.Line))
+	titleW := ui.Pct(1)
+	if in.ai != aiaccess.Off {
+		c.NextAxis(ui.AxisX)
+		c.NextCross(ui.CrossCenter)
+		c.NextGap(e.Pt(theme.Space1))
+		c.NextSize(ui.Pct(1), ui.Px(ts.Line))
+		c.Push(c.BoxKeyed(0, ui.KeyN(p.Key, 29), nil))
+		titleW = ui.TextSize(0).Strict(0)
+	}
+	c.NextSize(titleW, ui.Px(ts.Line))
 	c.NextFont(ts.Font)
 	c.NextTextColor(titleC)
 	c.BoxKeyed(ui.DrawText, ui.KeyN(p.Key, 22), base.StrBytes(in.title))
+	if in.ai != aiaccess.Off {
+		s.ic.ai.Draw(k.Kit, in.ai, access)
+		c.Pop()
+	}
 	if len(in.when) > 0 {
 		tm := &r.Styles[theme.StyleCaption1]
 		c.NextSize(ui.TextSize(0), ui.Px(tm.Line))
@@ -258,18 +267,17 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 				c.NextTextColor(previewC)
 			}
 			c.BoxKeyed(ui.DrawText, ui.KeyN(p.Key, 26), base.StrBytes(draftLabel()))
-		} else if in.ticks != tickNone {
-			// the marks and the preview are one unit, so that the marks being
-			// wider than 16 pt takes from the gap after them: the text stays
-			// where upstream puts it, 20 pt along
-			w, h := s.tickSize(k.Kit, in.ticks, ps.Line)
+		} else if in.ticks != abi.DeliveryNone {
+			// Both single and double marks lead the preview by 20 pt.
+			w := s.ic.receipts.Width(k.Kit, in.ticks)
 			c.NextAxis(ui.AxisX)
 			c.NextCross(ui.CrossCenter)
-			c.NextGap(max(theme.Snap(4*sc)-(w-theme.Snap(16*sc)), 0))
-			c.NextSize(ui.Pct(1), ui.Px(h))
+			c.NextGap(max(e.Pt(20)-w, 0))
+			c.NextSize(ui.Pct(1), ui.Px(lineH))
 			c.Push(c.BoxKeyed(0, ui.KeyN(p.Key, 28), nil))
 			lead = true
-			s.ticks(e, in.ticks, ps.Line, p.Key, on)
+			ink := receipt.Ink(k.Kit, in.ticks, previewC, ztheme.Read())
+			s.ic.receipts.Draw(k.Kit, in.ticks, ink, receipt.Name(in.ticks))
 		}
 		c.NextSize(ui.Pct(1), ui.Px(ps.Line))
 		c.NextFont(ps.Font)
@@ -287,14 +295,6 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 		}
 	}
 	dim := previewC
-	if in.ai {
-		// in the accent colour, so a chat an agent can read is never missed
-		col := k.Theme().Colors[theme.Accent]
-		if on {
-			col = dim
-		}
-		k.Icon(s.ic.ai, col)
-	}
 	if in.pinned {
 		k.Icon(s.ic.pin, dim)
 	}
@@ -337,86 +337,28 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 // draftLabel is "Draft: " (the trailing space is part of the label).
 func draftLabel() string { return i18n.T("Draft:") + " " }
 
-// tickSize is the size of the delivery marks as drawn: the second tick of a
-// pair sits 5 pt right of the first, so a pair is wider than the 16 pt a
-// single mark has, and an icon can be taller than the preview's line.
-func (s *Screen) tickSize(k *base.Kit, t tickKind, line float32) (w, h float32) {
-	sc := k.Scale()
-	var iw, ih float32
-	switch t {
-	case tickPending:
-		iw, ih = k.IconSize(s.ic.clock)
-	case tickFailed:
-		iw, ih = k.IconSize(s.ic.failed)
-	case tickSent:
-		iw, ih = k.IconSize(s.ic.tick)
-	default:
-		iw, ih = k.IconSize(s.ic.tick)
-		iw += theme.Snap(iw * ztheme.TickStep)
-	}
-	return max(theme.Snap(16*sc), float32(math.Ceil(float64(iw)))), max(line, float32(math.Ceil(float64(ih))))
-}
-
-// ticks draws the delivery marks of our own last message in a box as wide as
-// they are (at least 16 pt).
-func (s *Screen) ticks(e *screen.Env, t tickKind, line float32, key ui.Key, on bool) {
-	k := e.K
-	c, r := k.Context(), k.Theme()
-	w, line := s.tickSize(k.Kit, t, line)
-	col := r.Colors[theme.Label2]
-	switch t {
-	case tickRead:
-		col = r.Colors[theme.Blue]
-	case tickFailed:
-		col = rexui.DangerText.RGBA(r)
-	}
-	if on && t != tickFailed { // the open chat's row is a tint: its preview's colour
-		col = rexui.ChatRowLook.PreviewSelected.RGBA(r)
-	}
-	c.NextSize(ui.Px(w), ui.Px(line))
-	box := c.BoxKeyed(0, ui.KeyN(key, 30), nil)
-	c.Push(box)
-	one := func(n uint64, x float32, ic icon.ID) {
-		iw, ih := k.IconSize(ic)
-		theme.At(c, x, theme.Snap((line-ih)/2), iw, ih)
-		wb := c.BoxKeyed(base.Floating, ui.KeyN(key, 31+n), nil)
-		c.Push(wb)
-		k.Icon(ic, col)
-		c.Pop()
-	}
-	switch t {
-	case tickPending:
-		one(0, 0, s.ic.clock)
-	case tickFailed:
-		one(0, 0, s.ic.failed)
-	case tickSent:
-		one(0, 0, s.ic.tick)
-	default:
-		iw, _ := k.IconSize(s.ic.tick)
-		one(0, 0, s.ic.tick)
-		one(1, theme.Snap(iw*ztheme.TickStep), s.ic.tick)
-	}
-	c.Pop()
-}
-
 // refresh formats the row of chat ch if anything it shows changed.
 func (s *Screen) refresh(e *screen.Env, in *rowInfo, ch model.Chat) {
 	a := e.Acct()
 	m := a.Model
 	day := dayNumber(e.S.Now())
 	before := in.draftOf
-	_, in.ai = a.AIGrant(ch.ID()) // the person's settings, not the chat's row: every frame
-	in.ai = in.ai && !ch.Locked()
+	in.ai = aiaccess.ForChat(e.S, a, ch) // settings can change independently of the cached row
 	s.draftFor(a, in, ch.ID())
 	draft := in.draftOf
+	// Account privacy can change independently of the cached chat row.
+	in.ticks = abi.DeliveryNone
+	if ch.HasLast() && ch.LastFromMe() {
+		in.ticks = receipt.Display(ch.LastStatus(), ch.Kind(), m.ReceiptsOff())
+	}
+	if name := m.ChatName(ch); string(name) != in.title {
+		in.title = string(name)
+	}
 	if in.valid && in.gen == ch.Gen() && in.cgen == m.Contacts.Gen() && in.day == day && in.tick == s.clockSerial && before == draft {
 		s.refreshAvatar(e, in, ch)
 		return
 	}
 	in.valid, in.gen, in.cgen, in.day, in.tick = true, ch.Gen(), m.Contacts.Gen(), day, s.clockSerial
-	if t := s.titleBytes(a, ch); string(t) != in.title {
-		in.title = string(t)
-	}
 	in.when = appendStamp(in.when[:0], e.S.Now(), ch.Time())
 	in.unread, in.marked = ch.Unread(), ch.MarkedUnread()
 	_, in.mention = ch.UnreadMention()
@@ -427,12 +369,10 @@ func (s *Screen) refresh(e *screen.Env, in *rowInfo, ch model.Chat) {
 		in.timer = sec > 0
 	}
 	in.hasLast, in.fromMe = ch.HasLast(), ch.LastFromMe()
-	in.ticks, in.prefix = tickNone, in.prefix[:0]
+	in.prefix = in.prefix[:0]
 	in.preview = in.preview[:0]
 	if in.hasLast {
-		if in.fromMe {
-			in.ticks = ticksOf(ch.LastStatus(), ch.Kind(), m.ReceiptsOff())
-		} else if ch.Group() {
+		if !in.fromMe && ch.Group() {
 			if who := s.shortNameBytes(a, ch.PreviewSender()); len(who) > 0 {
 				in.prefix = append(append(in.prefix, who...), ": "...)
 			}
@@ -506,27 +446,6 @@ func (s *Screen) avatarHandle(e *screen.Env, in *rowInfo, px int32) {
 	}
 	in.key.W, in.key.H, in.key.Flags = px, px, img.Cover
 	in.handle, _ = cache.Request(in.key, img.File(in.avatar))
-}
-
-func ticksOf(d abi.Delivery, kind abi.ChatKind, receiptsOff bool) tickKind {
-	// display_delivery (zf:src/ui/conversation.rs:5079): with read receipts
-	// off, a direct chat's Read shows as Delivered.
-	if receiptsOff && kind == abi.ChatKindDirect && d == abi.DeliveryRead {
-		d = abi.DeliveryDelivered
-	}
-	switch d {
-	case abi.DeliveryPending:
-		return tickPending
-	case abi.DeliverySent:
-		return tickSent
-	case abi.DeliveryDelivered:
-		return tickDelivered
-	case abi.DeliveryRead, abi.DeliveryPlayed:
-		return tickRead
-	case abi.DeliveryFailed:
-		return tickFailed
-	}
-	return tickNone
 }
 
 // appendAnnounce appends what assistive technologies read after a row's

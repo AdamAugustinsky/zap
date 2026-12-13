@@ -9,6 +9,7 @@ import (
 	"gonativeui/ui"
 
 	"zapfast/abi"
+	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
@@ -19,10 +20,9 @@ import (
 // The strips above the field (zf:src/ui/conversation.rs:2055-2205) are in
 // the field's colours, rounded like it.
 const (
-	stripRadius = 16
-	stripPadL   = 14
-	stripPadR   = 10
-	stripPadY   = 6
+	stripPadL = 14
+	stripPadR = 10
+	stripPadY = 6
 )
 
 // beginStrip opens a strip: a row in the field's fill.
@@ -30,9 +30,10 @@ func beginStrip(e *screen.Env, label string) {
 	k := e.K
 	c := e.C()
 	r := k.Theme()
-	c.NextBG(rexui.ComposerLook.Fill.RGBA(r))
-	c.NextBorder(rexui.ComposerLook.Border.RGBA(r), r.Lines.Hairline)
-	c.NextRadius(e.Pt(stripRadius))
+	look := &rexui.ComposerLook
+	c.NextBG(look.Fill.RGBA(r))
+	c.NextBorder(look.Border.RGBA(r), e.Pt(look.BorderW))
+	c.NextRadius(e.Pt(look.Radius))
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
 	c.NextGap(e.Pt(8))
@@ -72,12 +73,15 @@ func (s *Screen) strips(e *screen.Env, a *state.Account) {
 	case len(s.reply) > 0:
 		c := e.C()
 		beginStrip(e, "reply strip")
-		if s.replyGone {
-			// Losing the group's message never turns a private reply into
-			// an unquoted send: the core finds the original on Send
-			// (zf:src/ui/conversation.rs:1426).
+		if s.replyState != quoteVisible {
+			label := i18n.T("This message is no longer available.")
+			if len(s.replyChat) > 0 {
+				label = i18n.T("Original group message unavailable")
+			} else if s.replyState == quoteUnloaded {
+				label = i18n.T("Reply")
+			}
 			k.NextWidth(ui.Pct(1))
-			rexui.Label(k.Kit, i18n.T("Original group message unavailable"), rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
+			rexui.Label(k.Kit, label, rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
 		} else {
 			c.NextBG(k.Theme().Colors[theme.Accent])
 			c.NextRadius(e.Pt(2))
@@ -99,6 +103,14 @@ func (s *Screen) strips(e *screen.Env, a *state.Account) {
 	}
 }
 
+type quoteState uint8
+
+const (
+	quoteVisible  quoteState = iota
+	quoteUnloaded            // the archive can still resolve an older reply
+	quoteMissing             // a known deletion or revocation
+)
+
 // syncReply follows state.Panes.Reply (and ReplyChat, the quoted message's
 // chat for a private reply): the strip names whom the reply quotes, and a
 // reply started while editing starts a new message (zf:src/app.rs:6636).
@@ -118,13 +130,8 @@ func (s *Screen) syncReply(e *screen.Env, a *state.Account) {
 	// locked chat with the folder closed, or one that is gone), and shows
 	// again once it may (MM-007).
 	hidden := e.S.QuoteHidden(a)
-	if bytes.Equal(id, s.reply) && bytes.Equal(from, s.replyChat) && hidden == s.replyHidden {
-		return
-	}
+	same := bytes.Equal(id, s.reply) && bytes.Equal(from, s.replyChat) && hidden == s.replyHidden
 	s.replyHidden = hidden
-	if len(s.edit) > 0 {
-		s.cancelEdit(e)
-	}
 	conv := a.Conversation()
 	if from != nil {
 		conv = nil
@@ -136,61 +143,51 @@ func (s *Screen) syncReply(e *screen.Env, a *state.Account) {
 	if conv != nil {
 		i = conv.Find(id)
 	}
-	if i < 0 && from != nil {
-		s.reply = append(s.reply[:0], id...)
-		s.replyChat = append(s.replyChat[:0], from...)
-		s.replyGone = true
-		s.st.Focus(e.K.Kit)
+	status := quoteVisible
+	switch {
+	case i >= 0:
+		if conv.At(i).Kind() == abi.ContentTagRevoked {
+			status = quoteMissing
+		}
+	case same && s.replyState != quoteUnloaded, conv != nil && conv.Complete():
+		status = quoteMissing
+	default:
+		status = quoteUnloaded
+	}
+	if same && status == s.replyState && (status != quoteVisible || s.replyGen == conv.At(i).Gen() && s.replyLang == i18n.Current()) {
 		return
 	}
-	if i < 0 {
-		if conv != nil && conv.Len() > 0 {
-			p.Reply.Reset() // the quoted message is not in this chat
-			e.S.Touch()
-		}
-		s.reply = s.reply[:0]
-		return
+	if len(s.edit) > 0 {
+		s.cancelEdit(e)
 	}
 	s.reply = append(s.reply[:0], id...)
 	s.replyChat = append(s.replyChat[:0], from...)
-	s.replyGone = false
+	s.replyState = status
+	if !same {
+		s.st.Focus(e.K.Kit)
+	}
+	if status != quoteVisible {
+		// Keep the target until the reader cancels. Losing the preview
+		// must never turn a reply into a standalone send.
+		s.replyWho, s.replyText = "", s.replyText[:0]
+		return
+	}
 	m := conv.At(i)
+	s.replyGen, s.replyLang = m.Gen(), i18n.Current()
 	who := i18n.T("You")
 	if !m.FromMe() {
 		who = string(a.Model.PersonName(m.Sender(), m.SenderName()))
 	}
 	s.replyWho = i18n.Format(i18n.T("Replying to {who}"), "{who}", who)
-	s.replyText = append(s.replyText[:0], summary(m)...)
-	s.st.Focus(e.K.Kit)
-}
-
-// summary is a message's line in the reply strip: its text, or what it is.
-func summary(m model.Message) []byte {
-	if t := m.Text(); len(t) > 0 {
-		return t
+	s.replyText = s.replyText[:0]
+	if text := m.Text(); len(text) > 0 && m.Kind() != abi.ContentTagUnsupported {
+		s.replyText = append(s.replyText, text...)
+	} else {
+		var msg abi.Message
+		if m.Decode(&msg) == nil {
+			s.replyText = append(s.replyText, format.ContentSummary(&msg.Content)...)
+		}
 	}
-	var what string
-	switch m.Kind() {
-	case abi.ContentTagImage:
-		what = "Photo"
-	case abi.ContentTagVideo:
-		what = "Video"
-	case abi.ContentTagAudio:
-		what = "Voice message"
-	case abi.ContentTagDocument:
-		what = "Document"
-	case abi.ContentTagSticker:
-		what = "Sticker"
-	case abi.ContentTagLocation, abi.ContentTagLiveLocation:
-		what = "Location"
-	case abi.ContentTagContact:
-		what = "Contact"
-	case abi.ContentTagPoll:
-		what = "Poll"
-	default:
-		return nil
-	}
-	return []byte(i18n.T(what))
 }
 
 // readOnly is the notice that replaces the composer of a chat we cannot

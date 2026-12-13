@@ -20,7 +20,9 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/conversation/mkey"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -195,7 +197,8 @@ type icons struct {
 	info, check, archive, open        icon.ID
 	folder, photo, edit, eraser, plus icon.ID
 	back, pinSmall, smile             icon.ID
-	ticks                             tickIcons // the footer's delivery marks
+	ticks                             receipt.Icons // the footer's delivery marks
+	ai                                aiaccess.Icons
 	ok                                bool
 }
 
@@ -271,7 +274,8 @@ func (s *Screen) addIcons(e *screen.Env) {
 	}
 	ic.pinSmall = k.AddIcon(icon.Lucide("pin").Size(footMarkPt))
 	ic.smile = k.AddIcon(icon.Lucide("smile").Size(16))
-	ic.ticks = addTickIcons(k)
+	ic.ticks = receipt.AddIcons(k.Kit)
+	ic.ai = aiaccess.AddIcons(k.Kit, 14)
 	ic.ok = true
 }
 

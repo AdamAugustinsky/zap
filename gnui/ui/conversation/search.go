@@ -18,6 +18,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -182,7 +183,7 @@ const lead = 18
 func hitLine(dst []byte, m *abi.Message, q []byte) []byte {
 	text := hitText(m)
 	if len(text) == 0 {
-		return append(dst, hitKind(m)...)
+		return append(dst, format.ContentSummary(&m.Content)...)
 	}
 	line := text
 	at := -1
@@ -237,31 +238,6 @@ func hitText(m *abi.Message) []byte {
 		return c.Document.Caption
 	}
 	return nil
-}
-
-func hitKind(m *abi.Message) string {
-	switch m.Content.Tag {
-	case abi.ContentTagImage:
-		return i18n.T("Photo")
-	case abi.ContentTagVideo:
-		return i18n.T("Video")
-	case abi.ContentTagAudio:
-		if m.Content.Audio.VoiceNote {
-			return i18n.T("Voice message")
-		}
-		return i18n.T("Audio")
-	case abi.ContentTagDocument:
-		return i18n.T("Document")
-	case abi.ContentTagSticker:
-		return i18n.T("Sticker")
-	case abi.ContentTagLocation:
-		return i18n.T("Location")
-	case abi.ContentTagContact:
-		return i18n.T("Contact")
-	case abi.ContentTagPoll:
-		return i18n.T("Poll")
-	}
-	return i18n.T("Message")
 }
 
 // foldIndex is the byte offset of q in b ignoring case, -1 when it is not
@@ -364,8 +340,8 @@ type Search struct {
 	nextIc  icon.ID
 	calIc   icon.ID
 	findIc  icon.ID
-	ticks   tickIcons // our hits' delivery marks
-	calAt   ui.ID     // the calendar button, where the calendar hangs
+	ticks   receipt.Icons // our hits' delivery marks
+	calAt   ui.ID         // the calendar button, where the calendar hangs
 	// the weekday headings, for headsLoc
 	heads    [7]string
 	headsLoc i18n.Locale
@@ -445,7 +421,7 @@ func (p *Search) Init(e *screen.Env) error {
 	p.nextIc = e.K.AddIcon(ztheme.ToolIcon("chevron-right"))
 	p.calIc = e.K.AddIcon(ztheme.ToolIcon("calendar"))
 	p.findIc = e.K.AddIcon(icon.Lucide("search").Size(28))
-	p.ticks = addTickIcons(e.K.Kit)
+	p.ticks = receipt.AddIcons(e.K.Kit)
 	return nil
 }
 
@@ -583,6 +559,7 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 // cut it.
 func (p *Search) results(e *screen.Env, a *state.Account, ch model.Chat, st *searchState, picked int) {
 	c, k := e.C(), e.K.Kit
+	conv := a.Model.Conversation(ch.ID())
 	n := len(st.hits)
 	k.NextRowHeight(54)
 	c.NextSize(ui.Pct(1), ui.Pct(1))
@@ -603,15 +580,25 @@ func (p *Search) results(e *screen.Env, a *state.Account, ch model.Chat, st *sea
 		rexui.LabelBytes(k, chatStamp(c.Fmt(), h.ts, e.S.Now()).Bytes(), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
 		lf := c.Fmt()
 		if h.fromMe {
-			// our marks before the line, drawn as the bubble's footer draws them
+			// A receipt can arrive while the results stay open. Only hits
+			// outside the loaded transcript need the search snapshot.
+			status := h.status
+			if conv != nil {
+				if i := conv.Find(st.at(h.id)); i >= 0 {
+					status = conv.At(i).Status()
+				}
+			}
+			d := receipt.Display(status, ch.Kind(), a.Model.ReceiptsOff())
+			// Shorter marks leave room for a double check, keeping the
+			// snippets in one column as their delivery state changes.
+			extra := p.ticks.Width(k, abi.DeliveryDelivered) - p.ticks.Width(k, d)
 			c.NextSize(ui.Pct(1), ui.Children(1))
 			c.NextAxis(ui.AxisX)
 			c.NextCross(ui.CrossCenter)
-			c.NextGap(e.Pt(4))
+			c.NextGap(e.Pt(4) + extra)
 			c.Push(c.Box(0, "ours"))
-			// in the line's colour, as the text marks were: the footer's blue
-			// for read follows the receipts setting, which a hit does not carry
-			p.ticks.draw(e, k.Theme().Styles[theme.StyleBody].Font, tickOf(h.status), l.Text().RGBA(k.Theme()), ui.KeyN(c.ParentKey(), 40))
+			ink := receipt.Ink(k, d, l.Text2Color(), ztheme.Read())
+			p.ticks.Draw(k, d, l.GlyphColor(ink), receipt.Name(d))
 		} else if h.who.Len > 0 {
 			lf.Str(model.S(st.at(h.who))).Str(": ")
 		}

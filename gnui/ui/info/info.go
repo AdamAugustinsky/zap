@@ -306,14 +306,11 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 	}
 	// the strings, when the model moved
 	st := a.Model
-	var gen uint32
-	if s.v.hasChat || st.Chats.Find(jid) != 0 {
-		if ref := st.Chats.Find(jid); ref != 0 {
-			gen = st.Chats.At(ref).Gen()
-		}
-	}
+	ch, hasChat := st.Chats.Get(st.Chats.Find(jid))
+	changedChat := hasChat != s.v.hasChat || hasChat && ch.Gen() != s.v.chatGen
 	_, nowOK := presenceOf(st, jid)
-	if !s.v.ok || fresh || gen != s.v.chatGen || s.v.hasChat != (st.Chats.Find(jid) != 0) ||
+	if !s.v.ok || fresh || changedChat || s.v.lang != i18n.Current() ||
+		(s.v.group && s.v.memberChatsGen != st.Chats.Gen()) ||
 		st.Contacts.Gen() != s.v.contactGen || st.Me.Gen() != s.v.meGen || nowOK != s.v.presence.ok {
 		s.v.load(a, jid, s.now())
 	}

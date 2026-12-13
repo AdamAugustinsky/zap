@@ -332,7 +332,7 @@ func (s *Screen) hit(e *screen.Env, a *state.Account, i int) {
 	title := string(m.DisplayName([]byte(h.chat)))
 	var handle = s.chatHandle(e, ref)
 	if ref != 0 {
-		title = s.title(a, m.Chats.At(ref))
+		title = model.S(m.ChatName(m.Chats.At(ref)))
 	}
 	prev := h.text
 	switch {
@@ -379,8 +379,10 @@ func (s *Screen) contact(e *screen.Env, a *state.Account, i int) {
 
 // self offers the chat with ourselves.
 func (s *Screen) self(e *screen.Env, a *state.Account) {
-	if rexui.ChatListRow(e.K.Kit, "row", s.selfTitle(a), i18n.T("Message yourself"), "", rexui.ChatRowOpts{}).Clicked {
-		s.startChat(e, a, a.Model.Me.ID(), string(a.Model.Me.Name()))
+	if rexui.ChatListRow(e.K.Kit, "row", model.S(a.Model.Me.ChatName()), i18n.T("Message yourself"), "", rexui.ChatRowOpts{}).Clicked {
+		if id := a.Model.SelfChatID(); len(id) > 0 {
+			s.startChat(e, a, id, string(a.Model.Me.Name()))
+		}
 	}
 }
 
@@ -432,7 +434,7 @@ func (s *Screen) star(e *screen.Env, a *state.Account, i int) {
 	ref := m.Chats.Find([]byte(x.chat))
 	title := string(m.DisplayName([]byte(x.chat)))
 	if ref != 0 {
-		title = s.title(a, m.Chats.At(ref))
+		title = model.S(m.ChatName(m.Chats.At(ref)))
 	}
 	body := x.text
 	switch {

@@ -5,12 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gonativeui/gpu"
 	"gonativeui/platform"
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/conversation/kinds"
 )
 
@@ -234,6 +236,52 @@ func TestShortCarouselKeepsItsCardsTogetherWithoutArrows(t *testing.T) {
 	}
 	if s := r.p.sized["c"]; s[0] > 330 {
 		t.Errorf("width %v", s[0])
+	}
+}
+
+func TestInteractivePicturesFollowBubbleCorners(t *testing.T) {
+	saved := ztheme.T
+	t.Cleanup(func() {
+		ztheme.T = saved
+		ztheme.Changed()
+	})
+	ztheme.T.BubblePadY = 4
+	ztheme.Changed()
+
+	md := abi.Media{Mime: []byte("image/jpeg"), Width: 200, Height: 100, HasWidth: true, HasHeight: true}
+	card := abi.InteractiveCard{HasImage: true, Image: md}
+	carousel := carouselOf(1)
+	carousel.Carousel[0].HasImage, carousel.Carousel[0].Image = true, md
+	r := newRig(t, interactive("single", false, card), interactive("carousel", false, carousel))
+	before := r.p.sized["carousel"]
+	ztheme.T.BubbleRadius, ztheme.T.BubblePadY = 22, 12
+	ztheme.Changed()
+	r.Frames(3)
+	if after := r.p.sized["carousel"]; after[0] <= before[0] || after[1] <= before[1] {
+		t.Fatalf("larger padding at the same window width: carousel size %v, was %v", after, before)
+	}
+
+	checkShape := func(bounds [4]float32, radius float32) {
+		t.Helper()
+		for _, q := range r.Quads() {
+			if q.Mode == gpu.ModeShape && q.Rect == bounds && q.Radii == [4]float32{radius, radius, radius, radius} {
+				return
+			}
+		}
+		t.Errorf("no rendered shape at %v with radius %g", bounds, radius)
+	}
+	for _, name := range []string{"Download photo", "Download card image"} {
+		image, ok := r.Find(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("no %q picture", name)
+		}
+		checkShape(image.Bounds, ztheme.Nested())
+	}
+	image, _ := r.Find(ui.RoleButton, "Download card image")
+	slot := r.p.rects["carousel"]
+	checkShape([4]float32{slot.X, slot.Y, slot.X + slot.W, slot.Y + slot.H}, ztheme.T.BubbleRadius)
+	if image.Bounds[0]-slot.X != ztheme.T.BubblePadY || image.Bounds[1]-slot.Y != ztheme.T.BubblePadY {
+		t.Errorf("carousel image at %v in %v, want %g inset", image.Bounds, slot, ztheme.T.BubblePadY)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core/fake"
 	"zapfast/state"
 	ztheme "zapfast/theme"
@@ -510,6 +511,50 @@ func TestGroupHeaderAndSenders(t *testing.T) {
 	r.must(ui.RoleLabel, "Group")
 }
 
+func TestGroupHeaderShowsAIIndicator(t *testing.T) {
+	r := newRig(t)
+	r.open(group, msg(group, "g1", base0, false, "hi"))
+	r.Offscreen().UI.SetNativeTooltips(true)
+	value := func() string {
+		n := r.node(ui.RoleButton, "Engines")
+		return string(r.Tree().Text(n.Value))
+	}
+	if got := value(); got != "" {
+		t.Fatalf("initial header value = %q", got)
+	}
+	r.a.SetAIGrant([]byte(group), agent.Grant{})
+	r.Frames(2)
+	if got := value(); got != "AI access · Read only" {
+		t.Fatalf("read-only header value = %q", got)
+	}
+	r.a.SetAIGrant([]byte(group), agent.Grant{Write: true})
+	r.Frames(2)
+	want := "AI access · Reply with approval"
+	if got := value(); got != want {
+		t.Fatalf("write-enabled header value = %q, want %q", got, want)
+	}
+	c := r.Offscreen().UI
+	sawTip := false
+	for _, region := range c.FrameTooltipRegions() {
+		if string(c.TooltipText(region.Key, nil)) == want {
+			sawTip = true
+		}
+	}
+	if !sawTip {
+		t.Fatal("the header badge did not register a permission tooltip")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Engines"), widgettest.Idle(2))
+	if r.s.Panes.Pane != state.PaneInfo {
+		t.Errorf("pressing the AI-enabled header opened pane %v", r.s.Panes.Pane)
+	}
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(2)
+	if got := value(); got != "" {
+		t.Errorf("header value with AI disabled = %q", got)
+	}
+}
+
 // The search pane sends the query, lists the hits, and Enter jumps to the
 // first.
 func TestSearchPane(t *testing.T) {
@@ -550,6 +595,54 @@ func TestSearchPane(t *testing.T) {
 	r.Play(widgettest.Click(ui.RoleButton, "Close search"), widgettest.Idle(2))
 	if r.s.Panes.Pane != state.PaneNone {
 		t.Errorf("pane %v", r.s.Panes.Pane)
+	}
+}
+
+func TestSearchHitFollowsReadReceipt(t *testing.T) {
+	r := newRig(t)
+	m := msg(ada, "m", base0, true, "engine one")
+	m.Status = abi.DeliveryDelivered
+	r.open(ada, m)
+	r.s.Req.FindInChat = true
+	r.Frames(3)
+	r.Play(widgettest.Type("engine"), widgettest.Idle(2))
+	r.f.Emit(ev(abi.EventTagChatHits, func(e *abi.Event) {
+		e.ChatHits = abi.EventChatHits{Chat: []byte(ada), Query: []byte("engine"), Last: true, Messages: []abi.Message{m}}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleImage, "Delivered")
+	m.Status = abi.DeliveryRead
+	r.f.Emit(ev(abi.EventTagMessageUpdated, func(e *abi.Event) { e.MessageUpdated.Message = m }))
+	r.Frames(2)
+	r.must(ui.RoleImage, "Read")
+	r.mustNot(ui.RoleImage, "Delivered")
+}
+
+func TestSearchHitDeliveryTracksPrivacy(t *testing.T) {
+	r := newRig(t)
+	r.open(ada, msg(ada, "incoming", base0, false, "incoming"))
+	r.s.Req.FindInChat = true
+	r.Frames(3)
+	r.Play(widgettest.Type("engine"), widgettest.Idle(2))
+	read := msg(ada, "read", base0, true, "engine one")
+	read.Status = abi.DeliveryRead
+	failed := msg(ada, "failed", base0+1, true, "engine two")
+	failed.Status = abi.DeliveryFailed
+	r.f.Emit(ev(abi.EventTagChatHits, func(e *abi.Event) {
+		e.ChatHits = abi.EventChatHits{Chat: []byte(ada), Query: []byte("engine"), Last: true, Messages: []abi.Message{read, failed}}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleImage, "Read")
+	r.must(ui.RoleImage, "Not sent")
+	if r.node(ui.RoleLabel, "engine one").Bounds[0] != r.node(ui.RoleLabel, "engine two").Bounds[0] {
+		t.Error("the double check and the failure mark start their search snippets in different columns")
+	}
+	r.f.Emit(ev(abi.EventTagReceiptsPrivacy, func(e *abi.Event) { e.ReceiptsPrivacy.Disabled = true }))
+	r.Frames(2)
+	r.must(ui.RoleImage, "Delivered")
+	r.must(ui.RoleImage, "Not sent")
+	if _, ok := r.Find(ui.RoleImage, "Read"); ok {
+		t.Error("search still shows a direct read receipt")
 	}
 }
 

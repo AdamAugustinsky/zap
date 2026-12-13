@@ -27,10 +27,6 @@ const (
 	buttonPadY   = 22.0
 	buttonInset  = 48.0 // the label's share of the row's width not available to it
 	phoneNoteGap = 4.0
-	cardPadX     = ztheme.BubblePadY // the card's corners nest its picture as a bubble's do
-	cardPadTop   = ztheme.BubblePadY
-	cardPadBot   = ztheme.BubblePadY
-	cardRadius   = ztheme.BubbleRadius
 	cardGapY     = theme.Space2
 	arrowSize    = 40.0
 	bodyMaxLines = 8
@@ -276,7 +272,7 @@ func (b *blk) interactiveBuild(r screen.Rect) {
 	if card.HasImage {
 		p := b.cardPic(card, -1)
 		pw, ph := b.fitPicture(b.pt(float32(p.w)), b.pt(float32(p.h)), min(r.W, b.pt(pictureWidth)), b.pt(pictureHeight))
-		b.picture(&p, 0, 0, pw, ph, b.pt(6), 1)
+		b.picture(&p, 0, 0, pw, ph, b.pt(ztheme.Nested()), 1)
 		y += g.pic + b.pt(cardGapY)
 	}
 	b.buttons(card.Buttons, card.NeedsPhone, y, r.W, b.m.ID(), 200)
@@ -286,24 +282,25 @@ func (b *blk) interactiveBuild(r screen.Rect) {
 
 type carGeom struct {
 	cw, card, h float32 // card content width, card width, strip height
-	pic         float32
+	pic, pad    float32
 	n           int
 	stepGap     float32
 }
 
 func (b *blk) carGeom(card *abi.InteractiveCard, w float32) (g carGeom) {
-	inset := float32(20)
+	g.pad = b.pt(ztheme.T.BubblePadY) // the same inset on both sides of a rounded corner
+	room := w - 2*g.pad
 	if len(card.Carousel) > 1 {
-		inset = 36
+		room -= b.pt(20) // show the edge of the next card
 	}
-	g.cw = min(b.pt(carouselCard), max(w-b.pt(inset), b.pt(140)))
-	g.card = g.cw + 2*b.pt(cardPadX)
+	g.cw = min(b.pt(carouselCard), max(room, b.pt(140)))
+	g.card = g.cw + 2*g.pad
 	g.pic = float32(int(g.cw * 0.56))
 	g.n = len(card.Carousel)
 	g.stepGap = b.pt(carouselGap)
 	for i := range card.Carousel {
 		cd := &card.Carousel[i]
-		h := b.pt(cardPadTop) + b.pt(cardPadBot)
+		h := 2 * g.pad
 		if cd.HasImage {
 			h += g.pic + b.pt(cardGapY)
 		}
@@ -417,19 +414,18 @@ func (b *blk) carouselCard(card *abi.InteractiveCard, i int, g *carGeom, h float
 	cd := &card.Carousel[i]
 	c.NextSize(ui.Px(g.card), ui.Px(h))
 	c.NextBG(b.card())
-	c.NextRadius(b.pt(cardRadius))
+	c.NextRadius(b.pt(ztheme.T.BubbleRadius))
 	cid := c.BoxKeyed(ui.DrawBackground|ui.Clip, b.kn(10+uint64(i)), nil)
 	c.Push(cid)
-	y := b.pt(cardPadTop)
-	px := b.pt(cardPadX)
+	y := g.pad
 	if cd.HasImage {
 		p := b.carouselPic(card, cd, i)
-		b.picture(&p, px, y, g.cw, g.pic, b.pt(ztheme.Nested()), 1)
+		b.picture(&p, g.pad, y, g.cw, g.pic, b.pt(ztheme.Nested()), 1)
 		y += g.pic + b.pt(cardGapY)
 	}
 	if len(cd.Body) > 0 {
 		_, bh, _ := b.wrapSize(cd.Body, fBody, g.cw, bodyMaxLines)
-		b.wrapped(2, cd.Body, fBody, b.ink(), px, y, g.cw, bh, bodyMaxLines)
+		b.wrapped(2, cd.Body, fBody, b.ink(), g.pad, y, g.cw, bh, bodyMaxLines)
 		y += bh + b.pt(cardGapY)
 	}
 	// the card's rows answer for the card: its message is the parent's id and -card-i

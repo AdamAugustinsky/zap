@@ -26,7 +26,14 @@ func teamChat(mut func(c *abi.Chat)) chatSpec {
 // IN-008, IN-009: a group shows its members and description; a member opens
 // their own panel.
 func TestGroupShowsMembersAndOpensOne(t *testing.T) {
-	r := newRig(t, teamChat(nil), chatSpec{id: ada, name: "Ada Lovelace"})
+	// The wire list can repeat a member or contain both of our IDs. The
+	// displayed count and actionable rows still refer to the same people.
+	r := newRig(t, teamChat(func(c *abi.Chat) {
+		c.Participants = append(c.Participants, b(ada), b("9@lid"))
+	}), chatSpec{id: ada, name: "Ada Lovelace"})
+	r.f.Emit(ev(abi.EventTagMe, func(e *abi.Event) {
+		e.Me = abi.EventMe{ID: b(me), LID: b("9@lid"), HasLID: true}
+	}))
 	r.open(team, team)
 	r.want(ui.RoleLabel, "Group info")
 	r.want(ui.RoleLabel, "Team")
@@ -48,6 +55,12 @@ func TestGroupShowsMembersAndOpensOne(t *testing.T) {
 	if got := strings.Join(order, "|"); got != "Ada Lovelace|Grace Hopper|+44 770 090 0123|You" {
 		t.Errorf("members in order %s\n%s", got, r.Dump())
 	}
+	r.f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) {
+		e.ChatUpdated.Chat = abi.Chat{ID: b("447700900123@s.whatsapp.net"), Name: b("Zoe")}
+	}))
+	r.Frames(2)
+	r.want(ui.RoleButton, "Zoe")
+	r.wantNot(ui.RoleButton, "+44 770 090 0123")
 	r.wantNot(ui.RoleButton, "Message") // a group has nobody to message
 	r.click(ui.RoleButton, "Ada Lovelace")
 	if r.s.Panes.Pane != state.PaneInfo || string(r.s.Panes.Info.At(0)) != ada {

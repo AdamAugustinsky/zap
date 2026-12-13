@@ -9,6 +9,7 @@ import (
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
+	"gonativeui/widget/base"
 
 	"zapfast/abi"
 	"zapfast/format"
@@ -16,6 +17,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/calls"
 	"zapfast/ui/screen"
 )
@@ -53,9 +55,19 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 			e.S.Touch()
 		}
 	}
-	tb.BeginCustom("chat-header", ui.Pct(1))
+	slot := tb.BeginCustom("chat-header", ui.Pct(1))
 	name := a.Model.ChatName(ch)
+	mode := aiaccess.ForChat(e.S, a, ch)
+	access := mode.Label(c)
 	h := tb.Height()
+	// In a narrow split, the avatar, badge and their spacing would leave
+	// less than 40 pt for the name. Give the name the top line and put the
+	// badge first on the second line, clear of the split dock and calls.
+	compact := false
+	if mode != aiaccess.Off {
+		room := c.Rect(slot)
+		compact = room[2]-room[0] < e.Pt(2*ztheme.T.HeaderPadX+140)
+	}
 	// The name and subtitle give way to the toolbar's other items (and an
 	// open side pane's header), fading at the end, rather than run over them.
 	c.NextSize(ui.Children(0), ui.Px(h))
@@ -65,10 +77,15 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	c.NextPadding(e.Pt(ztheme.T.HeaderPadX), 0, e.Pt(ztheme.T.HeaderPadX), 0)
 	c.NextRole(ui.RoleButton)
 	c.NextSemNameBytes(name)
+	if access != "" {
+		c.NextSemValueBytes(base.StrBytes(access))
+	}
 	c.NextCursor(ui.CursorPointer)
 	hdr := c.Box(ui.Clickable, "chat-header-info")
 	c.Push(hdr)
-	rexui.Avatar(k, model.S(name), rexui.AvatarOpts{Size: 28, Presence: s.presenceDot(a, ch), Image: s.avatar(e, a, ch)})
+	if !compact {
+		rexui.Avatar(k, model.S(name), rexui.AvatarOpts{Size: 28, Presence: s.presenceDot(a, ch), Image: s.avatar(e, a, ch)})
+	}
 	c.NextAxis(ui.AxisY)
 	c.NextSize(ui.Children(0), ui.Children(1))
 	c.Push(c.Box(0, "titles"))
@@ -76,21 +93,37 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	// header says only what the tab cannot: who is online, typing, in the
 	// group, on one line; with nothing to say it keeps the name.
 	sub, accent := s.subtitle(e, a, ch)
+	if ch.Group() && !accent && bytes.Equal(sub, name) {
+		sub = nil
+	}
 	col := rexui.Of(theme.Label2)
 	if accent {
 		col = rexui.Of(theme.Accent)
 	}
-	switch {
-	case e.Tabbed() && len(sub) > 0:
+	if mode != aiaccess.Off && !compact {
+		beginAccessLine(e)
+	}
+	subtitleOnly := e.Tabbed() && len(sub) > 0
+	if subtitleOnly {
 		k.NextWidth(shrinkingLabel)
 		rexui.LabelBytes(k, sub, rexui.LabelOpts{Style: rexui.TextCallout, Color: col})
-	default:
+	} else {
 		k.NextWidth(shrinkingLabel)
 		rexui.LabelBytes(k, name, rexui.LabelOpts{Style: rexui.TextHeadline})
-		if len(sub) > 0 {
-			k.NextWidth(shrinkingLabel)
-			rexui.LabelBytes(k, sub, rexui.LabelOpts{Style: rexui.TextCaption, Color: col})
-		}
+	}
+	if compact {
+		beginAccessLine(e)
+		s.icons.ai.Draw(k, mode, access)
+	} else if mode != aiaccess.Off {
+		s.icons.ai.Draw(k, mode, access)
+		c.Pop()
+	}
+	if !subtitleOnly && len(sub) > 0 {
+		k.NextWidth(shrinkingLabel)
+		rexui.LabelBytes(k, sub, rexui.LabelOpts{Style: rexui.TextCaption, Color: col})
+	}
+	if compact {
+		c.Pop()
 	}
 	c.Pop()
 	c.Pop()
@@ -133,6 +166,15 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	if item, ok := rexui.DropdownMenu(e.K.Kit, more.ID, func(m *[]ui.MenuItem) { s.moreItems(a, ch, m) }); ok {
 		s.moreAct(e, a, ch, item)
 	}
+}
+
+func beginAccessLine(e *screen.Env) {
+	c := e.C()
+	c.NextAxis(ui.AxisX)
+	c.NextCross(ui.CrossCenter)
+	c.NextGap(e.Pt(theme.Space1))
+	c.NextSize(ui.Children(0), ui.Children(1))
+	c.Push(c.Box(0, "title and AI access"))
 }
 
 // shrinkingLabel is a header label's width: its text's, giving way entirely
@@ -182,25 +224,19 @@ func (s *Screen) subtitle(e *screen.Env, a *state.Account, ch model.Chat) (b []b
 // only when the chat or the contacts change.
 func (s *Screen) members(a *state.Account, ch model.Chat) []byte {
 	mb := &s.mem
-	g, cg := ch.Gen(), a.Model.Contacts.Gen()
-	if mb.ok && mb.acct == a.Serial && mb.ref == ch.Ref() && mb.gen == g && mb.cgen == cg {
+	g, cg, me := a.Model.Chats.Gen(), a.Model.Contacts.Gen(), a.Model.Me.Gen()
+	lang := i18n.Current()
+	if mb.ok && mb.acct == a.Serial && mb.ref == ch.Ref() && mb.gen == g && mb.cgen == cg && mb.me == me && mb.lang == lang {
 		return mb.out
 	}
-	*mb = memberNames{ok: true, acct: a.Serial, ref: ch.Ref(), gen: g, cgen: cg, dec: mb.dec, out: mb.out[:0], b: mb.b[:0], names: mb.names[:0], nums: mb.nums[:0]}
+	*mb = memberNames{ok: true, acct: a.Serial, ref: ch.Ref(), gen: g, cgen: cg, me: me, lang: lang, dec: mb.dec, out: mb.out[:0], b: mb.b[:0], names: mb.names[:0], nums: mb.nums[:0]}
 	if ch.Decode(&mb.dec) != nil {
 		return nil
 	}
-	me, you := a.Model.Me.ID(), false
-	for i, id := range mb.dec.Participants {
-		if len(me) > 0 && bytes.Equal(id, me) {
+	you := false
+	for _, id := range a.Model.GroupMembers(&mb.dec) {
+		if a.Model.Me.Is(id) {
 			you = true
-			continue
-		}
-		dup := false
-		for _, prev := range mb.dec.Participants[:i] {
-			dup = dup || bytes.Equal(prev, id)
-		}
-		if dup {
 			continue
 		}
 		name := a.Model.DisplayName(id)
@@ -248,14 +284,15 @@ func (s *Screen) members(a *state.Account, ch model.Chat) []byte {
 
 // memberNames is the header's list of the open group's members.
 type memberNames struct {
-	ok        bool
-	acct      uint64
-	ref       model.ChatRef
-	gen, cgen uint32
-	dec       abi.Chat
-	b, out    []byte
-	names     []memberName
-	nums      [][2]int
+	ok            bool
+	acct          uint64
+	ref           model.ChatRef
+	gen, cgen, me uint32
+	lang          i18n.Locale
+	dec           abi.Chat
+	b, out        []byte
+	names         []memberName
+	nums          [][2]int
 }
 
 // Both ranges live in memberNames.b; only original is shown to the reader.

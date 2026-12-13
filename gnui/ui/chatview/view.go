@@ -2,14 +2,13 @@
 // rather than to the account's open one: its transcript, as quiet bubbles
 // with their day, sender, quote and time, and a composer of its own (the
 // native text view, its draft the chat's). The chat floating over the
-// desktop (Pip) is built of it; the peek's bubbles are its Bubble. It has
+// desktop (Pip) and the peek use the same transcript rows. It has
 // none of the full conversation's menus, selection, search or players:
 // media shows as what it is. (The split view's panes are the whole
 // conversation: ui/shell/split.go.)
 package chatview
 
 import (
-	gformat "gonativeui/format"
 	"strings"
 	"time"
 
@@ -42,6 +41,7 @@ type View struct {
 	name   string // its boxes' identity: two panes of one window differ
 	comp   *rexui.ComposerState
 	scroll base.ScrollState
+	rows   Rows
 
 	acct *state.Account
 	ref  model.ChatRef
@@ -52,8 +52,9 @@ type View struct {
 	first      []byte  // the oldest message last frame: older ones above keep the place
 	fromBottom float32 // how far above its foot the reader was last frame, pixels
 	keep       int     // frames to hold that place while older messages come in
-	day        []byte  // a day's label, reused
 	label      string  // the composer's: "Reply to" the chat, its identity the pane's
+	title      string
+	lang       i18n.Locale
 }
 
 // New is a pane whose boxes are named name ("split", "pip").
@@ -93,13 +94,17 @@ func enterPolicy(st *state.State) platform.EnterPolicy {
 // Bind makes ch of a the pane's chat: the draft of the chat it had is kept,
 // and ch's comes into the composer.
 func (v *View) Bind(a *state.Account, ch model.Chat) {
+	title := Title(a, ch)
+	if v.label == "" || v.title != string(title) || v.lang != i18n.Current() {
+		v.title, v.lang = string(title), i18n.Current()
+		v.label = i18n.Format(i18n.T("Reply to {chat}"), "{chat}", v.title) + "###" + v.name + " composer"
+	}
 	if v.acct == a && v.ref == ch.Ref() {
 		return
 	}
 	v.Unbind()
 	v.acct, v.ref = a, ch.Ref()
 	v.chat = append(v.chat[:0], ch.ID()...)
-	v.label = i18n.Format(i18n.T("Reply to {chat}"), "{chat}", model.S(Title(a, ch))) + "###" + v.name + " composer"
 	v.age, v.count, v.keep, v.fromBottom = 0, 0, 0, 0
 	v.first = v.first[:0]
 	v.scroll = base.ScrollState{}
@@ -128,6 +133,7 @@ func (v *View) Unbind() {
 	cmd.SaveDraft.Chat, cmd.SaveDraft.Text = v.chat, text
 	a.Send(cmd)
 	v.acct, v.ref = nil, 0
+	v.rows = Rows{}
 	v.chat = v.chat[:0]
 }
 
@@ -139,7 +145,6 @@ func (v *View) Chat() (*state.Account, model.ChatRef) { return v.acct, v.ref }
 func (v *View) Transcript(e *screen.Env, a *state.Account, ch model.Chat, w float32) {
 	k := e.K
 	c := k.Context()
-	r := k.Theme()
 	v.age++
 	cv := a.Model.Conversation(ch.ID())
 	k.NextHeight(ui.Grow(1))
@@ -160,25 +165,7 @@ func (v *View) Transcript(e *screen.Env, a *state.Account, ch model.Chat, w floa
 			rexui.Label(k.Kit, i18n.T("Loading…"), rexui.LabelOpts{Color: rexui.Of(theme.Label2), Style: rexui.TextCaption})
 		}
 		maxW := (w - 2*pad) * 0.78
-		from := max(n-shownMax, 0)
-		var prev model.Message
-		now := e.S.Now()
-		for i := from; i < n; i++ {
-			m := cv.At(i)
-			if m.Kind() == abi.ContentTagCall {
-				continue
-			}
-			if i == from || format.DaysSince(time.Unix(prev.Time(), 0), time.Unix(m.Time(), 0)) != 0 {
-				v.dayChip(e, m.Time(), now, i)
-			}
-			run := i > from && prev.FromMe() == m.FromMe() && string(prev.Sender()) == string(m.Sender())
-			if !run && i > from {
-				c.NextSize(ui.Px(1), ui.Px(e.Pt(max(ztheme.T.RunGap-ztheme.T.RowGap, 0))))
-				c.Box(0, c.Fmt().Str("gap ").Int(i).String())
-			}
-			Bubble(e, a, ch, m, i, !run, maxW, r)
-			prev = m
-		}
+		v.rows.Build(e, a, ch, cv, shownMax, maxW)
 	}
 	c.Pop()
 	k.CloseScrollContent(&sv)
@@ -222,15 +209,48 @@ func (v *View) place(e *screen.Env, a *state.Account, ch model.Chat, cv *model.C
 	v.first = append(v.first[:0], oldest...)
 }
 
-// dayChip is the day a run of messages was sent on: the transcript's pill.
-func (v *View) dayChip(e *screen.Env, ts int64, now time.Time, i int) {
-	k := e.K
-	c := k.Context()
-	c.NextSize(ui.Pct(1), ui.Children(1))
-	c.Push(c.Box(0, c.Fmt().Str("day ").Int(i).String()))
-	v.day = format.AppendDayLabel(v.day[:0], i18n.Current(), time.Unix(ts, 0), now.Local())
-	rexui.DateDivider(k.Kit, string(v.day), rexui.DateDividerOpts{Pill: true})
-	c.Pop()
+// Rows holds the text substitutes for media a compact transcript cannot draw.
+type Rows struct {
+	acct uint64
+	conv *model.Conversation
+	gen  uint32
+	lang i18n.Locale
+	text map[int]string
+}
+
+// Build draws the newest messages in a floating chat or peek. Each local
+// day gets one divider and each bubble keeps its own send time.
+func (rows *Rows) Build(e *screen.Env, a *state.Account, ch model.Chat, cv *model.Conversation, limit int, maxW float32) {
+	if rows.acct != a.Serial || rows.conv != cv || rows.gen != cv.Gen() || rows.lang != i18n.Current() {
+		clear(rows.text)
+		rows.acct, rows.conv, rows.gen, rows.lang = a.Serial, cv, cv.Gen(), i18n.Current()
+	}
+	c := e.C()
+	now := e.S.Now().Local()
+	var prev model.Message
+	var prevDay time.Time
+	for i := max(cv.Len()-limit, 0); i < cv.Len(); i++ {
+		m := cv.At(i)
+		if m.Kind() == abi.ContentTagCall {
+			continue
+		}
+		at := time.Unix(m.Time(), 0)
+		newDay := prevDay.IsZero() || format.DaysSince(prevDay, at) != 0
+		run := !newDay && prev.FromMe() == m.FromMe() && string(prev.Sender()) == string(m.Sender())
+		if newDay {
+			var day [96]byte
+			c.NextSize(ui.Pct(1), ui.Children(1))
+			c.Push(c.Box(0, c.Fmt().Str("day ").Int(i).String()))
+			label := format.AppendDayLabel(day[:0], i18n.Current(), at, now)
+			rexui.DateDivider(e.K.Kit, string(label), rexui.DateDividerOpts{Pill: true})
+			c.Pop()
+		} else if !run {
+			c.NextSize(ui.Px(1), ui.Px(e.Pt(max(ztheme.T.RunGap-ztheme.T.RowGap, 0))))
+			c.Box(0, c.Fmt().Str("gap ").Int(i).String())
+		}
+		rows.bubble(e, a, ch, m, i, !run, maxW, e.K.Theme())
+		prev, prevDay = m, at
+	}
 }
 
 // Composer builds the line to write in at the pane's foot; Enter (or the
@@ -310,10 +330,10 @@ func hasContent(b []byte) bool {
 	return false
 }
 
-// Bubble is message m of chat ch, the i-th of its conversation: its sender
+// bubble is message m of chat ch, the i-th of its conversation: its sender
 // (in a group, first of a run), the message it quotes, its text or what it
 // is, and its time; at most maxW pixels wide.
-func Bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, i int, first bool, maxW float32, r *theme.Resolved) {
+func (rows *Rows) bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, i int, first bool, maxW float32, r *theme.Resolved) {
 	k := e.K
 	c := k.Context()
 	mine := m.FromMe()
@@ -348,12 +368,8 @@ func Bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, i i
 			text = "" // the block shows its text itself
 		}
 	}
-	if what := KindLabel(m.Kind()); what != "" && !media {
-		if text != "" {
-			text = what + " · " + text
-		} else {
-			text = what
-		}
+	if !media && m.Kind() != abi.ContentTagText && m.Kind() != abi.ContentTagInteractive {
+		text = rows.fallback(m)
 	}
 	textW := min(maxW, k.TextWidth(r.Styles[theme.StyleBody].Font, text)+e.Pt(2))
 	if _, sender, summary, ok := m.Quote(); ok {
@@ -367,10 +383,33 @@ func Bubble(e *screen.Env, a *state.Account, ch model.Chat, m model.Message, i i
 	c.NextAxis(ui.AxisX)
 	c.NextJustify(ui.JustifyEnd)
 	c.Push(c.Box(0, "foot"))
-	rexui.Label(k.Kit, Stamp(m.Time(), e.S.Now()), rexui.LabelOpts{Color: rexui.Of(theme.Label2), MetaPt: ztheme.T.BubbleTimePt})
+	var stamp [16]byte
+	rexui.LabelBytes(k.Kit, format.AppendClock(stamp[:0], time.Unix(m.Time(), 0)), rexui.LabelOpts{Color: rexui.Of(theme.Label2), MetaPt: ztheme.T.BubbleTimePt})
 	c.Pop()
 	c.Pop()
 	c.Pop()
+}
+
+// fallback keeps the caption intact when a media block is unavailable.
+func (rows *Rows) fallback(m model.Message) string {
+	if text, ok := rows.text[m.Index()]; ok {
+		return text
+	}
+	var msg abi.Message
+	if m.Decode(&msg) != nil {
+		return model.S(m.Text())
+	}
+	var text string
+	if len(m.Text()) == 0 || m.Kind() == abi.ContentTagUnsupported {
+		text = format.ContentSummary(&msg.Content)
+	} else {
+		text = format.ContentLabel(&msg.Content) + " · " + string(m.Text())
+	}
+	if rows.text == nil {
+		rows.text = make(map[int]string)
+	}
+	rows.text[m.Index()] = text
+	return text
 }
 
 // mediaBlock builds m's media in the bubble, at most maxW wide, as the
@@ -427,43 +466,6 @@ func quote(e *screen.Env, a *state.Account, sender, summary []byte, maxW float32
 	rexui.Label(k.Kit, line, rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
 	c.Pop()
 	return w
-}
-
-// KindLabel is what a message is when it is not only text.
-func KindLabel(k abi.ContentTag) string {
-	switch k {
-	case abi.ContentTagImage:
-		return i18n.T("Photo")
-	case abi.ContentTagVideo:
-		return i18n.T("Video")
-	case abi.ContentTagAudio:
-		return i18n.T("Voice message")
-	case abi.ContentTagDocument:
-		return i18n.T("Document")
-	case abi.ContentTagSticker:
-		return i18n.T("Sticker")
-	case abi.ContentTagLocation, abi.ContentTagLiveLocation:
-		return i18n.T("Location")
-	case abi.ContentTagContact:
-		return i18n.T("Contact")
-	case abi.ContentTagPoll:
-		return i18n.T("Poll")
-	case abi.ContentTagRevoked:
-		return i18n.T("This message was deleted")
-	}
-	return ""
-}
-
-// Stamp is a message's time: the hour today, Yesterday, then the date.
-func Stamp(ts int64, now time.Time) string {
-	t := time.Unix(ts, 0)
-	switch format.DaysSince(t, now) {
-	case 0:
-		return string(format.AppendTimeOfDay(nil, t.Hour(), t.Minute(), format.Hour12()))
-	case 1:
-		return i18n.T("Yesterday")
-	}
-	return gformat.Date(t)
 }
 
 // Title is a chat's name as the list writes it.

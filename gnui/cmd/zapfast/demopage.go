@@ -52,7 +52,7 @@ type demoPage struct {
 // demoParts are the parts this port knows, for -demo-page help and tests.
 var demoParts = []string{
 	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail",
-	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
+	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-indicators", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
 	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
@@ -254,6 +254,9 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				a.SetAIGrant(c.ID(), agent.Grant{Write: true, Wake: true, Brief: "Ask for the branch name and tell me when it is merged."})
 				s.Panes.SetInfo(c.ID())
 			}
+		case "ai-indicators":
+			a.SetAIGrant([]byte(demoAda), agent.Grant{Write: true, Wake: true})
+			a.SetAIGrant([]byte(demoGroup), agent.Grant{})
 		case "ai-reply":
 			// the open chat given to an agent that asks first; its reply
 			// waits above the message field (applyLate makes it)

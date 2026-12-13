@@ -20,12 +20,13 @@ type mention struct{ id, name []byte }
 // survives a restart. What else a chat's composer holds while another chat
 // is open waits in its aside (zf:src/app.rs:1552-1600, :5162-5220).
 
-// aside is a chat's mentions, its staged attachments and the reply they
-// carry, while another chat is open.
+// aside keeps a chat's mentions, staged attachments and reply target
+// while another chat is open.
 type aside struct {
 	mentions         []mention
 	staged           []state.Staged
 	reply, replyChat []byte
+	replyMissing     bool
 }
 
 // asides are the chats' asides, by account and chat.
@@ -178,9 +179,11 @@ func (s *Screen) park(e *screen.Env) {
 	p := &e.S.Panes
 	own := p.Reply.Len() > 0 && bytes.Equal(p.Reply.At(0), s.reply)
 	as.reply, as.replyChat = as.reply[:0], as.replyChat[:0]
-	if own && len(as.staged) > 0 {
+	as.replyMissing = false
+	if own && (len(as.staged) > 0 || hasContent(text) || s.voice.unsentHere(s)) {
 		as.reply = append(as.reply, s.reply...)
 		as.replyChat = append(as.replyChat, s.replyChat...)
+		as.replyMissing = s.replyState == quoteMissing
 	}
 	if own {
 		p.Reply.Reset()
@@ -212,7 +215,14 @@ func (s *Screen) restore(e *screen.Env, a *state.Account) {
 			if len(as.replyChat) > 0 {
 				p.ReplyChat.Add(as.replyChat)
 			}
+			if as.replyMissing {
+				s.reply = append(s.reply[:0], as.reply...)
+				s.replyChat = append(s.replyChat[:0], as.replyChat...)
+				s.replyState, s.replyHidden = quoteMissing, e.S.QuoteHidden(a)
+				s.replyWho, s.replyText = "", s.replyText[:0]
+			}
 		}
+		as.replyMissing = false
 		as.mentions, as.reply, as.replyChat = as.mentions[:0], as.reply[:0], as.replyChat[:0]
 	}
 	s.seen()

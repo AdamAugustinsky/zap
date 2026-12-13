@@ -5315,3 +5315,7 @@ msgstr ""
 #: gnui/ui/dialogs/newchat.go
 msgid "Type a name to save this contact"
 msgstr ""
+
+#: ui/receipt/receipt.go
+msgid "Sent"
+msgstr ""

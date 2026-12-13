@@ -131,11 +131,17 @@ func TestGroupSubtitleNamesMembers(t *testing.T) {
 		}}
 	}), ev(abi.EventTagChatUpdated, func(e *abi.Event) {
 		e.ChatUpdated.Chat = abi.Chat{ID: []byte(group), Name: []byte("Engines"), Kind: abi.ChatKindGroup, LastActivity: 10,
-			Participants: [][]byte{[]byte("2@s.whatsapp.net"), []byte("3@s.whatsapp.net")}}
+			Participants: [][]byte{[]byte("2@s.whatsapp.net"), []byte("9@lid"), []byte("3@s.whatsapp.net"), []byte("2@s.whatsapp.net"), []byte("9@s.whatsapp.net")}}
 	}))
 	r.Frames(2)
 	r.open(group, msg(group, "g1", base0, true, "hello all"))
-	r.must(ui.RoleLabel, "ana, Bo")
+	// Learning our two IDs after the group is already on screen should
+	// replace both placeholders with one "You".
+	r.f.Emit(ev(abi.EventTagMe, func(e *abi.Event) {
+		e.Me = abi.EventMe{ID: []byte("9@s.whatsapp.net"), LID: []byte("9@lid"), HasLID: true}
+	}))
+	r.Frames(2)
+	r.must(ui.RoleLabel, "ana, Bo, You")
 }
 
 // Escape closes the day filter's calendar first, then the search (CS-007).

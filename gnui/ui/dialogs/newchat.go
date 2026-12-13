@@ -56,31 +56,18 @@ func (n *newChat) reset() {
 // offersSelf reports whether the search offers the chat with ourselves, by
 // our name, number, "You" or "Message yourself" (zf:src/app.rs:2532).
 func offersSelf(a *state.Account, needle string) bool {
-	me := a.Model.Me.ID()
-	if len(me) == 0 {
+	if len(a.Model.SelfChatID()) == 0 {
 		return false
-	}
-	if ref := a.Model.Chats.Find(me); ref != 0 {
-		if c := a.Model.Chats.At(ref); c.Locked() {
-			return false
-		}
 	}
 	if needle == "" {
 		return true
 	}
-	for _, c := range []string{i18n.T("Message yourself"), i18n.T("You"), "message yourself", "you", string(a.Model.Me.Name()), string(model.Phone(me))} {
+	for _, c := range []string{i18n.T("Message yourself"), i18n.T("You"), "message yourself", "you", string(a.Model.Me.Name()), string(model.Phone(a.Model.Me.ID()))} {
 		if strings.Contains(format.Fold(c), needle) {
 			return true
 		}
 	}
 	return false
-}
-
-func selfTitle(a *state.Account) string {
-	if n := a.Model.Me.Name(); len(strings.TrimSpace(string(n))) > 0 {
-		return i18n.Format(i18n.T("{name} (You)"), "{name}", string(n))
-	}
-	return i18n.T("You")
 }
 
 // contactChoices lists the people New chat and New call offer, by name: the
@@ -89,11 +76,10 @@ func selfTitle(a *state.Account) string {
 func contactChoices(dst []contactRow, a *state.Account, needle string) []contactRow {
 	dst = dst[:0]
 	m := a.Model
-	me := m.Me.ID()
 	seen := map[string]bool{}
 	add := func(id []byte) {
 		phone := model.Phone(id)
-		if phone == nil || string(id) == string(me) || seen[string(id)] {
+		if phone == nil || m.Me.Is(id) || seen[string(id)] {
 			return
 		}
 		if ref := m.Chats.Find(id); ref != 0 && m.Chats.At(ref).Locked() {
@@ -140,7 +126,7 @@ func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	if !n.built || n.rev != n.search.Rev() || n.gens != gens {
 		n.needle = format.Fold(strings.TrimSpace(n.search.String()))
 		n.rows = contactChoices(n.rows, a, n.needle)
-		n.me = contactRow{id: append([]byte(nil), a.Model.Me.ID()...), name: selfTitle(a), phone: i18n.T("Message yourself"), self: true}
+		n.me = contactRow{id: append([]byte(nil), a.Model.SelfChatID()...), name: string(a.Model.Me.ChatName()), phone: i18n.T("Message yourself"), self: true}
 		n.built, n.rev, n.gens = true, n.search.Rev(), gens
 	}
 	self := offersSelf(a, n.needle)

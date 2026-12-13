@@ -3,12 +3,15 @@ package model
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"zapfast/abi"
 	"zapfast/core"
 	"zapfast/format"
+	"zapfast/i18n"
 )
 
 // TypingTimeout is how long a "typing…" lasts without a refresh
@@ -43,7 +46,9 @@ type Store struct {
 	Contacts Contacts
 	Avatars  Avatars
 
-	phones map[string][]byte // numbers as grouped, by digits (PersonName)
+	phones      map[string][]byte      // numbers as grouped, by digits (PersonName)
+	groupTitles map[ChatRef]groupNames // participant names for groups without subjects
+	groupLocale i18n.Locale
 
 	// Privacy is the account's privacy settings (Settings → Privacy).
 	Privacy Privacy
@@ -139,6 +144,12 @@ func (s *Store) Fatal() []byte { return s.fatal }
 // valid only during the call.
 func (s *Store) Event(e *abi.Event) {
 	s.events++
+	// A participant can be named by a contact or by their direct chat. Our
+	// own identity determines which participants the title omits.
+	switch e.Tag {
+	case abi.EventTagChats, abi.EventTagChatUpdated, abi.EventTagChatRemoved, abi.EventTagContacts, abi.EventTagMe:
+		clear(s.groupTitles)
+	}
 	if int(e.Tag) < numTags && answered(e.Tag) {
 		s.answers[e.Tag].apply(e)
 	}
@@ -402,17 +413,138 @@ func (s *Store) pinned(v *Conversation) bool {
 // hint).
 func (s *Store) DisplayName(jid []byte) []byte { return s.PersonName(jid, nil) }
 
-// ChatName is how the interface names a chat, the same everywhere: a group
-// (and our own chat) by its name; anyone else as PersonName names them, the
-// name saved in the address book first. A one-to-one chat's own name is
-// often the one its owner chose, so it never comes before the saved one.
+// SelfChatID is the target for "Message yourself". Reuse an existing
+// privacy-ID chat before creating a phone-number chat, and never offer a
+// second route to a locked chat.
+func (s *Store) SelfChatID() []byte {
+	id := s.Me.ID()
+	phone, hasPhone := s.Chats.Get(s.Chats.Find(id))
+	alias, hasAlias := s.Chats.Get(s.Chats.Find(s.Me.LID()))
+	if hasPhone && phone.Locked() || hasAlias && alias.Locked() {
+		return nil
+	}
+	if !hasPhone && hasAlias {
+		return alias.ID()
+	}
+	return id
+}
+
+// ChatName is the local interface title, including the profile's "(You)"
+// label or the participants of a group whose subject is still unknown.
 func (s *Store) ChatName(ch Chat) []byte {
+	if s.Me.Is(ch.ID()) {
+		return s.Me.ChatName()
+	}
+	if ch.unnamedGroup() {
+		return s.groupTitle(ch).title
+	}
+	if ch.Group() {
+		return ch.Name()
+	}
+	return s.DisplayName(ch.ID())
+}
+
+// StoredChatName is the name exposed with an AI grant. A group keeps its
+// stored name here, so a generated local title never shares its members.
+func (s *Store) StoredChatName(ch Chat) []byte {
 	if ch.Group() || bytes.Equal(ch.ID(), s.Me.ID()) {
 		if n := ch.Name(); len(n) > 0 {
 			return n
 		}
 	}
 	return s.DisplayName(ch.ID())
+}
+
+// GroupMembers compacts a decoded chat's participant list in place, keeping
+// one entry per member in the order received. Either of our IDs identifies
+// the same member; the first ID received stays the target of row actions.
+func (s *Store) GroupMembers(ch *abi.Chat) [][]byte {
+	members := ch.Participants[:0]
+	seen := make(map[string]bool, len(ch.Participants))
+	for _, id := range ch.Participants {
+		key := S(id)
+		if s.Me.Is(id) {
+			key = S(s.Me.ID())
+		}
+		if !seen[key] {
+			seen[key] = true
+			members = append(members, id)
+		}
+	}
+	clear(ch.Participants[len(members):])
+	ch.Participants = members
+	return members
+}
+
+func (ch Chat) unnamedGroup() bool {
+	if !ch.Group() {
+		return false
+	}
+	name := bytes.TrimSpace(ch.Name())
+	return len(name) == 0 || string(name) == "Group" && !ch.SubjectKnown()
+}
+
+// GroupSearchNames keeps an unnamed group searchable by its members' full
+// names even though the displayed title only uses first names.
+func (s *Store) GroupSearchNames(ch Chat) []byte {
+	if !ch.unnamedGroup() {
+		return nil
+	}
+	return s.groupTitle(ch).full
+}
+
+type groupNames struct {
+	title, full []byte
+}
+
+func (s *Store) groupTitle(ch Chat) groupNames {
+	l := i18n.Current()
+	if s.groupLocale != l {
+		clear(s.groupTitles)
+		s.groupLocale = l
+	}
+	if title, ok := s.groupTitles[ch.Ref()]; ok {
+		return title
+	}
+	var data abi.Chat
+	var full []byte
+	var names, numbers []string
+	if ch.Decode(&data) == nil {
+		for _, id := range s.GroupMembers(&data) {
+			if s.Me.Is(id) {
+				continue
+			}
+			name := S(s.DisplayName(id))
+			if len(full) > 0 {
+				full = append(full, ", "...)
+			}
+			full = append(full, strings.TrimPrefix(name, "~")...)
+			if strings.HasPrefix(name, "+") || name == "Unknown" {
+				numbers = append(numbers, name)
+				continue
+			}
+			if i := s.Contacts.Find(id); i >= 0 {
+				if first := bytes.TrimSpace(s.Contacts.At(i).FirstName()); len(first) > 0 {
+					names = append(names, S(first))
+					continue
+				}
+			}
+			if words := strings.Fields(strings.TrimPrefix(name, "~")); len(words) > 0 {
+				names = append(names, words[0])
+			}
+		}
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	title := strings.Join(append(names, numbers...), ", ")
+	if title == "" {
+		title = i18n.TIn(l, "Group")
+	}
+	if s.groupTitles == nil {
+		s.groupTitles = make(map[ChatRef]groupNames)
+	}
+	result := groupNames{title: []byte(title), full: full}
+	s.groupTitles[ch.Ref()] = result
+	return result
 }
 
 // PersonName is how the interface names a person (zf:src/app.rs:2547):

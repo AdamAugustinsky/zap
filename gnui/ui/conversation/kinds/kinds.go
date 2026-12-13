@@ -23,7 +23,7 @@
 //     only for those. Videos and audio are not mine (package av), though an
 //     animated GIF sent as an image is.
 //   - Size(e, m, maxW) is cheap and allocates nothing once warm: it is cached
-//     per message, generation, width and scale.
+//     per message, generation, width, scale and theme tuning.
 //   - Build(e, m, r) builds the block in r and handles its input. r is in
 //     the coordinates of the box being built (ui.Context.NextPos): the
 //     transcript pushes a box of the size Size gave and passes {0, 0, w, h};
@@ -43,6 +43,7 @@ import (
 
 	"zapfast/abi"
 	"zapfast/model"
+	ztheme "zapfast/theme"
 	"zapfast/ui/conversation/mkey"
 	"zapfast/ui/screen"
 )
@@ -102,11 +103,11 @@ func SizeIn(e *screen.Env, m model.Message, maxW, span float32) (w, h float32) {
 	b.span = span
 	id, gen, variant := mkey.Of(b.a, m.ID()), m.Gen(), b.variant()
 	slot := &sizes[id.Slot(len(sizes))]
-	if slot.ok && slot.id == id && slot.gen == gen && slot.variant == variant && slot.maxW == maxW && slot.span == span && slot.sc == b.sc {
+	if slot.ok && slot.id == id && slot.gen == gen && slot.tune == ztheme.Gen && slot.variant == variant && slot.maxW == maxW && slot.span == span && slot.sc == b.sc {
 		return slot.w, slot.h
 	}
 	w, h = b.measure(maxW)
-	*slot = sizeEnt{ok: true, id: id, gen: gen, variant: variant, maxW: maxW, span: span, sc: b.sc, w: w, h: h}
+	*slot = sizeEnt{ok: true, id: id, gen: gen, tune: ztheme.Gen, variant: variant, maxW: maxW, span: span, sc: b.sc, w: w, h: h}
 	return w, h
 }
 
@@ -163,13 +164,13 @@ func build(e *screen.Env, m model.Message, r screen.Rect, flush bool) {
 
 // sizeEnt is one slot of the size cache.
 type sizeEnt struct {
-	ok       bool
-	variant  uint8
-	id       mkey.K
-	gen      uint32
-	maxW, sc float32
-	span     float32
-	w, h     float32
+	ok        bool
+	variant   uint8
+	id        mkey.K
+	gen, tune uint32
+	maxW, sc  float32
+	span      float32
+	w, h      float32
 }
 
 var sizes [2048]sizeEnt

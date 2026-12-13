@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"testing"
+	"time"
 
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
@@ -83,7 +84,9 @@ func TestTheFloatingChatShowsMedia(t *testing.T) {
 	f := fake.New(nil)
 	s := state.New()
 	a := s.AddAccount("1", nil, f)
-	m := abi.Message{ID: []byte("p1"), Chat: []byte(grace), Sender: []byte(grace), Timestamp: 20}
+	yesterday := time.Date(2026, time.June, 2, 16, 37, 0, 0, time.Local)
+	s.Now = func() time.Time { return yesterday.AddDate(0, 0, 1) }
+	m := abi.Message{ID: []byte("p1"), Chat: []byte(grace), Sender: []byte(grace), Timestamp: yesterday.Unix()}
 	m.Content.Tag = abi.ContentTagImage
 	md := &m.Content.Image.Media
 	md.Mime, md.Size, md.Width, md.HasWidth, md.Height, md.HasHeight = []byte("image/png"), 5000, 400, true, 300, true
@@ -103,4 +106,18 @@ func TestTheFloatingChatShowsMedia(t *testing.T) {
 	r := widgettest.Open(t, scr.Config(s), pipW, pipH, 1, screen.NewWindow(s, state.WinPip, scr, nil, nil))
 	r.Frames(4)
 	r.Must(ui.RoleButton, "Download photo")
+	r.Must(ui.RoleLabel, "Yesterday")
+	r.Must(ui.RoleLabel, "16:37")
+
+	// A floating chat from the other account shows text in place of its
+	// player. Updating the message must replace that cached description.
+	other := s.AddAccount("2", nil, fake.New(nil))
+	s.SwitchAccount(other.Index)
+	r.Frames(2)
+	r.Must(ui.RoleLabel, "Photo")
+	m.Content = abi.Content{Tag: abi.ContentTagVideo, Video: abi.ContentVideo{Gif: true}}
+	f.Emit(ev(abi.EventTagMessageUpdated, func(e *abi.Event) { e.MessageUpdated.Message = m }))
+	s.Pump(0)
+	r.Frames(2)
+	r.Must(ui.RoleLabel, "GIF")
 }

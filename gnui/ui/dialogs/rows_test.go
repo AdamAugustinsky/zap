@@ -174,6 +174,27 @@ func TestNewChatOpensTheChosenChat(t *testing.T) {
 	}
 }
 
+func TestNewChatReusesTheSelfChatUnderPrivacyID(t *testing.T) {
+	const lid = "20@lid"
+	me := ev(abi.EventTagMe, func(e *abi.Event) {
+		e.Me = abi.EventMe{ID: []byte("5511999@s.whatsapp.net"), LID: []byte(lid), HasLID: true, Name: []byte("Dana"), HasName: true}
+	})
+	own := chat(lid, "Old profile", 10)
+	own.Locked = true
+	r := newRig(t, linkedEvent(), me, chatsEvent(own))
+	r.open(state.Dialog{Kind: state.DialogNewChat})
+	if r.has(ui.RoleListItem, "Dana (You)") {
+		t.Fatal("New chat offered the locked self chat")
+	}
+	own.Locked = false
+	r.f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = own }))
+	r.Frames(3)
+	r.click(ui.RoleListItem, "Dana (You)")
+	if r.a.Open != r.ref(lid) || len(r.sent(abi.CommandTagEnsureChat)) != 0 {
+		t.Fatal("New chat did not reuse the existing self chat")
+	}
+}
+
 func TestNewChatReturnRequiresOneMatchingContact(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	r.open(state.Dialog{Kind: state.DialogNewChat})

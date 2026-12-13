@@ -9,6 +9,7 @@ import (
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/state"
 )
 
@@ -97,6 +98,54 @@ func TestRowShowsWhatTheChatHolds(t *testing.T) {
 	if got := r.value(ui.RoleListItem, "Linus"); got != "1 unread messages" {
 		t.Errorf("Linus: %q", got)
 	}
+}
+
+func TestAIIndicatorFollowsGrantAndGlobalSwitch(t *testing.T) {
+	r := newRig(t)
+	direct := chat("1", "Ada", 30)
+	direct.HasLast, direct.Last = true, abi.LastMessage{Summary: []byte("Hi")}
+	group := abi.Chat{ID: []byte("2@g.us"), Kind: abi.ChatKindGroup, Name: []byte("Team"), LastActivity: 20}
+	channel := abi.Chat{ID: []byte("3@newsletter"), Kind: abi.ChatKindBroadcast, Name: []byte("News"), LastActivity: 10}
+	r.chats(direct, group, channel)
+	a := r.acct()
+	a.SetAIGrant(direct.ID, agent.Grant{Write: true})
+	a.SetAIGrant(group.ID, agent.Grant{})
+	a.SetAIGrant(channel.ID, agent.Grant{})
+	r.Frames(2)
+	want := func(name, value string) {
+		t.Helper()
+		if got := r.value(ui.RoleListItem, name); got != value {
+			t.Errorf("%s value = %q, want %q", name, got, value)
+		}
+	}
+	want("Ada", "AI access · Reply with approval. Hi")
+	want("Team", "AI access · Read only")
+	a.Filter = state.FilterChannels
+	r.s.Touch()
+	r.Frames(2)
+	want("News", "")
+	a.Filter = state.FilterAll
+
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(2)
+	want("Ada", "Hi")
+	want("Team", "")
+
+	r.s.Settings.AIAccess = true
+	r.s.SettingsChanged()
+	a.SetAIGrant(group.ID, agent.Grant{Write: true, Auto: true})
+	a.ClearAIGrant(direct.ID)
+	r.Frames(2)
+	want("Ada", "Hi")
+	want("Team", "AI access · Read and reply")
+
+	group.Locked = true
+	r.update(group)
+	a.Mode = state.ListLocked
+	r.s.Touch()
+	r.Frames(2)
+	want("Team", "")
 }
 
 func TestLastMessageAndDraft(t *testing.T) {
@@ -310,7 +359,7 @@ func TestStarredModeListsStarredMessages(t *testing.T) {
 	r.f.Emit(ev(abi.EventTagStarredList, func(e *abi.Event) {
 		e.StarredList = abi.EventStarredList{Batch: 1, Last: true, Starred: []abi.Starred{{StarredAt: 9, Message: abi.Message{
 			Chat: jid("1"), ID: []byte("m1"), Timestamp: 100,
-			Content: abi.Content{Tag: abi.ContentTagText, Text: abi.ContentText{Text: []byte("remember the milk")}}}}}}
+			Content: abi.Content{Tag: abi.ContentTagPhoneOnly, PhoneOnly: abi.ContentPhoneOnly{HasOnce: true, Once: abi.OnceMediaPhoto}}}}}}
 	}))
 	r.Frames(3)
 	if r.hasText("No starred messages") {
@@ -318,6 +367,9 @@ func TestStarredModeListsStarredMessages(t *testing.T) {
 	}
 	if !r.has(ui.RoleListItem, "Ada") {
 		t.Fatalf("no starred row: %v", r.rows())
+	}
+	if !r.hasText("View once photo") {
+		t.Fatal("the starred preview lost the kind of view-once message")
 	}
 	r.Play(widgettest.Click(ui.RoleListItem, "Ada"), widgettest.Idle(2))
 	if j := r.s.Panes.Jump; j.Msg.Len() != 1 || string(j.Msg.At(0)) != "m1" {

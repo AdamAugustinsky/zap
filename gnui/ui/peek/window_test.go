@@ -2,6 +2,7 @@ package peek
 
 import (
 	"testing"
+	"time"
 
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
@@ -49,11 +50,23 @@ func TestTheFloatingPeek(t *testing.T) {
 	if !s.FloatPeekChat(a, ref) || !s.Win.Want[state.WinPeek] {
 		t.Fatal("no floating peek")
 	}
+	at := time.Date(2026, time.July, 3, 10, 23, 0, 0, time.Local)
+	s.Now = func() time.Time { return at.AddDate(0, 0, 1) }
+	f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		// A call is omitted from the preview. The next row starts the day.
+		e.Messages = abi.EventMessages{Chat: []byte(grace), Last: true, Messages: []abi.Message{
+			{ID: []byte("c"), Chat: []byte(grace), Timestamp: at.Unix() - 60, Content: abi.Content{Tag: abi.ContentTagCall}},
+			{ID: []byte("m"), Chat: []byte(grace), Timestamp: at.Unix(), Content: abi.Content{Tag: abi.ContentTagText, Text: abi.ContentText{Text: []byte("Hi")}}},
+		}}
+	}))
+	s.Pump(0)
 	scr := NewWindow()
 	r := widgettest.Open(t, scr.Config(s), floatW, floatH, 1, screen.NewWindow(s, state.WinPeek, scr, nil, nil))
 	r.Offscreen().UI.SetSystemAppearance(ui.Appearance{Known: true})
 	r.Frames(4)
 	r.Must(ui.RoleDialog, "Peek: Grace Hopper")
+	r.Must(ui.RoleLabel, "Yesterday")
+	r.Must(ui.RoleLabel, "10:23")
 
 	r.Play(widgettest.Type("on my way"), widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
 	if got := sent(f, abi.CommandTagSendText); len(got) != 1 || string(got[0].SendText.Text) != "on my way" {

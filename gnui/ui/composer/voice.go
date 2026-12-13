@@ -51,7 +51,7 @@ type voice struct {
 	acct    state.AcctRef
 	chat    []byte
 	quote   quote
-	hidden  bool // the quote's chat is hidden (QuoteHidden): it will not go
+	hidden  bool // the quote is unavailable: the recording will wait
 
 	// levels are the loudness of each 50 ms recorded, newest last (a ring
 	// of the last len(levels)); next is the elapsed time of the next one.
@@ -325,10 +325,8 @@ func (v *voice) send(s *Screen, e *screen.Env) {
 	}
 	v.on, v.sending = false, true
 	p := &e.S.Panes
-	// A private reply quoting a chat the reader may not see now sends
-	// nothing: the recording waits as a refused one, the reply stays
-	// (zf:src/app.rs:9086; MM-007).
-	v.hidden = e.S.QuoteHidden(s.acct)
+	// An unavailable quote keeps the recording as a refused one.
+	v.hidden = s.quoteBlocked(s.acct)
 	v.quote.set(p)
 	if !v.hidden {
 		p.Reply.Reset()
@@ -641,7 +639,7 @@ func (v *voice) resend(s *Screen, e *screen.Env) {
 	}
 	u := &v.unsent
 	p := &e.S.Panes
-	if e.S.QuoteHidden(u.acct.A) {
+	if s.quoteBlocked(u.acct.A) {
 		quoteUnavailable(e.S) // cancelling the reply sends it unquoted
 		return
 	}
