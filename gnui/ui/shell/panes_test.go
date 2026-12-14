@@ -89,6 +89,80 @@ func (p *paneRig) open(id string) {
 	p.frames()
 }
 
+type aiSlot struct {
+	slot
+	closed int
+}
+
+func (p *aiSlot) Closed(*screen.Env) { p.closed++ }
+
+func TestAIPagePutsTheConversationAside(t *testing.T) {
+	p := newPaneRig(t, 1100)
+	ai := &aiSlot{slot: slot{name: "AI slot"}}
+	p.sh.Set.AIPage = ai
+	p.open("1@s.whatsapp.net")
+	open := p.a.Open
+	p.s.Panes.SetInfo([]byte("1@s.whatsapp.net"))
+	p.frames()
+	p.r.Play(widgettest.Click(ui.RoleButton, "AI access"))
+	p.frames()
+	if p.s.Page != state.PageAI || !ai.built || ai.rect.W < 1000 || p.list.built || p.chat.built || p.side.built {
+		t.Fatalf("AI page %v at %+v, list %v chat %v side %v", p.s.Page, ai.rect, p.list.built, p.chat.built, p.side.built)
+	}
+	p.r.Play(widgettest.Key('E', ui.PrimaryMod()), widgettest.Key('F', ui.PrimaryMod()), widgettest.Idle(2))
+	if p.a.Open != open || !p.s.Req.FocusSearch || p.s.Req.FindInChat || p.sh.Menu().Enabled(CmdSplit) {
+		t.Fatal("a conversation action was available while the chat was hidden")
+	}
+	p.s.OpenAI(nil, p.a.Model.Chats.Find([]byte("2@s.whatsapp.net")))
+	p.frames()
+	p.r.Play(widgettest.Key(ui.KeyEscape, 0), widgettest.Idle(2))
+	if p.s.Page != state.PageAI || p.s.AIChat != 0 || !p.s.AIList || ai.closed != 0 {
+		t.Fatal("Escape did not return to the AI chat chooser")
+	}
+	p.r.Play(widgettest.Key(ui.KeyEscape, 0))
+	p.frames()
+	if p.s.Page != state.PageChats || p.a.Open != open || !p.chat.built || ai.closed != 1 || !p.sh.Menu().Enabled(CmdSplit) {
+		t.Fatal("leaving AI access did not restore the original conversation")
+	}
+}
+
+func TestNarrowAIPageKeepsTheRail(t *testing.T) {
+	p := newPaneRig(t, 540)
+	p.r.Play(widgettest.Click(ui.RoleButton, "AI access"))
+	p.frames()
+	if p.s.Page != state.PageAI || !p.s.AIList {
+		t.Fatal("the narrow AI tab did not open the chooser")
+	}
+	p.open("1@s.whatsapp.net")
+	p.s.Panes.SetInfo([]byte("1@s.whatsapp.net"))
+	p.frames()
+	p.s.OpenAI(nil, p.a.Open)
+	p.frames()
+	if p.list.built || p.chat.built {
+		t.Fatal("the chat panes were still visible at narrow width")
+	}
+	p.a.OpenChat(p.a.Open)
+	p.frames()
+	if !p.chat.built || p.side.built {
+		t.Fatal("opening the conversation from AI left it covered by Info")
+	}
+	p.s.OpenAI(nil, p.a.Open)
+	p.s.AIList = true // the narrow Back button
+	p.frames()
+	p.r.Play(widgettest.Key(ui.KeyEscape, 0))
+	p.frames()
+	if p.s.Page != state.PageChats {
+		t.Fatal("Escape from the chooser did not leave AI access")
+	}
+	p.s.OpenAI(nil, p.a.Open)
+	p.frames()
+	p.r.Play(widgettest.Click(ui.RoleButton, "Chats"))
+	p.frames()
+	if p.s.Page != state.PageChats || !p.chat.built {
+		t.Fatal("the rail did not return to the parked chat")
+	}
+}
+
 func TestEmptyConversationOpensNewChatAndSearch(t *testing.T) {
 	p := newPaneRig(t, 900)
 	p.r.Play(widgettest.Click(ui.RoleButton, "New chat"))

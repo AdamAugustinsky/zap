@@ -5530,3 +5530,31 @@ msgstr "Digite um nome para salvar este contato"
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "Enviada"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "Configurações de IA"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "Com acesso"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "Em pausa"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "Nenhuma conversa com acesso da IA"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "Escolha uma conversa para dar acesso à IA."
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "O acesso da IA está desativado em todas as conversas."
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "Escolha um agente nas configurações de IA."

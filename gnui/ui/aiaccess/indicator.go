@@ -40,9 +40,14 @@ func ForChat(e *screen.Env, a *state.Account, ch model.Chat) Mode {
 		return Off
 	}
 	g, ok := Grant(e, a, ch.ID())
-	switch {
-	case !ok:
+	if !ok {
 		return Off
+	}
+	return grantMode(g)
+}
+
+func grantMode(g agent.Grant) Mode {
+	switch {
 	case !g.Write:
 		return read
 	case !g.Auto:
@@ -52,20 +57,46 @@ func ForChat(e *screen.Env, a *state.Account, ch model.Chat) Mode {
 	}
 }
 
-// Label describes the badge for tooltips and assistive technologies.
-func (m Mode) Label(c *ui.Context) string {
-	var access string
+// Status distinguishes a saved but paused permission from an ungranted
+// chat. Only an effective grant should display the provider badge.
+func Status(e *screen.Env, a *state.Account, ch model.Chat) (Mode, string) {
+	mode := ForChat(e, a, ch)
+	if !e.S.Settings.AIAccess && !ch.Locked() {
+		if _, ok := Grant(e, a, ch.ID()); ok {
+			return Off, i18n.T("Paused")
+		}
+	}
+	return mode, mode.Summary()
+}
+
+// Summary names the permission without its section title.
+func (m Mode) Summary() string {
 	switch m {
 	case read:
-		access = i18n.T("Read only")
+		return i18n.T("Read only")
 	case approve:
-		access = i18n.T("Reply with approval")
+		return i18n.T("Reply with approval")
 	case reply:
-		access = i18n.T("Read and reply")
+		return i18n.T("Read and reply")
 	default:
+		return i18n.T("Off")
+	}
+}
+
+// Label describes the badge for tooltips and assistive technologies.
+func (m Mode) Label(c *ui.Context) string {
+	if m == Off {
 		return ""
 	}
-	return c.Fmt().Str(i18n.T("AI access")).Str(" · ").Str(access).String()
+	return c.Fmt().Str(i18n.T("AI access")).Str(" · ").Str(m.Summary()).String()
+}
+
+// BrandColors returns the Claude Code and Codex tints for this appearance.
+func BrandColors(r *theme.Resolved) (claude, codex uint32) {
+	if r.Dark() {
+		return 0xf49a7cff, 0xb3a7ffff
+	}
+	return 0xa94c2fff, 0x5140b4ff
 }
 
 type Icons struct {
@@ -95,10 +126,7 @@ func (ic Icons) Draw(k *base.Kit, mode Mode, label string) {
 	c.NextBG(theme.MixRGBA(r.Colors[theme.Window], r.Colors[theme.Label], 0.10))
 	badge := c.Box(ui.DrawBackground, "ai-access-indicator")
 	c.Push(badge)
-	claude, codex := uint32(0xa94c2fff), uint32(0x5140b4ff)
-	if r.Dark() {
-		claude, codex = 0xf49a7cff, 0xb3a7ffff
-	}
+	claude, codex := BrandColors(r)
 	k.Icon(ic.claude, claude)
 	k.Icon(ic.codex, codex)
 	permission := ic.paper

@@ -5515,3 +5515,31 @@ msgstr "Ketik nama untuk menyimpan kontak ini"
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "Terkirim"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "Pengaturan AI"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "Dengan akses"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "Dijeda"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "Tidak ada chat dengan akses AI"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "Pilih chat untuk memberi AI akses."
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "Akses AI dinonaktifkan untuk semua chat."
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "Pilih agen di pengaturan AI."

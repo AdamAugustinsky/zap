@@ -5366,3 +5366,31 @@ msgstr "输入名字以保存此联系人"
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "已发送"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "AI 设置"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "已授权"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "已暂停"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "没有授权 AI 访问的聊天"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "选择一个聊天以允许 AI 访问。"
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "已关闭所有聊天的 AI 访问权限。"
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "请在 AI 设置中选择智能体。"

@@ -12,27 +12,32 @@ app.
 
 ## Giving a chat to an agent
 
-Right-click a chat and choose **AI access**, or open the chat's info panel. A
-chat has one of three levels:
+Open **AI access** (the sparkles just below Chats in the left sidebar).
+Search for a chat or group and select its name. You can also jump straight
+to these controls by choosing **AI access** in a chat's right-click menu
+or info panel. Selecting a chat here leaves its messages unread.
 
-- **Off**: the default. No agent sees the chat.
-- **Read**: an agent can read and search the chat.
-- **Read and reply**: it can also write. **Ask me before each reply** is on for
-  a new grant: the agent's reply waits above the message field with Send, Edit
-  and Discard, and nothing goes out until you send it. Turn it off and replies
-  go out from your account on their own, up to the hourly limit in Settings
-  (20 by default).
+- **Off** is the default. No agent sees the chat.
+- **Read only** lets an agent read and search the chat.
+- **Read and reply** also lets it write. **Ask me before each reply** starts
+  on for a new grant. Each draft waits above the message field for you to
+  send, edit or discard. Turn approval off to let replies go out on their own
+  up to the hourly limit in **AI settings** (20 by default).
+
+The Claude Code and Codex badges show where AI has access. A paper icon
+means read only and a pencil means replies are allowed. **With access**
+filters the list to chats with saved permissions, including paused ones.
 
 **Instructions for the agent** are what you want done in this chat ("get a
 better price for the internet plan; never agree to a contract without asking
 me"). **Start my agent when a message arrives** runs the agent chosen in
-Settings each time the other side writes; without it, an agent sees the chat
+**AI settings** each time the other side writes. Otherwise, an agent sees the chat
 only when you ask one to look.
 
-Settings → AI access has the main switch, the commands that connect an agent,
-the agent a message starts, the hourly limit, every chat that has access, and
-what agents did lately. The activity list names chats and counts messages; it
-never holds what a message said.
+**AI access → AI settings** has the main switch, the commands that connect an
+agent, the agent a message starts, the hourly limit, every chat that has a
+saved permission, and recent activity. The activity list names chats and
+counts messages without storing what a message said.
 
 A locked chat is never given: locking a chat takes its AI access away, and so
 does deleting it. Channels have no AI access. The main switch is yours alone:
@@ -42,7 +47,8 @@ does.
 ## Connecting an agent
 
 Zap must be open. The app's executable is the MCP server when run with the
-argument `mcp`; Settings → AI access copies these with the right path:
+argument `mcp`. Open **AI access → AI settings → Connect an agent** and
+choose **Copy command** for the agent you use.
 
 ```sh
 claude mcp add --scope user zap -- "/Applications/Zap.app/Contents/MacOS/zapfast" mcp

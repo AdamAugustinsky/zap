@@ -181,6 +181,7 @@ func (s *State) accountDirs(id string) []string {
 // that left the screen (zf:src/app.rs:1643).
 func (s *State) clearAccountUI() {
 	s.Panes = Panes{ListHidden: s.Panes.ListHidden}
+	s.AIChat, s.AIList = 0, false
 	s.Dialog = Dialog{}
 	s.AccountMenu = false
 	s.Visible = s.Visible[:0]

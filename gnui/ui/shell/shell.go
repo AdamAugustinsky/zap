@@ -74,7 +74,7 @@ type Shell struct {
 	a     *app.App
 	env   screen.Env
 	model *menu.Model
-	ic    struct{ chats, calls, starred, archived, locked, settings, logo, copy, sidebar icon.ID }
+	ic    struct{ chats, ai, calls, starred, archived, locked, settings, logo, copy, sidebar icon.ID }
 	hint  struct { // the empty pane's shortcut hint
 		text string
 		loc  i18n.Locale
@@ -156,6 +156,7 @@ type Shell struct {
 	lastPane state.Pane
 	lastChat model.ChatRef
 	lastAcct int
+	aiAcct   uint64 // account serial of the AI page on screen, 0 while hidden
 	// raise brings the main window forward, opening it again if it closed
 	// (App sets it; else the main window's own handle).
 	raise func()
@@ -291,6 +292,7 @@ func (sh *Shell) Init(a *app.App) error {
 	// (theme/icons.go)
 	add := func(name string) icon.ID { return k.AddIcon(ztheme.ToolIcon(name)) }
 	sh.ic.chats = add("message-circle")
+	sh.ic.ai = add("sparkles")
 	sh.ic.calls = add("phone")
 	sh.ic.starred = add("star")
 	sh.ic.archived = add("archive")
@@ -309,7 +311,7 @@ func (sh *Shell) Init(a *app.App) error {
 	e := &sh.env
 	sh.split.init(e)
 	for _, p := range [...]screen.Initer{sh.Set.Login, sh.Set.Lock, sh.Set.Accounts, sh.Set.ChatList, sh.Set.Conversation,
-		sh.Set.Search, sh.Set.Composer, sh.Set.Info, sh.Set.MessageInfo, sh.Set.CallsPage,
+		sh.Set.Search, sh.Set.Composer, sh.Set.Info, sh.Set.MessageInfo, sh.Set.AIPage, sh.Set.CallsPage,
 		sh.Set.Picker, sh.Set.Dialogs, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.CallsContent, sh.Set.CallBar, sh.Set.Spotlight, sh.Set.Peek} {
 		if !nilSlot(p) {
 			if err := p.Init(e); err != nil {
@@ -441,6 +443,9 @@ func (sh *Shell) Build(c *ui.Context) {
 	c.Pop()
 	sh.windows()
 	sh.escape(a)
+	if a := s.Acct(); s.Page != state.PageAI || s.Lock.Locked || s.AddingAccount || a == nil || !a.Model.Linked() || sh.aiAcct != a.Serial {
+		sh.closeAI()
+	}
 	// Tab follows the deliberate order once the screens give their stops
 	// (screen.TabStop, SH-016).
 	e.TabOrder()
@@ -495,12 +500,6 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	tbH := sh.toolbarH()
 	narrow := W < e.Pt(narrowPt)
 	e.SetNarrow(narrow)
-	// A locked chat outside the open locked folder is not shown, whatever
-	// left it open: no header, transcript, composer or side pane.
-	ch, open := a.OpenChatView()
-	if !open {
-		sh.noChatDrop(W, H)
-	}
 	sh.paneChanged(a)
 	// The call put aside runs along the foot of every page.
 	if b := sh.Set.CallBar; b != nil {
@@ -508,6 +507,17 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 			H -= bh
 			b.BuildBand(e, screen.Rect{X: 0, Y: H, W: W, H: bh})
 		}
+	}
+	if s.Page == state.PageAI {
+		sh.aiPage(a, W, H, tbH)
+		sh.overlays()
+		return
+	}
+	// A locked chat outside the open locked folder is not shown, whatever
+	// left it open: no header, transcript, composer or side pane.
+	ch, open := a.OpenChatView()
+	if !open {
+		sh.noChatDrop(W, H)
 	}
 	if !sh.panes.Has(paneList) {
 		sh.panes, sh.listDiv = newPanes()
@@ -696,9 +706,47 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 		c.Box(base.Floating|ui.Clickable, "slide shield")
 	}
 
+	sh.overlays()
+}
+
+// aiPage owns all the room beside the rail. The conversation, its tabs
+// and any split remain in place for the return to Chats.
+func (sh *Shell) aiPage(a *state.Account, W, H, tbH float32) {
+	e := &sh.env
+	if sh.aiAcct != a.Serial {
+		sh.closeAI()
+		sh.aiAcct = a.Serial
+	}
+	sh.slide, sh.glide = narrowSlide{}, paneGlide{}
+	sh.chatPane = [4]float32{}
+	e.SetTabbed(false)
+	e.SetContentInset(0)
+	e.TabInBuildOrder()
+	in := e.K.Theme().Surface(theme.SurfacePane, e.K.Inactive()).Inset
+	railW := e.Pt(railPt)
+	sh.rail(a, 0, railW, H, tbH)
+	r := screen.Rect{X: railW, Y: tbH, W: max(0, W-railW-in), H: max(0, H-tbH-in)}
+	if p := sh.Set.AIPage; p != nil {
+		p.Build(e, r)
+	} else {
+		e.Placeholder(r, i18n.T("AI access"))
+	}
+	sh.titlebar(a)
+}
+
+func (sh *Shell) closeAI() {
+	if sh.aiAcct != 0 {
+		if p, ok := sh.Set.AIPage.(screen.PaneCloser); ok {
+			p.Closed(&sh.env)
+		}
+		sh.aiAcct = 0
+	}
+}
+
+func (sh *Shell) overlays() {
 	for _, o := range [...]screen.Overlay{sh.Set.Picker, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.Dialogs, sh.Set.Peek, sh.Set.Spotlight} {
 		if o != nil {
-			o.Build(e)
+			o.Build(&sh.env)
 		}
 	}
 }
@@ -955,6 +1003,9 @@ func (sh *Shell) sideButtons(c *ui.Context) {
 // closed, or its chat or account changed.
 func (sh *Shell) paneChanged(a *state.Account) {
 	p := sh.S.Panes.Pane
+	if sh.S.Page == state.PageAI {
+		p = state.PaneNone
+	}
 	if p == sh.lastPane && a.Open == sh.lastChat && a.Index == sh.lastAcct {
 		return
 	}
@@ -1073,7 +1124,7 @@ func (sh *Shell) emptyHint() string {
 }
 
 // railStops are the destinations' places in the Tab order.
-var railStops = [...]screen.TabStop{destChats: screen.StopChats, destCalls: screen.StopCalls, destStarred: screen.StopStarred,
+var railStops = [...]screen.TabStop{destChats: screen.StopChats, destAI: screen.StopAI, destCalls: screen.StopCalls, destStarred: screen.StopStarred,
 	destArchived: screen.StopArchived, destLocked: screen.StopLocked, destSettings: screen.StopSettings}
 
 // The rail's destinations (zf:src/ui/rail.rs:62).
@@ -1081,6 +1132,7 @@ type destination uint8
 
 const (
 	destChats destination = iota
+	destAI
 	destCalls
 	destStarred
 	destArchived
@@ -1088,7 +1140,7 @@ const (
 	destSettings
 )
 
-// rail builds the navigation rail on the field: Chats, Calls and Starred at
+// rail builds the navigation rail on the field: Chats, AI, Calls and Starred at
 // the top below the traffic lights; Archived and Locked while there are
 // such chats, and Settings at the foot (our account is the titlebar's
 // account block). While the list is hidden the chats' avatars fill the space
@@ -1121,6 +1173,7 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	chats := s.Page == state.PageChats
 	// The tooltips are upstream's labels, with the shortcut (rail.rs:286-333).
 	at(sh.dest(destChats, sh.ic.chats, i18n.T("Chats"), c.Fmt().Str(i18n.T("Chats")).Str(" (⌘+Shift+1)").String(), chats && a.Mode == state.ListChats), cell)
+	at(sh.dest(destAI, sh.ic.ai, i18n.T("AI access"), "", s.Page == state.PageAI), cell)
 	at(sh.dest(destCalls, sh.ic.calls, i18n.T("Calls"), c.Fmt().Str(i18n.T("Calls")).Str(" (⌘+Shift+2)").String(), s.Page == state.PageCalls), cell)
 	at(sh.dest(destStarred, sh.ic.starred, i18n.T("Starred messages"), "", chats && a.Mode == state.ListStarred), cell)
 	foot := e.K.Theme().Px.Inset // the panes' bottom margin
@@ -1131,16 +1184,19 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	if sh.locked > 0 || a.Mode == state.ListLocked {
 		bottom += cell
 	}
-	mid := H - tbH - 3*cell - bottom
+	mid := H - tbH - y - bottom
 	// The rail's empty middle: a double click shows or hides the chat list
 	// (the avatars of a hidden list over it take their own presses).
-	if s.Panes.ListHidden && sh.Set.ChatList != nil && mid > e.Pt(64) {
+	if s.Page == state.PageAI {
+		c.NextSize(ui.Pct(1), ui.Px(max(mid, 0)))
+		c.Box(0, "spacer")
+	} else if s.Panes.ListHidden && sh.Set.ChatList != nil && mid > e.Pt(64) {
 		c.NextSize(ui.Pct(1), ui.Px(mid))
 		// (the pictures' list over it has its own empty part, chatlist)
 		sh.toggleOnDoubleClick(c.Box(ui.Clickable, "compact"))
 		if sh.compact != nil {
-			// in the rail's scrolled content, under its three destinations
-			sh.compact.Compact(e, screen.Rect{X: x, Y: 3 * cell, W: railW, H: mid})
+			// in the rail's scrolled content, under its top destinations
+			sh.compact.Compact(e, screen.Rect{X: x, Y: y, W: railW, H: mid})
 		}
 	} else {
 		c.NextSize(ui.Pct(1), ui.Px(max(mid, 0)))
@@ -1472,6 +1528,10 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 		s.Page = state.PageChats
 		a.SetMode(state.ListChats)
 		s.Panes.ListHidden = false // Chats shows the chats, wherever the list went
+	case destAI:
+		s.OpenAI(a, 0)
+		w, _ := c.Size()
+		s.AIList = e.AINarrow(float32(w) - e.Pt(railPt) - r.Surface(theme.SurfacePane, k.Inactive()).Inset)
 	case destCalls:
 		s.Page = state.PageCalls
 	case destStarred:
@@ -1846,6 +1906,7 @@ func (sh *Shell) WindowClosed(id uint32) bool {
 // mainClosed is the main window gone (⌘W, the close button, quitting): it
 // no longer has the focus, and its image cache goes (Init makes another).
 func (sh *Shell) mainClosed() {
+	sh.closeAI()
 	sh.placed = false // put back where it was when it opens again
 	// Closing the window hides the locked chats again (LK-006;
 	// zf:src/app.rs window_gone): the folder, its prompt and its chat.
@@ -1913,6 +1974,10 @@ func (sh *Shell) escape(a *state.Account) {
 	switch {
 	case s.AccountMenu:
 		s.AccountMenu = false
+	case s.Page == state.PageAI && s.AIChat != 0 && !s.AIList:
+		s.AIChat, s.AIList = 0, true
+	case s.Page == state.PageAI:
+		s.Page = state.PageChats
 	case s.Panes.Pane != state.PaneNone:
 		s.Panes.Pane = state.PaneNone
 	case s.Page != state.PageChats || a.Mode != state.ListChats:

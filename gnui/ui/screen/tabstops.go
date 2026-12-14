@@ -31,6 +31,7 @@ const (
 	StopInfoControl TabStop = 410
 	// The rail, top to bottom (the shell's).
 	StopChats    TabStop = 500
+	StopAI       TabStop = 505
 	StopCalls    TabStop = 510
 	StopStarred  TabStop = 520
 	StopArchived TabStop = 530

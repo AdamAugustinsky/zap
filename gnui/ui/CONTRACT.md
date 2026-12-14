@@ -24,6 +24,7 @@ How a screen package plugs into ZapFast's Go UI. Read it with
   | `Login`, `Lock` | `Pane` | `ui/login`, `ui/lock` | full window under the toolbar band, when unlinked / adding an account, when `state.Lock.Locked`; `Lock` is also the `screen.Guard` (`Tick` every main-window frame after the pump and commands, before routing; `Tick(s, nil)` with no window; `Event` for every app event) |
   | `Accounts` | `Popover` | `ui/accounts` | while `state.AccountMenu`, anchored at the rail's avatar |
   | `ChatList` | `ListPane` (+ optional `Compact(e, r)`) | `ui/chatlist` | the list column; `Toolbar` over it; `Compact` in the rail while `Panes.ListHidden` |
+  | `AIPage` | `Pane` + `PaneCloser` | `ui/aipage` | the AI access tab below the titlebar, with the chat chooser and controls from `ui/aiaccess` |
   | `Conversation` | `ContentPane` (+ optional `SelectionBar`) | `ui/conversation` | header items (`Toolbar`) and transcript, while a chat is open; while `Panes.Selecting` its `BuildSelectionBar` takes the composer's place (`SelectionBarHeight` first) and the composer is not built |
   | `Search` | `SidePane` | `ui/conversation` | beside the conversation while `Panes.Pane == PaneSearch` |
   | `Composer` | `ComposerPane` | `ui/composer` | the band below the transcript; `Height` first |

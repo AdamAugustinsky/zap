@@ -5544,3 +5544,31 @@ msgstr "Введите имя, чтобы сохранить этот конта
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "Отправлено"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "Настройки ИИ"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "С доступом"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "Приостановлено"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "Нет чатов с доступом для ИИ"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "Выберите чат, к которому хотите дать доступ ИИ."
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "Доступ ИИ отключён для всех чатов."
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "Выберите агента в настройках ИИ."

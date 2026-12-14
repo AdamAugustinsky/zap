@@ -284,10 +284,10 @@ const pillGapPt = 8
 
 // sidebarW is the room the list's toggle takes in the titlebar after the
 // account block, pixels: none in a narrow window or on a page without the
-// chat list (Calls).
+// chat list.
 func (sh *Shell) sidebarW() float32 {
 	s, e := sh.S, &sh.env
-	if e.Narrow() || s.Page == state.PageCalls {
+	if e.Narrow() || s.Page != state.PageChats {
 		return 0
 	}
 	return e.Pt(sidebarItemPt)

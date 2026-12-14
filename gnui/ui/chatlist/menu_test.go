@@ -19,6 +19,19 @@ func (r *rig) choose(chatName, item string) {
 		widgettest.Click(ui.RoleMenuItem, item), widgettest.Idle(2))
 }
 
+func TestMenuAIAccessOpensPermissionsOnly(t *testing.T) {
+	r := newRig(t)
+	r.chats(chat("1", "Ada", 10))
+	r.choose("Ada", "AI access")
+	a := r.s.Acct()
+	if r.s.Page != state.PageAI || r.s.AIChat != a.Model.Chats.Find(jid("1")) || a.Open != 0 {
+		t.Fatal("the menu did not open just the selected chat's permissions")
+	}
+	if _, ok := a.AIGrant(jid("1")); ok || r.s.Settings.AIAccess {
+		t.Fatal("opening permissions gave AI access")
+	}
+}
+
 func TestMenuMarkReadAndUnread(t *testing.T) {
 	r := newRig(t)
 	un := chat("1", "Ada", 10)

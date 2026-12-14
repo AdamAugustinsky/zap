@@ -49,7 +49,7 @@ func (s *State) policy(a *Account, e *abi.Event, ls int, wasSyncing bool) {
 			if ref := a.Model.Chats.Find(a.Settings.LastChat); ref != 0 && a.Open == 0 {
 				if c, _ := a.Model.Chats.Get(ref); !c.Locked() {
 					if live {
-						a.openChat(ref, s.Focused) // read if it is being looked at
+						a.openChat(ref, s.Focused && s.Page != PageAI) // read if it is being looked at
 					} else {
 						a.setOpen(ref) // it loads when the account comes on screen
 					}

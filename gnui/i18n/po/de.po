@@ -5559,3 +5559,31 @@ msgstr "Gib einen Namen ein, um diesen Kontakt zu speichern"
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "Gesendet"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "KI-Einstellungen"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "Mit Zugriff"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "Pausiert"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "Keine Chats mit KI-Zugriff"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "Wähle einen Chat aus, um der KI Zugriff zu geben."
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "Der KI-Zugriff ist für alle Chats deaktiviert."
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "Wähle in den KI-Einstellungen einen Agenten aus."

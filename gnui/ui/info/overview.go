@@ -155,11 +155,12 @@ func (s *Screen) overview(e *screen.Env, a *state.Account, r screen.Rect) {
 				rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
 			}
 			s.boost(e, a)
+			if !s.v.locked && !s.v.channel {
+				rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
+				s.ai(e, a)
+			}
 		}
 		rexui.EndCard(k.Kit, &card)
-	}
-	if s.v.hasChat && !s.v.locked && !s.v.channel {
-		s.ai(e, a)
 	}
 	if s.v.group && s.v.members > 0 {
 		s.members(e, a, r)

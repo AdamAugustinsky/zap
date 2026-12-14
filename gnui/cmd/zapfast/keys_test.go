@@ -549,7 +549,7 @@ func TestTabWalksTheMainWindowInUpstreamsOrder(t *testing.T) {
 	r.open(adaJID)
 	phoneMessages(r, f)
 	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "+1 555 0100", "+1 555 0101", "+1 555 0102", "Search messages",
-		"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
+		"Chats", "AI access", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
 		"New chat (⌘N)", "Hide the chat list (⌘B)", "Search", "All", "Unread", "Private", "More"}
 	got := r.tabWalk(len(want)+1, 0)
 	if fmt.Sprint(got) != fmt.Sprint(append(want, want[0])) {
@@ -706,7 +706,7 @@ func TestTabWalksTheCallsPageInUpstreamsOrder(t *testing.T) {
 	r.s.Touch()
 	r.Frames(3)
 	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "Search messages",
-		"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
+		"Chats", "AI access", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
 		"New call", "Search name or number", "All", "Missed"}
 	if got := r.tabWalk(len(want)+1, 0); fmt.Sprint(got) != fmt.Sprint(append(want, want[0])) {
 		t.Errorf("Tab walked\n%q\nwant\n%q", got, want)

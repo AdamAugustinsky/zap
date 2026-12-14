@@ -52,7 +52,6 @@ type Screen struct {
 	// The text fields that are not the search; the locked chats code is
 	// masked.
 	proxy, giphy ui.TextBuffer
-	ai           aiSettings
 	chatLock     ui.TextBuffer
 	search       struct { // the search hint, measured
 		loc   i18n.Locale
@@ -144,7 +143,7 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.icons.pencil = e.K.AddIcon(icon.Lucide("pencil").Size(pt))
 	for i, name := range [numSections + 1]string{
 		0: "layout-grid", secAppearance + 1: "palette", secChats + 1: "message-circle",
-		secNotifications + 1: "bell", secPrivacy + 1: "shield", secAI + 1: "sparkles",
+		secNotifications + 1: "bell", secPrivacy + 1: "shield",
 		secSystem + 1: "settings", secUpdates + 1: "download", secAccount + 1: "user",
 		secFiles + 1: "folder", secAbout + 1: "info",
 	} {
@@ -242,7 +241,6 @@ func (s *Screen) refresh(e *screen.Env) {
 		s.seeded = true
 		s.proxy.SetBytes(e.S.Settings.Proxy)
 		s.giphy.SetBytes(e.S.Settings.GiphyKey)
-		s.ai.init(&e.S.Settings)
 	}
 	if e.S.Req.FindSettings {
 		e.S.Req.FindSettings = false

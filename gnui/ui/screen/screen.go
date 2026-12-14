@@ -48,6 +48,12 @@ func (e *Env) Narrow() bool { return e.narrow }
 // SetNarrow is the shell's: it says whether the window is narrow this frame.
 func (e *Env) SetNarrow(on bool) { e.narrow = on }
 
+// AINarrow reports whether the space beside the rail can fit only one
+// of the AI page's panes (a 260 pt chooser and a 360 pt editor).
+func (e *Env) AINarrow(contentWidth float32) bool {
+	return contentWidth < e.Pt(260+360)+e.K.Theme().Surface(theme.SurfacePane, e.K.Inactive()).Gutter
+}
+
 // Tabbed reports whether the titlebar's tabs are up this frame: the open
 // chat's name is its tab's then, and its header need not say it again.
 func (e *Env) Tabbed() bool { return e.tabbed }
@@ -172,10 +178,9 @@ type Popover interface {
 	Build(e *Env, anchor Rect)
 }
 
-// PaneCloser is implemented by a side pane (or the Calls content) that ends
-// something when it stops showing: Closed runs once, in the main window's
-// frame, when the pane closes or its chat changes (msginfo stops watching
-// receipts).
+// PaneCloser ends work when a pane stops showing. Closed runs once when
+// the pane closes, or its account or chat changes (msginfo stops watching
+// receipts). The AI page also closes when the main window goes away.
 type PaneCloser interface {
 	Closed(e *Env)
 }
@@ -313,6 +318,7 @@ type Set struct {
 	Composer     ComposerPane // ui/composer
 	Info         SidePane     // ui/info
 	MessageInfo  SidePane     // ui/msginfo
+	AIPage       Pane         // AI access: the full content beside the rail
 	CallsPage    Pane         // ui/calls: the Calls page's history
 	// CallsContent is the Calls page's content pane while no chat is open
 	// ("Start call", CA-023): ui/calls.

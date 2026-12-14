@@ -15,6 +15,40 @@ import (
 
 const grace = "2@s.whatsapp.net"
 
+func TestAIPageHistoryDoesNotOpenTheSelectedChat(t *testing.T) {
+	r := newRig(t, 2)
+	a := r.s.Acct()
+	r.chats(0, abi.Chat{ID: []byte(ada)}, abi.Chat{ID: []byte(grace), Unread: 2},
+		abi.Chat{ID: []byte("3@s.whatsapp.net"), Locked: true}, abi.Chat{ID: []byte("4@newsletter")})
+	open, target := a.Model.Chats.Find([]byte(ada)), a.Model.Chats.Find([]byte(grace))
+	a.OpenChat(open)
+	r.s.OpenAI(a, target)
+	r.s.RecordPlace()
+	if !r.s.Back() || r.s.Page != state.PageChats || a.Open != open {
+		t.Fatal("Back did not return to the parked conversation")
+	}
+	if !r.s.Forward() || r.s.Page != state.PageAI || r.s.AIChat != target {
+		t.Fatal("Forward did not return to the permissions editor")
+	}
+	if ch, _ := a.Model.Chats.Get(target); a.Open != open || ch.Unread() != 2 {
+		t.Fatal("inspecting permissions opened or read the other conversation")
+	}
+	if !a.OpenMessage([]byte(ada), []byte("message")) || r.s.Page != state.PageChats {
+		t.Fatal("a notification for the parked chat did not bring it back")
+	}
+	for _, id := range []string{"3@s.whatsapp.net", "4@newsletter"} {
+		r.s.OpenAI(a, a.Model.Chats.Find([]byte(id)))
+		if r.s.Page == state.PageAI {
+			t.Fatal("opened the permissions editor for a locked chat or channel")
+		}
+	}
+	r.s.OpenAI(a, target)
+	r.s.SwitchAccount(1)
+	if r.s.Page != state.PageAI || r.s.AIChat != 0 || r.s.AIList {
+		t.Fatal("an account switch carried over the old account's AI selection")
+	}
+}
+
 func TestOpeningAChatJumpsToItsUnreadMention(t *testing.T) {
 	const group = "123@g.us"
 	for _, explicit := range []bool{false, true} {
@@ -408,6 +442,23 @@ func TestTheLastChatReopensAtStart(t *testing.T) {
 		if got := ok && string(c.ID()) == grace; got == locked {
 			t.Errorf("locked %v: Grace's chat open %v", locked, got)
 		}
+	}
+}
+
+func TestAIPageStaysOpenWhenTheLastChatRestores(t *testing.T) {
+	s, f := state.New(), fake.New(nil)
+	a := s.AddAccount("1", nil, f)
+	a.Settings.LastChat = []byte(grace)
+	s.Focused = true
+	s.OpenAI(nil, 0)
+	s.RecordPlace()
+	f.Emit(ev(abi.EventTagChats, func(e *abi.Event) {
+		e.Chats = abi.EventChats{Batch: 1, Last: true, Chats: []abi.Chat{{ID: []byte(grace), Unread: 1}}}
+	}))
+	s.Pump(0)
+	s.RecordPlace()
+	if c, ok := a.OpenChatView(); !ok || c.Unread() != 1 || s.Page != state.PageAI || s.AIChat != 0 || s.CanBack() {
+		t.Fatal("restoring the previous chat read it or changed AI navigation")
 	}
 }
 

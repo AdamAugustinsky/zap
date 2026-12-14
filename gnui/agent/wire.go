@@ -269,7 +269,7 @@ func (s *Server) chats(req Request) (Reply, error) {
 		rep.Chats[i] = info(keys[i], entries[i])
 	}
 	if len(keys) == 0 {
-		rep.Note = "No chat has AI access. The owner turns it on per chat in Zap: right-click a chat, AI access."
+		rep.Note = "No chat has AI access. The owner can choose a chat in the AI access tab in Zap's sidebar."
 	}
 	return rep, nil
 }

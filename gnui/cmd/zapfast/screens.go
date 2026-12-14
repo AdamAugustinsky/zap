@@ -7,6 +7,7 @@ import (
 	"zapfast/sys"
 	"zapfast/theme"
 	"zapfast/ui/accounts"
+	"zapfast/ui/aipage"
 	"zapfast/ui/calls"
 	"zapfast/ui/chatlist"
 	"zapfast/ui/chatview"
@@ -48,6 +49,7 @@ func screens(demo bool) *screen.Set {
 		Accounts: accounts.New(),
 
 		ChatList:     chatlist.New(),
+		AIPage:       &aipage.Page{},
 		Conversation: conversation.New(),
 		Search:       conversation.NewSearch(),
 		Composer:     composer.New(),

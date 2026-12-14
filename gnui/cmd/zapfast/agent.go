@@ -71,7 +71,7 @@ func runMCPIfAsked() {
 
 // installAgent gives s the door for AI agents (package agent): its socket
 // is in the app's data folder, beside the single-instance lock, and opens
-// only while Settings → AI access is on. The demo listens nowhere unless
+// only while the main switch in AI access → AI settings is on. The demo listens nowhere unless
 // $ZAP_AGENT_SOCKET names a place: its chats are samples, but the app's own
 // folder is not a demo's to write in.
 func installAgent(s *state.State, wake func(), demo bool) {

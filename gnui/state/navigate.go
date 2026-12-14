@@ -15,6 +15,33 @@ type Rect struct{ X, Y, W, H float32 }
 // Empty reports whether r is no place (nothing set it).
 func (r Rect) Empty() bool { return r.W <= 0 || r.H <= 0 }
 
+// OpenAI shows the app's AI controls (ref 0) or one chat's permissions.
+// Selecting a chat here never opens its conversation or marks it read.
+func (s *State) OpenAI(a *Account, ref model.ChatRef) {
+	if a == nil {
+		a = s.Acct()
+	}
+	if a == nil || ref != 0 && !a.AITarget(ref) {
+		return
+	}
+	if s.Acct() != a {
+		s.SwitchAccount(a.Index)
+		if s.Acct() != a {
+			return
+		}
+	}
+	a.CloseLockedFolder()
+	s.Page, s.AIChat, s.AIList = PageAI, ref, false
+	s.gen++
+}
+
+// AITarget reports whether the chat can appear in the AI permissions
+// editor. Locked chats stay out even while their folder is unlocked.
+func (a *Account) AITarget(ref model.ChatRef) bool {
+	ch, ok := a.Model.Chats.Get(ref)
+	return ok && !ch.Locked() && aiGrantTarget(string(ch.ID()))
+}
+
 // Jump is a message ui/conversation brings into view and flashes once it is
 // loaded (upstream's jump_highlight): OpenMessage sets it, the conversation
 // clears Msg once the message showed, and opening another chat drops it.

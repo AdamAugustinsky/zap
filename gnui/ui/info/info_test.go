@@ -12,6 +12,7 @@ import (
 	"zapfast/abi"
 	"zapfast/core/fake"
 	"zapfast/state"
+	"zapfast/ui/aipage"
 	"zapfast/ui/info"
 	"zapfast/ui/screen"
 	"zapfast/ui/shell"
@@ -104,7 +105,7 @@ func newRigW(t *testing.T, width int, specs ...chatSpec) *rig {
 		chatsEvent(specs...),
 	)
 	s := state.New()
-	set := &screen.Set{Info: info.New()}
+	set := &screen.Set{Info: info.New(), AIPage: &aipage.Page{}}
 	sh, err := shell.New(s, set)
 	if err != nil {
 		t.Fatal(err)

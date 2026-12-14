@@ -29,13 +29,14 @@ import (
 	"zapfast/model"
 )
 
-// Page is what the main window's list column shows (zf:src/model.rs:1594).
+// Page is the main window's destination (zf:src/model.rs:1594).
 // Settings is the Settings window here.
 type Page uint8
 
 const (
 	PageChats Page = iota
 	PageCalls      // the call history, the open chat beside it
+	PageAI         // AI access, in place of both the list and the conversation
 )
 
 // ListMode is which chats the chat list shows: the rail's destinations
@@ -262,6 +263,19 @@ func (a *Account) OpenChat(ref model.ChatRef) {
 // (the chat open at quit, put back at start while the window is not
 // looked at, as upstream's Account::new: it is read once it is).
 func (a *Account) openChat(ref model.ChatRef, read bool) {
+	// A notification or search result can open the same conversation
+	// that was put aside while managing AI access.
+	if read && ref != 0 && a.Active() && a.st.Page == PageAI && !a.LockedAway(ref) {
+		// The conversation may have had an inspector covering it when
+		// the person followed the link to AI access.
+		if ref == a.Open {
+			a.st.Panes.Pane = PaneNone
+			a.st.Panes.Info.Reset()
+			a.st.Panes.MessageInfo.Reset()
+		}
+		a.st.Page = PageChats
+		a.st.gen++
+	}
 	if ref == a.Open {
 		return
 	}
@@ -336,7 +350,7 @@ func (a *Account) openChat(ref model.ChatRef, read bool) {
 		a.MarkRead(ref)
 	}
 	if a.Active() {
-		st.history.visit(location{page: st.Page, chat: ref})
+		st.RecordPlace()
 	}
 }
 
@@ -598,9 +612,9 @@ type Lock struct {
 type Requests struct {
 	// UsePane: a split view pane not in use took the keyboard (its composer,
 	// typed into straight): the shell puts it in use (Account.UsePane).
-	UsePane       model.ChatRef
-	FocusSearch   bool // ⌘K, ⌘⇧F: ui/chatlist focuses its search field
-	ClearSearch   bool // the locked folder closed: ui/chatlist empties its search
+	UsePane     model.ChatRef
+	FocusSearch bool // focus the current page's search field
+	ClearSearch bool // the locked folder closed: ui/chatlist empties its search
 	// RevealOpen: the shell stepped to the chat before or after the open
 	// one (⌥↑, ⌥↓, J, K): ui/chatlist scrolls the open chat into view. A
 	// chat opened any other way (⌘K, a notification, a link) leaves the
@@ -660,6 +674,8 @@ type State struct {
 	Settings Settings
 
 	Page   Page
+	AIChat model.ChatRef // access being edited on PageAI, 0 for the app controls
+	AIList bool          // show the chat chooser in a narrow AI page
 	Panes  Panes
 	Dialog Dialog
 	Win    Windows
@@ -823,10 +839,11 @@ func (s *State) SwitchAccount(i int) {
 		s.RemoveAccount(abandoned.Index)
 	}
 	s.Acct().load()
-	// The Calls page stays open on the other account's calls.
+	// Calls and AI access stay open on the other account, without a
+	// selection belonging to the previous account.
 	if a := s.Acct(); s.Page == PageCalls {
 		a.Send(a.Cmd(abi.CommandTagLoadCallLog))
-	} else {
+	} else if s.Page != PageAI {
 		s.Page = PageChats
 	}
 	s.gen++
@@ -1115,6 +1132,15 @@ func (s *State) walk(forward bool) bool {
 // show puts the window at place l and reports whether it could
 // (zf:src/app.rs show_location).
 func (s *State) show(a *Account, l location) bool {
+	if l.page == PageAI {
+		if l.chat != 0 && !a.AITarget(l.chat) {
+			s.history.forget(l.chat)
+			return false
+		}
+		s.OpenAI(a, l.chat)
+		s.AIList = l.aiList
+		return true
+	}
 	if l.chat != a.Open {
 		a.setOpen(0) // OpenChat would record the visit again
 		s.history.paused = true
@@ -1137,7 +1163,9 @@ func (s *State) show(a *Account, l location) bool {
 // frame, after the screens (zf:src/app.rs record_location). It allocates
 // nothing.
 func (s *State) RecordPlace() {
-	if a := s.Acct(); a != nil {
+	if s.Page == PageAI {
+		s.history.visit(location{page: PageAI, chat: s.AIChat, aiList: s.AIList})
+	} else if a := s.Acct(); a != nil {
 		s.history.visit(location{page: s.Page, chat: a.Open})
 	}
 }
@@ -1148,8 +1176,9 @@ func (s *State) CanForward() bool { return len(s.history.future) > 0 }
 
 // location is a place in the interface: the page and the chat open on it.
 type location struct {
-	page Page
-	chat model.ChatRef
+	page   Page
+	chat   model.ChatRef
+	aiList bool
 }
 
 // history is zf:src/nav.rs's History over refs, which are the account's:

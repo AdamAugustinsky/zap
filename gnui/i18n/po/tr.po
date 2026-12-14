@@ -5510,3 +5510,31 @@ msgstr "Bu kişiyi kaydetmek için bir ad yazın"
 #: ui/receipt/receipt.go
 msgid "Sent"
 msgstr "Gönderildi"
+
+#: gnui (AI access)
+msgid "AI settings"
+msgstr "Yapay zekâ ayarları"
+
+#: gnui (AI access)
+msgid "With access"
+msgstr "Erişim verilen"
+
+#: gnui (AI access)
+msgid "Paused"
+msgstr "Duraklatıldı"
+
+#: gnui (AI access)
+msgid "No chats with AI access"
+msgstr "Yapay zekâya erişim verilen sohbet yok"
+
+#: gnui (AI access)
+msgid "Choose a chat to give it AI access."
+msgstr "Yapay zekâya erişim vermek için bir sohbet seçin."
+
+#: gnui (AI access)
+msgid "AI access is turned off for all chats."
+msgstr "Yapay zekâ erişimi tüm sohbetler için kapalı."
+
+#: gnui (AI access)
+msgid "Choose an agent in AI settings."
+msgstr "Yapay zekâ ayarlarından bir ajan seçin."

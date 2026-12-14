@@ -51,7 +51,7 @@ type demoPage struct {
 
 // demoParts are the parts this port knows, for -demo-page help and tests.
 var demoParts = []string{
-	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail",
+	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail", "ai-off", "ai-list",
 	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-indicators", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
 	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
@@ -246,13 +246,15 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				a.SetBoost(c.ID(), state.ChatBoost{Font: "serif", Size: 1.1, Tint: "purple"})
 				s.Panes.SetInfo(c.ID())
 			}
+		case "ai-off":
+			s.OpenAI(a, 0)
 		case "ai-access":
-			// the open chat given to an agent that reads, answers with the
-			// person's approval and is started by a message; its info open
-			// on those controls
+			// The AI tab showing the chat's approval and startup controls.
+			s.Settings.AIRunner.Kind = agent.RunnerClaude
 			if c, ok := a.OpenChatView(); ok {
+				a.SetAIGrant([]byte(demoGroup), agent.Grant{})
 				a.SetAIGrant(c.ID(), agent.Grant{Write: true, Wake: true, Brief: "Ask for the branch name and tell me when it is merged."})
-				s.Panes.SetInfo(c.ID())
+				s.OpenAI(a, c.Ref())
 			}
 		case "ai-indicators":
 			a.SetAIGrant([]byte(demoAda), agent.Grant{Write: true, Wake: true})
@@ -263,12 +265,13 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 			if c, ok := a.OpenChatView(); ok {
 				a.SetAIGrant(c.ID(), agent.Grant{Write: true, Wake: true, Brief: "Ask for the branch name and tell me when it is merged."})
 			}
-		case "ai-settings":
-			// Settings with AI access on: two chats given, Claude Code to start
+		case "ai-settings", "ai-list":
+			// AI settings with two chats given and Claude Code to start.
 			s.Settings.AIRunner.Kind = agent.RunnerClaude
 			a.SetAIGrant([]byte(demoAda), agent.Grant{Write: true, Wake: true})
 			a.SetAIGrant([]byte(demoGroup), agent.Grant{})
-			s.OpenWindow(state.WinSettings)
+			s.OpenAI(a, 0)
+			s.AIList = part == "ai-list"
 		case "info", "group-info", "info-media", "info-docs", "info-links":
 			if c, ok := a.OpenChatView(); ok {
 				s.Panes.SetInfo(c.ID())

@@ -84,7 +84,7 @@ func TestRoutesFromLoginToTheChats(t *testing.T) {
 	}
 	linked(f)
 	r.Frames(3)
-	for _, name := range []string{"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
+	for _, name := range []string{"Chats", "AI access", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
 		if _, ok := r.Find(ui.RoleButton, name); !ok {
 			t.Errorf("the rail has no %q", name)
 		}
@@ -220,7 +220,67 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	if want := "[Chat A Chat F Chat E Chat D Chat C Chat B]"; fmt.Sprint(got) != want {
 		t.Errorf("the strip shows %v, want %v", got, want)
 	}
-	if dests := float32(46 + 3*48); top != dests {
+	// Below the titlebar and Chats, AI access, Calls and Starred.
+	if dests := float32(46 + 4*48); top != dests {
 		t.Errorf("the strip starts at %v, want under the destinations (%v)", top, dests)
+	}
+}
+
+func TestAIPageSearchAndManageAnotherChat(t *testing.T) {
+	r, f := keyRig(t)
+	r.open(adaJID)
+	a := r.s.Acct()
+	before := sentTag(f, abi.CommandTagLoadChat)
+	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(3))
+	if r.s.Page != state.PageAI || r.s.AIChat != 0 || r.s.Settings.AIAccess {
+		t.Fatal("opening the overview changed permissions or chose a chat")
+	}
+	if _, ok := r.Find(ui.RoleListItem, "Old Friend"); !ok {
+		t.Fatal("archived chats must be manageable too")
+	}
+	r.Play(widgettest.Key('F', prim), widgettest.Idle(2), widgettest.Type("hopp"), widgettest.Idle(2))
+	if _, ok := r.Find(ui.RoleListItem, "Ada Lovelace"); ok {
+		t.Fatal("the AI search did not filter the list")
+	}
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+	if r.s.AIChat != a.Model.Chats.Find([]byte(graceJID)) || r.openName() != "Ada Lovelace" || sentTag(f, abi.CommandTagLoadChat) != before {
+		t.Fatal("selecting permissions must not load or change the open conversation")
+	}
+	r.Play(widgettest.Click(ui.RoleRadio, "Read and reply"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleListItem, "AI settings"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleSwitch, "Let AI agents use chosen chats"), widgettest.Idle(3))
+	if g, ok := a.AIGrant([]byte(graceJID)); !ok || !g.Write || g.Auto || r.s.Settings.AIAccess {
+		t.Fatal("pausing access should keep the chosen permission with approval")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Chats"), widgettest.Idle(3))
+	if r.s.Page != state.PageChats || r.openName() != "Ada Lovelace" {
+		t.Fatal("did not resume the conversation")
+	}
+}
+
+func TestAINarrowListAndPausedGrant(t *testing.T) {
+	f := fake.New(nil)
+	linked(f)
+	r := newRigSized(t, f, 620, 640)
+	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleListItem, "Grace Hopper"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "Read and reply"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleButton, "Back to chats"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "With access"), widgettest.Idle(3))
+	if _, ok := r.Find(ui.RoleListItem, "Ada Lovelace"); ok {
+		t.Fatal("ungranted chat in the list")
+	}
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(3)
+	n, ok := r.Find(ui.RoleListItem, "Grace Hopper")
+	if !ok || string(r.Tree().Text(n.Value)) != "Paused" {
+		t.Fatal("the paused grant must stay available for removal")
+	}
+	r.Play(widgettest.Click(ui.RoleListItem, "Grace Hopper"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "Off"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleButton, "Back to chats"), widgettest.Idle(3))
+	if _, ok := r.Find(ui.RoleListItem, "Grace Hopper"); ok {
+		t.Fatal("revoked chat still shown under With access")
 	}
 }

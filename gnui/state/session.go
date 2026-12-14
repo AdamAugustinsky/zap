@@ -86,6 +86,9 @@ var unlinkedToast = []byte("This device was unlinked from your phone")
 // the viewer and a dialog. A removed chat's go (chatRemoved), and a locked
 // chat's outside the open folder (hideLocked).
 func (s *State) dropChatUI(hidden func(ref model.ChatRef, id []byte) bool) {
+	if s.AIChat != 0 && hidden(s.AIChat, nil) {
+		s.AIChat, s.AIList = 0, true
+	}
 	if p := &s.Panes; p.Info.Len() > 0 && hidden(0, p.Info.At(0)) {
 		p.SetInfo(nil)
 	}

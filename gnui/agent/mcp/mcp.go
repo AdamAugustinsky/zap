@@ -289,7 +289,7 @@ func failed(msg string) toolResult {
 }
 
 // notRunning answers a call the app did not take.
-const notRunning = "Zap did not answer. It is not running, or AI access is turned off in its settings (Zap > Settings > AI access). Ask the owner to open Zap and turn it on, then try again."
+const notRunning = "Zap did not answer. It is not running, or AI access is turned off. Ask the owner to open Zap and turn it on in the sidebar under AI access > AI settings, then try again."
 
 // call carries out one tool call as a request to the app.
 func (s *Server) call(ctx context.Context, params json.RawMessage) toolResult {
