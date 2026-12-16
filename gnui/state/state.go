@@ -625,6 +625,7 @@ type Requests struct {
 	FocusComposer bool // ⌘L: ui/composer takes the keyboard
 	FindInChat    bool // ⌘F with a chat open: ui/conversation opens the search pane
 	FindSettings  bool // ⌘F in the Settings window: ui/settings
+	ShowUpdates   bool // the titlebar requested Settings → Updates
 
 	JumpToBottom bool // ⌘End: ui/conversation scrolls to the newest message
 	SpaceColour  bool // View → Space colour…: the shell opens the theme creator on the space on screen

@@ -30,6 +30,8 @@ func (s *Screen) exists(e *screen.Env, d *rowDef) bool {
 		return runtime.GOOS == "darwin"
 	case rAccount, rStorage, rArchive, rDownloads:
 		return a != nil
+	case rVersion, rUpdateStatus:
+		return s.up.Snapshot().Release.Version == ""
 	case rUpdateFlow:
 		return s.up.Snapshot().Release.Version != ""
 	}
@@ -65,10 +67,7 @@ func (s *Screen) row(e *screen.Env, f *rexui.Form, d *rowDef, n int, nForm *int)
 		k.NextPadding(padPt, 8, padPt, 8)
 		k.NextGap(8)
 		c.NextRole(ui.RoleGroup)
-		id := k.BeginContainer(ui.AxisY, ui.CrossStart, label, ui.Pct(1), ui.Children(1), 0)
-		if d.id == rUpdateFlow {
-			s.updKey = c.KeyOf(id)
-		}
+		k.BeginContainer(ui.AxisY, ui.CrossStart, label, ui.Pct(1), ui.Children(1), 0)
 		s.block(e, d)
 		k.EndContainer()
 		return

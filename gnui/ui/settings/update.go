@@ -21,8 +21,6 @@ func (s *Screen) statusText(e *screen.Env) string {
 			s.tx.failed = i18n.Format(i18n.T("Could not check for updates: {error}"), "{error}", sn.Failed)
 		}
 		return s.tx.failed
-	case sn.Release.Version != "":
-		return s.tx.updateTo(sn.Release.Version)
 	case sn.Checked:
 		return s.tx.upToDate
 	case sn.Last != "":
@@ -39,9 +37,12 @@ func (s *Screen) updateBlock(e *screen.Env) {
 	k := e.K.Kit
 	c := e.C()
 	sn := s.up.Snapshot()
-	rexui.Label(k, s.tx.updateTitle, rexui.LabelOpts{Style: rexui.TextHeadline})
+	rexui.Label(k, s.tx.updateTo(sn.Release.Version), rexui.LabelOpts{Style: rexui.TextHeadline})
 	rexui.Label(k, sn.Line, rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
-	link := s.tx.releaseNotes
+	if sn.Checking {
+		rexui.Label(k, s.tx.checking, rexui.LabelOpts{Style: rexui.TextSemibold})
+		return
+	}
 	action := ""
 	switch sn.State {
 	case Downloading:
@@ -77,7 +78,7 @@ func (s *Screen) updateBlock(e *screen.Env) {
 			rexui.Spinner(k, s.tx.progress, rexui.SpinnerOpts{})
 		case sn.Support != "":
 			rexui.Label(k, sn.Support, rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
-			link = s.tx.fromGitHub
+			action = s.tx.fromGitHub
 		case sn.State == DownloadFailed:
 			action = s.tx.retry
 		default:
@@ -87,13 +88,18 @@ func (s *Screen) updateBlock(e *screen.Env) {
 	k.NextGap(8)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "update buttons", ui.Pct(1), ui.Children(1), 0)
 	k.Spacer()
-	if rexui.Link(k, link, rexui.LinkOpts{}).Clicked && sn.Release.URL != "" {
+	if rexui.Link(k, s.tx.releaseNotes, rexui.LinkOpts{}).Clicked {
 		s.openURL(releaseURL(sn.Release.URL)) // again here: whatever set it, only https leaves
 	}
 	if action != "" && rexui.Button(k, action, rexui.ButtonOpts{Variant: rexui.ButtonPrimary}).Clicked {
-		if sn.State == DownloadReady {
+		switch {
+		case sn.Support != "":
+			// The feed's notes URL is unsigned. Only the official release
+			// host can supply the manual installer.
+			s.openURL(releasesPage + "/latest/download/Zap.dmg")
+		case sn.State == DownloadReady:
 			s.up.Install()
-		} else {
+		default:
 			s.up.Download()
 		}
 	}

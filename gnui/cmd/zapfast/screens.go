@@ -3,7 +3,6 @@ package main
 import (
 	"strconv"
 	"zapfast/logic"
-	"zapfast/state"
 	"zapfast/sys"
 	"zapfast/theme"
 	"zapfast/ui/accounts"
@@ -78,25 +77,10 @@ func screens(demo bool) *screen.Set {
 		System: newSys(ls),
 		Logic:  logic.New(),
 
-		Updates: updates{st.Updates()},
+		Updates: st.Updates(),
 		Tickers: []screen.Ticker{&avTicker{}, st.Updates()}, // the updater: selfupdate.Started after the first frames
 	}
 }
-
-// updates is the settings' updater in the shell's slot: the daily check,
-// and the version the banner announces.
-type updates struct{ u *settings.Updates }
-
-func (u updates) CheckIfDue(s *state.Settings) { u.u.CheckIfDue(s) }
-
-func (u updates) Available() (string, bool) {
-	r, ok := u.u.Available()
-	return r.Version, ok
-}
-
-// Pill and PressPill are the titlebar's update button (screen.UpdatePill).
-func (u updates) Pill() string    { return u.u.Pill() }
-func (u updates) PressPill() bool { return u.u.PressPill() }
 
 // morePanes are n split view panes' screens beside the first.
 func morePanes(n int) []screen.PaneScreens {

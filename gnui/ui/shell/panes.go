@@ -1,8 +1,6 @@
 package shell
 
 import (
-	"unicode/utf8"
-
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
@@ -253,7 +251,7 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 			e.C().PopOpacity()
 		}
 	}
-	if wide && (e.Tabbed() || sh.pillLabel() != "") {
+	if wide && (e.Tabbed() || sh.pill.Label != "") {
 		tb.End()
 		c := e.C()
 		w, _ := c.Size()
@@ -285,62 +283,52 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	}
 }
 
-// updatePill is the titlebar's update button at the band's end, as
-// Ghostty's: "Update to 1.2", then the download's progress, then "Restart to
-// update" (screen.UpdatePill). Where the update needs Settings (this copy
-// cannot replace itself, say) it opens Settings, as the banner's Update.
+// updatePill is the sole update control in the main window. In-flight
+// work is a status label, so a press cannot turn into a restart.
 func (sh *Shell) updatePill(tb *rexui.Toolbar) {
-	s, e, k := sh.S, &sh.env, sh.env.K
-	label := sh.pillLabel()
-	if label == "" {
-		sh.pillKey = 0
+	p, e := sh.pill, &sh.env
+	if p.Label == "" {
 		return
 	}
-	c := k.Context()
-	tb.BeginCustom("###update", ui.Px(sh.pillW(label)))
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextSize(ui.Pct(1), ui.Pct(1))
-	c.Push(c.Box(0, "update row"))
-	sig := rexui.Button(k.Kit, label, rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeSmall})
-	c.Pop()
+	k := e.K.Kit
+	tb.BeginCustom("###update", ui.Px(sh.pillW()))
+	e.C().NextCenter()
+	if p.Press == nil {
+		rexui.Label(k, p.Label, rexui.LabelOpts{Style: rexui.TextCallout})
+	} else {
+		sig := rexui.Button(k, p.Label, rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeLarge})
+		e.TabStop(screen.StopUpdate, sig.ID)
+		if p.Hint != "" {
+			rexui.Tooltip(k, sig.ID, p.Hint)
+		}
+		if sig.Clicked {
+			p.Press()
+		}
+	}
 	tb.EndCustom()
-	sh.pillKey = c.KeyOf(sig.ID)
-	e.TabStop(screen.StopUpdate, sig.ID)
-	if sig.Clicked && !sh.pills.PressPill() {
-		s.OpenWindow(state.WinSettings)
-	}
 }
 
-// pillLabel is the update button's label, "" when there is none.
-func (sh *Shell) pillLabel() string {
-	if sh.pills == nil || sh.S.Lock.Locked {
-		return ""
+// Measure this frame's label so a state or language change cannot put
+// the button under the tabs, even for the first frame.
+func (sh *Shell) pillW() float32 {
+	k := sh.env.K
+	size := k.Theme().Sizes[theme.SizeLarge]
+	font := size.Font.Font
+	if sh.pill.Press == nil {
+		font = k.Theme().Styles[theme.StyleCallout].Font
 	}
-	return sh.pills.Pill()
+	return theme.Snap(k.TextWidth(font, sh.pill.Label) + 2*size.PadX)
 }
 
-// pillW is the update button's width, pixels: last frame's, else one
-// estimated from its label for the frame it appears in.
-func (sh *Shell) pillW(label string) float32 {
-	if r := sh.env.K.Context().RectOf(sh.pillKey); sh.pillKey != 0 && r[2] > r[0] {
-		return r[2] - r[0]
-	}
-	return sh.env.Pt(float32(utf8.RuneCountInString(label))*6.5 + 2*10)
-}
-
-// pillRoom is what the update button takes from the end of the titlebar,
-// pixels, for the chat tabs, which end before it: 0 with no button.
 func (sh *Shell) pillRoom() float32 {
-	label := sh.pillLabel()
-	if label == "" {
+	if sh.pill.Label == "" {
 		return 0
 	}
-	return sh.pillW(label) + sh.env.Pt(pillGapPt)
+	// The toolbar already spends WideGap on its trailing inset. Reserve
+	// a separate gap before the button when tabs run right up to it.
+	capsule := sh.env.K.Theme().Window.Capsule
+	return sh.pillW() + capsule.WideGap + capsule.Gap
 }
-
-// pillGapPt is the space between the chat tabs and the update button.
-const pillGapPt = 8
 
 // sidebarW is the room the list's toggle takes in the titlebar after the
 // account block, pixels: none in a narrow window or on a page without the

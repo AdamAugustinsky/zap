@@ -5269,8 +5269,12 @@ msgid "Bubble colour"
 msgstr "Couleur des bulles"
 
 #: gnui
-msgid "This copy of Zap was built on this Mac, so it updates by being rebuilt, not from a release."
-msgstr "Cette copie de Zap a été compilée sur ce Mac : elle se met à jour en la recompilant, pas depuis une version publiée."
+msgid "This local build can’t update itself. Download Zap.dmg, quit Zap, then drag Zap into Applications."
+msgstr "Cette version locale ne peut pas se mettre à jour automatiquement. Téléchargez Zap.dmg, quittez Zap, puis faites glisser Zap dans le dossier Applications."
+
+#: gnui
+msgid "Update options…"
+msgstr "Options de mise à jour…"
 
 #: gnui
 msgid "Actions"

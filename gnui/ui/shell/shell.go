@@ -116,8 +116,8 @@ type Shell struct {
 	kb             keyboard      // the single keys' layer (keyboard.go)
 	spaces         []state.Space // the spaces, as last listed (spaces.go)
 	sp             spaceUI
-	tint           tintUI     // the space colour on screen (spaceTint)
-	glide          paneGlide  // where the panes are drawn (glide.go)
+	tint           tintUI                 // the space colour on screen (spaceTint)
+	glide          paneGlide              // where the panes are drawn (glide.go)
 	bannerH        float32                // the open chat's banner, last frame, which the transcript runs under
 	front          [state.NumWindows]bool // opened alone: to bring forward once open
 	placed         bool                   // the main window was put back where it was
@@ -137,9 +137,7 @@ type Shell struct {
 	selBars []screen.SelectionBar // and the split view's other panes' (MorePanes)
 	callsTB screen.ToolbarPart    // the CallsPage slot's toolbar items
 	compact compactList           // the ChatList slot's avatars in the rail
-	updates screen.UpdateNotice   // the Updates slot's newer version
-	pills   screen.UpdatePill     // and its titlebar button, when it offers one
-	pillKey ui.Key                // the button's box, last frame
+	pill    screen.UpdatePill     // the titlebar's update control this frame
 	viewerM *menu.Model           // the viewer window's menu model
 	menuLoc i18n.Locale           // the language the models are in
 	menuRev int                   // moves with every rebuild (RefreshMenus)
@@ -200,8 +198,9 @@ func New(s *state.State, set *screen.Set) (*Shell, error) {
 	}
 	sh.callsTB, _ = set.CallsPage.(screen.ToolbarPart)
 	sh.compact, _ = set.ChatList.(compactList)
-	sh.updates, _ = set.Updates.(screen.UpdateNotice)
-	sh.pills, _ = set.Updates.(screen.UpdatePill)
+	if set.Updates != nil {
+		set.Updates.Attach(s)
+	}
 	return sh, nil
 }
 
@@ -509,6 +508,9 @@ func (sh *Shell) toolbarH() float32 {
 // pane beside it, the toolbar over them, then the overlays.
 func (sh *Shell) main(a *state.Account, W, H float32) {
 	s, e, k := sh.S, &sh.env, sh.env.K
+	if u := sh.Set.Updates; u != nil {
+		sh.pill = u.Pill()
+	}
 	c, r := k.Context(), k.Theme()
 	tbH := sh.toolbarH()
 	narrow := W < e.Pt(narrowPt)
@@ -582,7 +584,7 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	railW = sh.fitSplit(a, W, railW, in, gut)
 	wideRail := railW > e.Pt(railPt)
 	paneTop := tbH
-	if wideRail && len(a.ChatTabs()) < int(ztheme.T.MinTabs) && sh.pillLabel() == "" {
+	if wideRail && len(a.ChatTabs()) < int(ztheme.T.MinTabs) && sh.pill.Label == "" {
 		paneTop = 0
 	}
 	sh.glideFrame(W, H, narrow, ev.Moved)
@@ -782,7 +784,7 @@ func (sh *Shell) aiPage(a *state.Account, W, H, tbH float32) {
 	railW := e.RailWidth(W)
 	sh.rail(a, 0, railW, H, tbH)
 	top := tbH
-	if railW > e.Pt(railPt) && sh.pillLabel() == "" {
+	if railW > e.Pt(railPt) && sh.pill.Label == "" {
 		top = 0
 	}
 	r := screen.Rect{X: railW, Y: top, W: max(0, W-railW-in), H: max(0, H-top-in)}
@@ -1791,18 +1793,6 @@ type myAvatar struct {
 	key         img.Key
 }
 
-// bannerAction is the banner button's label for the action it stands for
-// ("Retry", "Update"), which the caller still switches on in English.
-func bannerAction(action string) string {
-	switch action {
-	case "Retry":
-		return i18n.T("Retry")
-	case "Update":
-		return i18n.T("Update")
-	}
-	return action
-}
-
 // fillInt appends tmpl to f with key replaced by n, without a string for n.
 func fillInt(f *ui.Fmt, tmpl, key string, n int) *ui.Fmt {
 	for len(tmpl) > 0 {
@@ -1836,8 +1826,8 @@ const bannerGrace = 1_500_000_000
 
 // bannerHeld reports whether the banner is held back this frame: the account
 // is connecting, or loading its chats or history, and has been for less than
-// bannerGrace. A warning, an error or an update shows at once.
-func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
+// bannerGrace. A warning or an error shows at once.
+func (sh *Shell) bannerHeld(a *state.Account) bool {
 	c := sh.env.K.Context()
 	syncing, _, _ := a.Model.Syncing()
 	passing := false
@@ -1845,7 +1835,7 @@ func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
 	case abi.LinkStatusTagStarting, abi.LinkStatusTagConnecting:
 		passing = true
 	case abi.LinkStatusTagConnected:
-		passing = (syncing || !a.Model.Chats.Loaded()) && !update
+		passing = syncing || !a.Model.Chats.Loaded()
 	}
 	now := c.Input().Time
 	if !passing || now == 0 {
@@ -1866,22 +1856,18 @@ func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
 }
 
 // banner is the line under the open chat's header, or over the empty pane,
-// at r (its height is the banner's): history loading, a newer version, the
-// connection. Upstream draws it there when the window's buttons share the
+// at r (its height is the banner's): history loading and the connection.
+// Upstream draws it there when the window's buttons share the
 // headers' edge, as on macOS (zf:src/ui/mod.rs:88-91, :507-611,
 // zf:src/ui/conversation.rs:62-108); its words are English there too. It
 // returns the height it took (last frame's, laid out).
 func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
-	s, e, k := sh.S, &sh.env, sh.env.K
+	e, k := &sh.env, sh.env.K
 	c := k.Context()
 	l := &a.Model.Link
 	f := c.Fmt()
 	level, action := rexui.BannerInfo, ""
 	syncing, pct, hasPct := a.Model.Syncing()
-	version, update := "", false
-	if u := sh.updates; u != nil {
-		version, update = u.Available()
-	}
 	switch l.Status() {
 	case abi.LinkStatusTagConnected:
 		switch {
@@ -1889,8 +1875,6 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 			f = fillInt(f, i18n.T("Loading chat history… {percent}%"), "{percent}", pct)
 		case syncing || !a.Model.Chats.Loaded():
 			f = f.Str(i18n.T("Loading chat history…"))
-		case update:
-			f, action = fillStr(f, i18n.T("Zap {version} is available"), "{version}", version), "Update"
 		default:
 			sh.bannerOn = false
 			return 0
@@ -1899,15 +1883,15 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 		f = f.Str(i18n.T("Connecting to WhatsApp…"))
 	case abi.LinkStatusTagDisconnected:
 		f = fillStr(f, i18n.T("Offline ({reason}). Reconnecting…"), "{reason}", model.S(l.Reason()))
-		level, action = rexui.BannerWarning, "Retry"
+		level, action = rexui.BannerWarning, i18n.T("Retry")
 	case abi.LinkStatusTagFailed:
 		f = f.Str(model.S(l.Error()))
-		level, action = rexui.BannerError, "Retry"
+		level, action = rexui.BannerError, i18n.T("Retry")
 	default: // Unlinked, LoggedOut
 		f = f.Str(i18n.T("Not linked to a phone"))
 		level = rexui.BannerWarning
 	}
-	if sh.bannerHeld(a, update) {
+	if sh.bannerHeld(a) {
 		sh.bannerOn = false
 		return 0
 	}
@@ -1926,13 +1910,8 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 	id := c.Box(base.Floating, "banner")
 	sh.bannerKey = c.KeyOf(id)
 	c.Push(id)
-	if rexui.Banner(k.Kit, title, rexui.BannerOpts{Level: level, Action: bannerAction(action)}).Action {
-		switch action {
-		case "Retry":
-			a.Send(a.Cmd(abi.CommandTagReconnect))
-		case "Update":
-			s.OpenWindow(state.WinSettings)
-		}
+	if rexui.Banner(k.Kit, title, rexui.BannerOpts{Level: level, Action: action}).Action {
+		a.Send(a.Cmd(abi.CommandTagReconnect))
 	}
 	c.Pop()
 	return h

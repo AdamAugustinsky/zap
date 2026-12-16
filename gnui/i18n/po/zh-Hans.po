@@ -5068,8 +5068,12 @@ msgid "Bubble colour"
 msgstr "气泡颜色"
 
 #: gnui
-msgid "This copy of Zap was built on this Mac, so it updates by being rebuilt, not from a release."
-msgstr "此 Zap 副本是在这台 Mac 上构建的，因此需要重新构建来更新，而不是从发行版更新。"
+msgid "This local build can’t update itself. Download Zap.dmg, quit Zap, then drag Zap into Applications."
+msgstr "此本地构建版本无法自行更新。请下载 Zap.dmg，退出 Zap，然后将 Zap 拖入“应用程序”文件夹。"
+
+#: gnui
+msgid "Update options…"
+msgstr "更新选项…"
 
 #: gnui
 msgid "Actions"

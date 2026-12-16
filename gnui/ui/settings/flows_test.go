@@ -162,12 +162,11 @@ func TestUpdateFlow(t *testing.T) {
 	}
 	r.click(ui.RoleButton, "Check now")
 	r.wait("the release", func() bool { return r.text("Update to 0.21.0") && r.has(ui.RoleButton, "Download update") })
-	if !r.text(state.Version + " → 0.21.0") || !r.has(ui.RoleLink, "Release notes") {
+	if !r.text(state.Version+" → 0.21.0") || !r.has(ui.RoleLink, "Release notes") {
 		t.Error("the update block lacks the versions or the notes")
 	}
-	// the banner of the main window reads the same
-	if rel, ok := r.scr.Updates().Available(); !ok || rel.Version != "0.21.0" {
-		t.Errorf("available %v %v", rel, ok)
+	if pill := r.scr.Updates().Pill(); pill.Label != "Update to 0.21.0" || pill.Press == nil {
+		t.Error("the titlebar did not offer the same release")
 	}
 	r.click(ui.RoleButton, "Download update")
 	r.wait("the download", func() bool { return r.has(ui.RoleButton, "Restart to update") })
@@ -224,6 +223,35 @@ func TestUpdateIsVerified(t *testing.T) {
 				t.Errorf("the failure is not explained (%q)", bad.want)
 			}
 		})
+	}
+}
+
+// GitHub's latest release may change after the first check. Retrying
+// should verify the new archive, never loop on the missing old filename.
+func TestRetryRefreshesTheRelease(t *testing.T) {
+	f, pub := makeFeed(t, "0.21.0", []byte("signed archive"))
+	r := updRig(t, f, pub, nil)
+	connect(r)
+	r.click(ui.RoleButton, "Check now")
+	r.wait("the offer", func() bool { return r.has(ui.RoleButton, "Download update") })
+
+	old := f.rel.File
+	f.rel.Version, f.rel.File = "0.21.1", "ZapFast-0.21.1.zip"
+	f.rel.Signature = hex.EncodeToString(ed25519.Sign(f.key, manifestLine(&f.rel)))
+	if err := os.Rename(filepath.Join(f.dir, old), filepath.Join(f.dir, f.rel.File)); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t)
+	r.click(ui.RoleButton, "Download update")
+	r.wait("the failure", func() bool { return r.has(ui.RoleButton, "Retry download") })
+	retry := r.scr.up.Pill()
+	if retry.Press == nil || retry.Hint == "" {
+		t.Fatal("the titlebar did not explain the failure and offer a retry")
+	}
+	retry.Press()
+	r.wait("the verified replacement", func() bool { return r.has(ui.RoleButton, "Restart to update") })
+	if got := r.scr.up.verified.Version; got != f.rel.Version {
+		t.Errorf("verified %s, want %s", got, f.rel.Version)
 	}
 }
 

@@ -79,9 +79,7 @@ type Screen struct {
 	async  async
 	login  loginState
 
-	privOpts        []string
-	updKey          ui.Key
-	scrollToUpdates bool
+	privOpts []string
 
 	innerPx float32 // the width inside a row's padding
 	built   bool
@@ -97,8 +95,7 @@ func New() *Screen {
 	return s
 }
 
-// Updates is the updater, for the main window's "ZapFast X is available"
-// banner and the daily check (TODO(shell): the banner and the schedule).
+// Updates is shared between the titlebar and Settings.
 func (s *Screen) Updates() *Updates { return s.up }
 
 // quitApp quits the app through its normal path (⌘Q's: the quit policy, then
@@ -164,8 +161,7 @@ func (s *Screen) Init(e *screen.Env) error {
 		s.listen(e)
 	}
 	s.themes.scan(s.wake)
-	s.up.attach(e.S)
-	s.up.SetQuit(func() { quitApp() })
+	s.up.Attach(e.S)
 	return nil
 }
 
@@ -196,7 +192,11 @@ func (s *Screen) Build(e *screen.Env) {
 	}
 	W, H := float32(w), float32(h)
 	r := e.K.Theme()
-	s.refresh(e)
+	var side float32
+	if W >= e.Pt(656) {
+		side = e.Pt(168)
+	}
+	s.refresh(e, side > 0)
 	s.poll(e)
 	s.up.CheckIfDue(&e.S.Settings)
 	if a := e.Acct(); a != nil {
@@ -205,18 +205,16 @@ func (s *Screen) Build(e *screen.Env) {
 	e.Begin(screen.Rect{W: W, H: H}, "Settings")
 	theme.At(c, 0, 0, W, H)
 	c.Push(c.Box(base.Floating, "window"))
-	var side float32
-	if W >= e.Pt(656) {
-		side = e.Pt(168)
-	}
 	tbH := theme.Snap(r.Window.Toolbars[toolbarStyle].Height)
 	k := e.K.Kit
 	k.NextGap(0)
 	k.BeginContainer(ui.AxisX, ui.CrossStart, "settings panes", ui.Px(W), ui.Px(H), 0)
-	filter := secID(numSections) // compact windows keep the whole form
+	filter := secID(numSections)
 	if side > 0 {
 		filter = s.categories(e, side, H, tbH)
 		W -= side
+	} else if s.sections.Sel == uint32(secUpdates)+2 && s.query.Len() > 0 {
+		filter = secUpdates // the titlebar's compact shortcut, until the query is edited
 	}
 	// Keep the sidebar clear for its native material. The opaque form
 	// background belongs to the scroll view's parent, behind its controls.
@@ -242,7 +240,7 @@ func (s *Screen) Closed(e *screen.Env) {
 }
 
 // refresh readies what depends on the language and the search.
-func (s *Screen) refresh(e *screen.Env) {
+func (s *Screen) refresh(e *screen.Env, hasSidebar bool) {
 	s.tx.ensure(i18n.Current())
 	s.retitle()
 	if !s.seeded {
@@ -254,6 +252,14 @@ func (s *Screen) refresh(e *screen.Env) {
 		e.S.Req.FindSettings = false
 		e.C().SetFocus(s.searchKey)
 	}
+	if e.S.Req.ShowUpdates {
+		if hasSidebar {
+			s.query.Reset()
+		} else {
+			// Without the sidebar, clearing the search returns to All.
+			s.query.SetString(s.tx.sec[secUpdates])
+		}
+	}
 	if rev := s.query.Rev(); rev != s.needleRev || (s.needle == nil && s.query.Len() > 0) {
 		s.needleRev = rev
 		s.resetScroll = true
@@ -264,6 +270,10 @@ func (s *Screen) refresh(e *screen.Env) {
 			s.sections.Sel = 0 // a search across categories, so All can restore the unfiltered form
 			s.noMatch = i18n.Format(i18n.T("No settings match “{query}”."), "{query}", trim(s.query.String()))
 		}
+	}
+	if e.S.Req.ShowUpdates {
+		e.S.Req.ShowUpdates = false
+		s.sections.Sel = uint32(secUpdates) + 2
 	}
 }
 
@@ -346,16 +356,6 @@ func (s *Screen) categories(e *screen.Env, width, height, top float32) secID {
 		}
 		items = append(items, rexui.SidebarItem{ID: uint32(sec) + 2, Title: s.tx.sec[sec], Glyph: s.sectionGlyphs[sec+1]})
 	}
-	if s.scrollToUpdates && s.sections.Sel != 1 {
-		// Opening Updates from a single category shows the section at its top.
-		// Its old scroll position belongs to the previously selected category.
-		s.scrollToUpdates = false
-		s.resetScroll = true
-		s.sections.Sel = uint32(secUpdates) + 2
-		s.query.Reset()
-		s.needle = s.needle[:0]
-		s.needleRev = s.query.Rev()
-	}
 	k := e.K.Kit
 	k.NextSize(ui.Px(width), ui.Px(height))
 	materials := k.Materials
@@ -387,12 +387,6 @@ func (s *Screen) mainPage(e *screen.Env, W, H, tbH float32, filter secID) {
 	if s.resetScroll {
 		c.SetScroll(v.Inner, 0, 0)
 		s.resetScroll = false
-	}
-	if s.scrollToUpdates && s.updKey != 0 { // About's "Update to X": the update block
-		s.scrollToUpdates = false
-		tr, ir := c.RectOf(s.updKey), c.Rect(v.Inner)
-		_, sy := c.Scroll(v.Inner)
-		c.SetScroll(v.Inner, 0, float64(max(tr[1]-ir[1]+float32(sy)-e.Pt(12), 0)))
 	}
 	// the width the scroll view gives its content (legacy scroll bars take
 	// some), as laid out last frame

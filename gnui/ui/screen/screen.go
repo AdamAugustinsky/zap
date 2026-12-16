@@ -234,25 +234,19 @@ type Guard interface {
 	Event(s *state.State, e *app.Event) bool
 }
 
-// Updater is the updater's daily check (ui/settings's Updates): the shell
-// calls it once per main-window frame, and while no window is open.
+// Updater runs the daily check even while no window is open. The main
+// window takes one snapshot of the titlebar control per frame.
 type Updater interface {
+	Attach(s *state.State)
 	CheckIfDue(s *state.Settings)
+	Pill() UpdatePill
 }
 
-// UpdateNotice is an Updater that says which newer version a check found:
-// the banner over the chat reads "ZapFast X is available", with Update.
-type UpdateNotice interface {
-	Available() (version string, ok bool)
-}
-
-// UpdatePill is an Updater that offers the titlebar's update button, as
-// Ghostty's: Pill is its label, "" for none; PressPill downloads the update
-// or restarts into it, and reports false when the update needs Settings
-// instead (the shell then opens it).
-type UpdatePill interface {
-	Pill() string
-	PressPill() bool
+// UpdatePill keeps the action paired with the label the user clicked.
+// An empty label hides it. A nil action is progress, never a restart.
+type UpdatePill struct {
+	Label, Hint string
+	Press       func()
 }
 
 // The viewer window's View menu zooms the picture, as upstream's ⌘+ ⌘- ⌘0

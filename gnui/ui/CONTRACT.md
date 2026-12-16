@@ -357,10 +357,11 @@ through `e.S`: `OpenDialog`, `CloseDialog`, `OpenWindow`, `Toast`,
   bundle, a symbolic link) is shown in its folder with "For safety, open
   this file yourself from its folder". Never hand a file to `Shell.Open`;
   opening a folder and `core.Revealer` stay as they are.
-- **Updates:** a `Set.Updates` that also implements `screen.UpdateNotice`
-  (`Available() (version string, ok bool)`) puts "ZapFast X is available"
-  with Update in the banner. cmd/zapfast adapts `*settings.Updates`.
-- **The banner** (connection, history loading, a newer version) is the
+- **Updates** use one titlebar control. The shell attaches `Set.Updates` to
+  the main state at startup and reads one `screen.UpdatePill` per frame.
+  Its action follows the displayed label. Progress has no action. For a
+  manual install, `Req.ShowUpdates` opens the Updates section in Settings.
+- **The banner** (connection and history loading) is the
   shell's, under the toolbar over the conversation or the empty pane.
   Screens draw nothing for it.
 
