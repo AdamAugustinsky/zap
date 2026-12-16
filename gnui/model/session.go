@@ -70,6 +70,7 @@ func (c *Chats) reset() {
 	c.scratch = abi.Chat{}
 	c.gen++
 	c.orderGen++
+	c.namesGen++
 	c.base = c.gen
 }
 

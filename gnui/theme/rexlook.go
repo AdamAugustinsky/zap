@@ -1,37 +1,36 @@
 package theme
 
 import (
+	"runtime"
+
+	"gonativeui/icon"
 	"gonativeui/rexui"
 	gtheme "gonativeui/theme"
 	"gonativeui/theme/rex"
 )
 
-// The stock look uses a neutral window and selections. Outgoing messages
-// and primary actions carry Zap's green.
+// Match AppKit's control recipes before creating any windows or icon atlases.
+// Zap keeps its green accent, per-space tints and outgoing bubble treatment.
 func init() {
+	if runtime.GOOS == "darwin" {
+		icon.UseSystemSymbols()
+		rexui.UseAppKitControls()
+	}
 	tuneRecipes()
 	rexui.BubbleLook.Outgoing = rexui.OfAlpha(gtheme.Accent, ownTint, ownTintDark)
 	rexui.BubbleLook.TextOut = rexui.Of(gtheme.Label)
 	rexui.ChatRowLook.Selected = rexui.OfAlpha(gtheme.Label, 0.09, 0.12)
 	rexui.ChatRowLook.TitleSelected = rexui.Of(gtheme.Label)
 	rexui.ChatRowLook.PreviewSelected = rexui.Of(gtheme.Label2)
-	// The selected filter has stronger contrast than an ordinary chip. Its
-	// ink and fill follow the window's palette, including custom themes.
-	on := &rexui.ToggleOnLook
-	on.Fill = rexui.OfAlpha(gtheme.Label, 0.72, 0.72)
-	on.Label = rexui.Of(gtheme.ControlBackground)
-	on.FillPressed = rexui.OfAlpha(gtheme.Label, 0.84, 0.84)
-	on.LabelPressed = on.Label
-
-	rexui.SidebarLook.Symbol = rexui.Of(gtheme.Label2)
-	rexui.SidebarLook.Sel = rexui.OfAlpha(gtheme.Label, 0.12, 0.17)
-	rexui.SidebarLook.OnSel = rexui.Of(gtheme.Label)
+	// The focused source-list selection follows the same contrast pair
+	// as the rest of the window, including a user's custom space colour.
+	rexui.SidebarLook.Sel = rexui.Of(gtheme.Accent)
 	rexui.AvatarLook.Palette = []gtheme.Role{gtheme.Gray, gtheme.Accent, gtheme.Brown}
 
 	// The titlebar tabs use the same neutral surfaces as the window.
 	rexui.TintTabs(&rexui.TabsRecipes[rexui.TabsRex], rexui.TabsTint{
-		Capsule: [2]uint32{0xE1E1DE, 0x2C2D2D}, CapsuleInactive: [2]uint32{0xDDDEDA, 0x292A2A},
-		Pill: [2]uint32{0xFDFDFB, 0x393A3A}, PillInactive: [2]uint32{0xF9F9F7, 0x353636},
+		Capsule: [2]uint32{0xE1E1E1, 0x2C2D2D}, CapsuleInactive: [2]uint32{0xDDDEDA, 0x292A2A},
+		Pill: [2]uint32{0xFFFFFF, 0x393A3A}, PillInactive: [2]uint32{0xF9F9F7, 0x353636},
 		Ink:  0x2A2C2B,
 		Name: [2]uint32{0x595D5B, 0xAFB1AF}, Detail: [2]uint32{0x8F9390, 0x939694}, Chosen: [2]uint32{0x202221, 0xF0F1EE},
 		Sep: [2]uint32{0x898D89, 0xB7BAB7},
@@ -56,14 +55,16 @@ func tuneMetrics(th *gtheme.Theme) {
 	th.SetDurations(gtheme.Durations{Micro: T.DurMicro, Short: T.DurShort, Standard: T.DurStandard, Long: T.DurLong, ExitScale: T.ExitScale})
 }
 
-// Outgoing bubbles keep a sage tint in both appearances.
-const ownTint, ownTintDark = 0.13, 0.18
+// Outgoing bubbles keep a green tint in both appearances.
+const ownTint, ownTintDark = 0.15, 0.28
 
-// Rex is Zap's stock theme. The field is warm grey in light mode and
-// charcoal in dark mode. Standard macOS label and separator roles keep
-// their system contrast.
+// Rex is Zap's stock theme. The content and sidebar follow the measured
+// AppKit window colours. Standard labels and separators retain their contrast.
 func Rex() *gtheme.Theme {
 	th := rex.ThemeWithField(field)
+	if runtime.GOOS == "darwin" {
+		th.Corners = gtheme.CornersContinuous
+	}
 	tuneMetrics(th)
 	d := &th.Roles[1]
 	th.Dark.Background, th.Dark.Surface, th.Dark.SurfaceRaised = darkField, darkPane, darkRaised
@@ -74,14 +75,14 @@ func Rex() *gtheme.Theme {
 
 	th.SetAccent(accentLight, accentDark)
 	// Text-entry rings sit outside the field, on the pane or group box.
-	th.Roles[0][gtheme.FocusRing] = gtheme.WithAlpha(accentLight, 0.72)
+	th.Roles[0][gtheme.FocusRing] = 0x007D46FF
 	d[gtheme.FocusRing] = gtheme.WithAlpha(accentDark, 0.64)
-	th.Roles[0][gtheme.Link], d[gtheme.Link] = 0x375F50FF, 0xB1CBBDFF
+	th.Roles[0][gtheme.Link], d[gtheme.Link] = 0x006D40FF, 0x78E3AEFF
 	return th
 }
 
-// The primary accent is deep pine on light surfaces and sage on dark ones.
-const accentLight, accentDark = 0x416650FF, 0x90AF9AFF
+// The primary accent is green in both appearances.
+const accentLight, accentDark = 0x008549FF, 0x30D885FF
 
 // Accent is Zap's own accent, in dark or in light: what a space without a
 // colour of its own shows (the spaces' crossfade goes through it).
@@ -95,23 +96,22 @@ func Accent(dark bool) uint32 {
 // The fields' base colours (the Field role: rings and backdrops drawn on
 // it), and the dark panes'.
 const (
-	lightField = 0xEAEAE7FF
-	darkField  = 0x1C1D1DFF
-	darkPane   = 0x262727FF
+	lightField = 0xECECECFF
+	darkField  = 0x282829FF
+	darkPane   = 0x1E1E1EFF
 	darkRaised = 0x303131FF
 )
 
-// Only the top edge lifts slightly. Unfocused glass sits on the same
-// neutral field as the focused pane.
+// Opaque fallback for windows without hosted materials.
 var field = rex.FieldColors{
 	Light: []rex.FieldStop{
-		{Y: 0, Mid: 0xF2F2F0, Left: 0xF2F2F0, Right: 0xF2F2F0},
-		{Y: 80, Mid: 0xEAEAE7, Left: 0xEAEAE7, Right: 0xEAEAE7},
+		{Y: 0, Mid: 0xECECEC, Left: 0xECECEC, Right: 0xECECEC},
+		{Y: 80, Mid: 0xECECEC, Left: 0xECECEC, Right: 0xECECEC},
 	},
 	Dark: []rex.FieldStop{
-		{Y: 0, Mid: 0x252626, Left: 0x252626, Right: 0x252626},
-		{Y: 80, Mid: 0x1C1D1D, Left: 0x1C1D1D, Right: 0x1C1D1D},
+		{Y: 0, Mid: 0x282829, Left: 0x282829, Right: 0x282829},
+		{Y: 80, Mid: 0x282829, Left: 0x282829, Right: 0x282829},
 	},
 	DarkGlass: 0x2D2E2E,
-	Scrim:     [2]uint32{0xEBEBE8, 0x1C1D1D},
+	Scrim:     [2]uint32{0xECECEC, 0x282829},
 }

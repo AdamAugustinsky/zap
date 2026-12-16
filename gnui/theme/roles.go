@@ -1,9 +1,6 @@
 package theme
 
-import (
-	gtheme "gonativeui/theme"
-	"gonativeui/theme/rex"
-)
+import gtheme "gonativeui/theme"
 
 // rexTheme returns Rex with the colours of a palette in place of its own, in
 // the palette's mode: the mapping of upstream's palette onto Rex's colour
@@ -27,7 +24,7 @@ import (
 // accent_hover, chat, bubble_in, bubble_out and read have no Rex role: the
 // conversation draws them through this package's API.
 func rexTheme(p *Palette) *gtheme.Theme {
-	th := rex.Theme()
+	th := Rex()
 	m := 0
 	if p.Dark {
 		m = 1

@@ -5558,3 +5558,30 @@ msgstr "O acesso da IA está desativado em todas as conversas."
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "Escolha um agente nas configurações de IA."
+
+msgid "Chat filters"
+msgstr "Filtros de conversas"
+
+msgid "Split view"
+msgstr "Tela dividida"
+
+msgid "Add to split"
+msgstr "Adicionar à tela dividida"
+
+msgid "Choose the first chat"
+msgstr "Escolha a primeira conversa"
+
+msgid "Open beside {chat}"
+msgstr "Abrir ao lado de {chat}"
+
+msgid "No other chats available"
+msgstr "Nenhuma outra conversa disponível"
+
+msgid "Float chat"
+msgstr "Janela flutuante"
+
+msgid "Share contact"
+msgstr "Compartilhar contato"
+
+msgid "Send to {chat}"
+msgstr "Enviar para {chat}"

@@ -23,11 +23,11 @@ import (
 
 // icons are the symbols the list draws.
 type icons struct {
-	pin, muted, mention, timer                  icon.ID
-	receipts                                    receipt.Icons
-	newChat, sidebar, back, plus, pencil, trash icon.ID
-	more                                        icon.ID // the More chip's chevron
-	ai                                          aiaccess.Icons
+	pin, muted, mention, timer                           icon.ID
+	receipts                                             receipt.Icons
+	newChat, filters, sidebar, back, plus, pencil, trash icon.ID
+	more                                                 icon.ID // the More chip's chevron
+	ai                                                   aiaccess.Icons
 	// empty-state glyphs (36 pt)
 	eChat, eStar, eLock, eSearch, eArchive icon.ID
 }
@@ -44,7 +44,8 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 		{&ic.muted, ztheme.SmallIcon("bell-off")},
 		{&ic.mention, ztheme.SmallIcon("at-sign")},
 		{&ic.timer, icon.Spec{Lucide: "timer", Pt: 9, Weight: 0.3}}, // on the avatar's edge
-		{&ic.newChat, ztheme.ToolIcon("square-pen")},
+		{&ic.newChat, ztheme.ToolIcon("plus")},
+		{&ic.filters, ztheme.ToolIcon("ellipsis")},
 		{&ic.sidebar, ztheme.ToolIcon("panel-left")},
 		{&ic.back, ztheme.ToolIcon("chevron-left")},
 		{&ic.plus, ztheme.SmallIcon("plus")},
@@ -65,8 +66,8 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 
 // Row geometry, in points: Rex's chat row with a one-line preview.
 const (
-	rowH     = 56
-	avatarPt = 36
+	rowH     = 60
+	avatarPt = 42
 )
 
 // rowInfo is the text of one chat row, kept while the chat, the contacts
@@ -85,6 +86,8 @@ type rowInfo struct {
 	value                []byte
 	tvalue               string
 	tGroup, multiline    bool
+	tNames               uint32
+	tLang                i18n.Locale
 	draftSrc             []byte
 	avatar               string
 	key                  img.Key
@@ -95,6 +98,7 @@ type rowInfo struct {
 	marked, mention      bool
 	muted, pinned, timer bool
 	ai                   aiaccess.Mode
+	aiWaiting            bool
 	ticks                abi.Delivery
 	hasLast, fromMe      bool
 	prefix               []byte // "Ada: " before a group's last message
@@ -114,6 +118,9 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	c, r := k.Context(), k.Theme()
 	access := in.ai.Label(c)
 	if access != "" {
+		if in.aiWaiting {
+			access = c.Fmt().Str(access).Str(" · ").Str(i18n.T("Your agent wrote this reply")).String()
+		}
 		f := c.Fmt().Str(access)
 		if len(value) > 0 {
 			f.Str(". ").Str(model.S(value))
@@ -152,7 +159,7 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 		}
 	}
 	if unread && !in.muted && !on {
-		timeC = accent
+		timeC = r.Colors[theme.Link]
 	}
 
 	var state ui.SemState
@@ -200,13 +207,14 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 
 	// the text column: title and time, then the preview and its marks
 	c.NextAxis(ui.AxisY)
-	c.NextSize(ui.Pct(1), ui.Children(1))
+	c.NextSize(ui.Pct(1), ui.Pct(1))
+	c.NextJustify(ui.JustifyCenter)
 	c.NextGap(theme.Snap(sc))
 	col := c.BoxKeyed(0, ui.KeyN(p.Key, 20), nil)
 	c.Push(col)
-	ts := &r.Styles[theme.StyleHeadline]
-	if !unread && !selected {
-		ts = &r.Styles[theme.StyleBody]
+	ts := &r.Styles[theme.StyleBodySemibold]
+	if unread {
+		ts = &r.Styles[theme.StyleHeadline]
 	}
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
@@ -226,7 +234,7 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	c.NextSize(titleW, ui.Px(ts.Line))
 	c.NextFont(ts.Font)
 	c.NextTextColor(titleC)
-	c.BoxKeyed(ui.DrawText, ui.KeyN(p.Key, 22), base.StrBytes(in.title))
+	c.BoxKeyed(ui.DrawText|ui.EllipsisOverflowX, ui.KeyN(p.Key, 22), base.StrBytes(in.title))
 	if in.ai != aiaccess.Off {
 		s.ic.ai.Draw(k.Kit, in.ai, access)
 		c.Pop()
@@ -240,7 +248,7 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 	}
 	c.Pop()
 
-	ps := &r.Styles[theme.StyleSubheadline]
+	ps := &r.Styles[theme.StyleCallout]
 	lineH := max(ps.Line, theme.Snap(18*sc))
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
@@ -302,19 +310,19 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 		k.Icon(s.ic.muted, dim)
 	}
 	if in.mention {
-		bo := rexui.BadgeOpts{Color: rexui.Of(theme.Accent), Name: i18n.T("Mentioned you")}
+		bo := rexui.BadgeOpts{Color: rexui.Of(theme.Accent), TextColor: accentInk(r), Name: i18n.T("Mentioned you")}
 		if on {
-			bo.Color, bo.TextColor = rexui.Of(theme.OnAccent), rexui.Of(theme.Accent)
+			bo.Color, bo.TextColor = accentInk(r), rexui.Of(theme.Accent)
 		}
 		rexui.Badge(k.Kit, "@", bo)
 	}
 	if unread {
-		bo := rexui.BadgeOpts{Color: rexui.Of(theme.Accent)}
+		bo := rexui.BadgeOpts{Color: rexui.Of(theme.Accent), TextColor: accentInk(r)}
 		if in.muted {
 			bo.Color = rexui.Of(theme.Gray)
 		}
 		if on {
-			bo.Color, bo.TextColor = rexui.Of(theme.OnAccent), rexui.Of(theme.Accent)
+			bo.Color, bo.TextColor = accentInk(r), rexui.Of(theme.Accent)
 		}
 		if in.unread > 0 {
 			rexui.BadgeCountN(k.Kit, in.unread, bo)
@@ -324,6 +332,12 @@ func (s *Screen) chatRow(e *screen.Env, in *rowInfo, selected, typing bool, typi
 		}
 	}
 	c.Pop() // line 2
+	if !selected {
+		c.NextAnchor(ui.AnchorBottom, 0, 0)
+		c.NextSize(ui.Pct(1), ui.Px(r.Lines.Hairline))
+		c.NextBG(r.Colors[theme.Separator])
+		c.BoxKeyed(ui.DrawBackground, ui.KeyN(p.Key, 30), nil)
+	}
 	c.Pop() // the column
 	c.Pop() // the block
 	k.FocusRing(id, p.Visual, radius)
@@ -344,6 +358,7 @@ func (s *Screen) refresh(e *screen.Env, in *rowInfo, ch model.Chat) {
 	day := dayNumber(e.S.Now())
 	before := in.draftOf
 	in.ai = aiaccess.ForChat(e, a, ch) // settings can change independently of the cached row
+	in.aiWaiting = in.ai != aiaccess.Off && e.S.AIWaiting(a, ch.ID())
 	s.draftFor(a, in, ch.ID())
 	draft := in.draftOf
 	// Account privacy can change independently of the cached chat row.

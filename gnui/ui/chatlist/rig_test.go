@@ -44,6 +44,7 @@ func newRigSized(t *testing.T, scale, winW, winH float32, cached ...abi.Chat) *r
 	s.Settings.WindowW, s.Settings.WindowH = winW, winH
 	s.Settings.SidebarWidth = 480 // wide enough for every chip; the chips' scroll test narrows it
 	l := New()
+	l.showFilters = true // exercise the expanded filter and label controls
 	w := &answering{Screen: l}
 	sh, err := shell.New(s, &screen.Set{ChatList: w})
 	if err != nil {

@@ -49,12 +49,15 @@ const (
 
 // splitUI is the split view's state between frames.
 type splitUI struct {
-	held  model.ChatRef // the tab held over the conversation, 0 for none
-	from  model.ChatRef // the chat shown beside it while it is held (no split)
-	ins   int           // where it would go among the panes; -1 for nowhere
-	grip  model.ChatRef // the pane whose grip is held, 0 for none
-	to    int           // where it would go
-	icons [3]icon.ID    // the dock's grip, take out and Expand
+	// Temporarily collapse the list to fit a split without changing its
+	// saved width. An explicit request to show the list takes precedence.
+	autoHide, insistList bool
+	held                 model.ChatRef // the tab held over the conversation, 0 for none
+	from                 model.ChatRef // the chat shown beside it while it is held (no split)
+	ins                  int           // where it would go among the panes; -1 for nowhere
+	grip                 model.ChatRef // the pane whose grip is held, 0 for none
+	to                   int           // where it would go
+	icons                [3]icon.ID    // the dock's grip, take out and Expand
 
 	// the frame's panes, left to right: their chats (0: the pane waiting
 	// for a held tab), where they are drawn, where they go, and the slot of
@@ -73,6 +76,58 @@ type splitUI struct {
 	built []model.ChatRef
 	divs  []uint32
 }
+
+func (sh *Shell) pickSplit() {
+	sh.S.Spotlight, sh.S.SplitPicker = true, true
+	sh.S.Touch()
+}
+
+// fitSplit tries the labeled sidebar, then the icon rail, then the rail
+// with compact avatars. Restore the normal layout as soon as it fits.
+func (sh *Shell) fitSplit(a *state.Account, width, rail, inset, gut float32) float32 {
+	sp, e, l := &sh.split, &sh.env, &sh.panes
+	sp.autoHide = false
+	if !a.SplitOn() || e.Narrow() {
+		sp.insistList = false
+		return rail
+	}
+	n := min(len(a.Panes()), 1+len(sh.Set.MorePanes))
+	need := float32(n)*(e.Pt(minSplitPt)+gut) - gut + inset
+	if !l.Hidden(paneSide) {
+		// Size the inspector down to its existing minimum before losing a
+		// whole conversation. The user's preferred width remains unchanged.
+		room := width - e.Pt(railPt) - need - gut
+		minimum := float32(sideMinPt)
+		if sh.S.Panes.Pane == state.PaneSearch {
+			minimum = searchMinPt
+		}
+		if room >= e.Pt(minimum) && room < e.Pt(l.Fixed(paneSide)) {
+			l.SetFixed(paneSide, room/e.K.Scale())
+		}
+		need += e.Pt(l.Fixed(paneSide)) + gut
+	}
+	if !l.Hidden(paneList) {
+		need += e.Pt(max(minListPt, min(l.Fixed(paneList), maxListPt))) + gut
+	}
+	if width >= rail+need {
+		sp.insistList = false
+		return rail
+	}
+	rail = e.Pt(railPt)
+	if width < rail+need && !l.Hidden(paneList) && !sp.insistList {
+		sp.autoHide = true
+		l.SetHidden(paneList, true)
+	}
+	return rail
+}
+
+func (sh *Shell) showList(show bool) {
+	sh.split.insistList = show && sh.split.autoHide
+	sh.S.Panes.ListHidden = !show
+	sh.S.Touch()
+}
+
+func (sh *Shell) listHidden() bool { return sh.S.Panes.ListHidden || sh.split.autoHide }
 
 func (sp *splitUI) init(e *screen.Env) {
 	sp.icons[0] = e.K.AddIcon(ztheme.SmallIcon("grip-horizontal"))
@@ -119,7 +174,17 @@ func (sh *Shell) splitArrange(a *state.Account, on bool, gut float32, arrange fu
 		sh.splitSync(sp.chats, sh.splitChats(a))
 		arrange()
 	}
-	a.SetMaxPanes(max(sp.max, 2))
+	// A new pane can borrow the list's room. sp.max remains the number
+	// actually visible, including when the inspector is open.
+	w, _ := sh.env.C().Size()
+	available := float32(w) - sh.env.Pt(railPt) - sh.env.K.Theme().Px.Inset
+	if !sh.panes.Hidden(paneSide) {
+		available -= sh.env.Pt(sh.panes.Fixed(paneSide)) + gut
+	}
+	if sp.insistList {
+		available = room
+	}
+	a.SetMaxPanes(max(2, min(most, int((available+gut)/(sh.env.Pt(minSplitPt)+gut)))))
 	return len(sp.chats) > 1
 }
 
@@ -281,8 +346,12 @@ func (sh *Shell) splitPlace() {
 			continue
 		}
 		if sh.Slides {
-			x0 := c.AnimateValue(ui.KeyN(key, 1), g[0], r.Toward(ztheme.T.DurShort, true))
-			x1 := c.AnimateValue(ui.KeyN(key, 2), g[2], r.Toward(ztheme.T.DurShort, true))
+			rate := r.Enter(ztheme.T.DurShort)
+			if !sh.glide.on {
+				rate = theme.Instant
+			}
+			x0 := c.AnimateValue(ui.KeyN(key, 1), g[0], rate)
+			x1 := c.AnimateValue(ui.KeyN(key, 2), g[2], rate)
 			sp.rects[i][0], sp.rects[i][2] = theme.Snap(x0), theme.Snap(x1)
 			moving = moving || x0 != g[0] || x1 != g[2]
 		}
@@ -428,6 +497,14 @@ func (sh *Shell) splitPanes(a *state.Account) {
 			a.SideBegin(ref)
 		}
 		sh.chatIn(a, r, true, sh.slot(ref))
+		if live {
+			// Show which composer receives keyboard input even when the
+			// mouse is parked over a different pane.
+			c := sh.env.C()
+			theme.At(c, r[0], r[1], r[2]-r[0], sh.env.Pt(2))
+			c.NextBG(sh.env.K.Theme().Colors[theme.Accent])
+			c.Box(base.Floating|ui.DrawBackground, "active split pane")
+		}
 		if !live {
 			a.SideEnd(ref)
 		}
@@ -541,9 +618,12 @@ func (sh *Shell) dock(a *state.Account, i int) {
 	hit := e.Pt(ztheme.T.HitTool)
 	pad := e.Pt(theme.Space1)
 	w, h := 3*hit+2*pad, hit+2*pad
-	x := theme.Snap((r[0]+r[2])/2 - w/2)
-	y := theme.Snap(r[1] + (sh.headerH()-h)/2)
-	theme.At(c, x, y, w, h)
+	// Keep the hover tools below the header so every action remains clickable.
+	theme.At(c, r[0], r[1], r[2]-r[0], r[3]-r[1])
+	c.Push(c.BoxKeyed(base.Floating, ui.KeyN(key, 2), nil))
+	defer c.Pop()
+	c.NextAnchor(ui.AnchorTop, 0, sh.headerH()+pad)
+	c.NextSize(ui.Px(w), ui.Px(h))
 	c.NextOpacity(t)
 	c.NextBG(th.Colors[theme.Raised] | 0xFF)
 	lift := rexui.NextSurface(k.Kit, h/2, theme.LiftToast)
@@ -634,7 +714,11 @@ func (sh *Shell) splitWithTab(a *state.Account) {
 		a.CloseSplit()
 		return
 	}
-	sh.S.Toast([]byte(i18n.T("Open another chat to split with")), false)
+	if ch, ok := a.OpenChatView(); sh.Set.Spotlight != nil && !sh.env.Narrow() && (!ok || !ch.Locked()) {
+		sh.pickSplit()
+	} else {
+		sh.S.Toast([]byte(i18n.T("Open another chat to split with")), false)
+	}
 }
 
 // tabDrop follows a tab held and dragged down from the titlebar onto the

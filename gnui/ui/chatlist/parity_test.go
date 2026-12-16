@@ -51,6 +51,7 @@ func TestTypingReplacesThePreview(t *testing.T) {
 	c := chat("1", "Ada", 30)
 	c.HasLast, c.Last = true, textMsg("1@s.whatsapp.net", false, "hello")
 	r.chats(c)
+	version := r.l.version
 	r.f.Emit(ev(abi.EventTagTyping, func(e *abi.Event) {
 		e.Typing = abi.EventTyping{Chat: jid("1"), Sender: jid("1"), Composing: true}
 	}))
@@ -64,6 +65,28 @@ func TestTypingReplacesThePreview(t *testing.T) {
 	r.Frames(3)
 	if v := r.value(ui.RoleListItem, "Ada"); strings.Contains(v, "typing") {
 		t.Errorf("still typing: %q", v)
+	}
+	if r.l.version != version {
+		t.Error("typing rebuilt the chat list")
+	}
+}
+
+func TestGroupTypingFollowsFallbackRename(t *testing.T) {
+	r := newRig(t)
+	person, group := chat("1", "Ada", 10), chat("2", "Team", 20)
+	group.Kind = abi.ChatKindGroup
+	r.chats(person, group)
+	r.f.Emit(ev(abi.EventTagTyping, func(e *abi.Event) {
+		e.Typing = abi.EventTyping{Chat: group.ID, Sender: person.ID, Composing: true}
+	}))
+	r.Frames(3)
+	if v := r.value(ui.RoleListItem, "Team"); !strings.Contains(v, "Ada is typing") {
+		t.Fatalf("original name missing: %q", v)
+	}
+	person.Name = []byte("Grace")
+	r.update(person)
+	if v := r.value(ui.RoleListItem, "Team"); !strings.Contains(v, "Grace is typing") {
+		t.Errorf("stale typing indicator: %q", v)
 	}
 }
 

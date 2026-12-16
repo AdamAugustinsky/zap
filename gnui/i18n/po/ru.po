@@ -5572,3 +5572,30 @@ msgstr "Доступ ИИ отключён для всех чатов."
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "Выберите агента в настройках ИИ."
+
+msgid "Chat filters"
+msgstr "Фильтры чатов"
+
+msgid "Split view"
+msgstr "Разделить окно"
+
+msgid "Add to split"
+msgstr "Добавить в разделённое окно"
+
+msgid "Choose the first chat"
+msgstr "Выберите первый чат"
+
+msgid "Open beside {chat}"
+msgstr "Открыть рядом с {chat}"
+
+msgid "No other chats available"
+msgstr "Других чатов нет"
+
+msgid "Float chat"
+msgstr "Плавающий чат"
+
+msgid "Share contact"
+msgstr "Поделиться контактом"
+
+msgid "Send to {chat}"
+msgstr "Отправить в чат {chat}"

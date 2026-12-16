@@ -66,7 +66,7 @@ type Chats struct {
 	sorted      bool
 	live        int
 
-	gen, orderGen uint32
+	gen, orderGen, namesGen uint32
 	// base is the generation a new row starts at: above every row's of a
 	// session that ended (Store.endSession).
 	base      uint32
@@ -80,6 +80,10 @@ func (c *Chats) key(row uint32) []byte { return c.a.at(c.recs[row].id) }
 
 // Gen moves whenever a chat row changes, appears or goes.
 func (c *Chats) Gen() uint32 { return c.gen }
+
+// NamesGen moves when a chat appears, disappears or changes its name.
+// A participant without a contact can be named by their direct chat.
+func (c *Chats) NamesGen() uint32 { return c.namesGen }
 
 // OrderGen moves whenever the list's order or membership changes.
 func (c *Chats) OrderGen() uint32 { return c.orderGen }
@@ -261,6 +265,9 @@ func (c *Chats) upsert(ch *abi.Chat) ChatRef {
 	for _, l := range d.Labels {
 		c.labels = append(c.labels, c.a.sub(raw, l))
 	}
+	if row < 0 || old.flags&chatRemoved != 0 || !bytes.Equal(c.a.at(old.name), d.Name) {
+		c.namesGen++
+	}
 	if row >= 0 {
 		r.gen = old.gen + 1
 		if old.flags&chatRemoved != 0 || old.last != r.last || old.pinnedAt != r.pinnedAt ||
@@ -319,6 +326,7 @@ func (c *Chats) remove(row uint32) {
 	c.a.drop(r.raw)
 	*r = chatRec{flags: chatRemoved, gen: r.gen + 1}
 	c.live--
+	c.namesGen++
 	c.sorted = false
 	c.gen++
 	c.orderGen++

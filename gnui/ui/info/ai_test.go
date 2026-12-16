@@ -4,10 +4,17 @@ import (
 	"testing"
 
 	"gonativeui/ui"
+	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
 	"zapfast/agent"
+	"zapfast/core/fake"
+	"zapfast/model"
 	"zapfast/state"
+	"zapfast/ui/conversation"
+	"zapfast/ui/info"
+	"zapfast/ui/screen"
+	"zapfast/ui/shell"
 )
 
 // Chat info links to the selected chat's AI editor. Opening it grants
@@ -90,4 +97,65 @@ func TestAIInstructionsFollowPermissionAndChat(t *testing.T) {
 	if g, _ := r.a.AIGrant(b(ada)); g.Brief != instructions {
 		t.Fatal("viewing a multiline brief changed it")
 	}
+}
+
+// Opening the other pane's AI controls must target that chat alone and
+// must never itself grant access or turn on the master switch.
+func TestAIInspectorFromSplitHeader(t *testing.T) {
+	const channel = "1@newsletter"
+	f := fake.New(nil)
+	f.Emit(ev(abi.EventTagLink, func(e *abi.Event) { e.Link.Status.Tag = abi.LinkStatusTagConnected }),
+		chatsEvent(chatSpec{id: ada, name: "Ada"}, chatSpec{id: grace, name: "Grace"},
+			chatSpec{id: channel, name: "News"}, chatSpec{id: team, name: "Private", mut: func(c *abi.Chat) { c.Locked = true }}))
+	s := state.New()
+	sh, err := shell.New(s, &screen.Set{
+		Conversation: conversation.New(), Info: info.New(),
+		MorePanes: []screen.PaneScreens{{Conversation: conversation.NewPane("2")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := s.AddAccount("1", nil, f)
+	r := &rig{Rig: widgettest.Open(t, shell.Config(s), 1660, 800, 1, sh), t: t, s: s, a: a, f: f, sh: sh}
+	r.Frames(4)
+	ref := func(id string) model.ChatRef { return a.Model.Chats.Find(b(id)) }
+	a.OpenChat(ref(ada))
+	r.Frames(3)
+	if !a.OpenSplit(ref(grace)) {
+		t.Fatal("could not open the second chat")
+	}
+	r.Frames(4)
+	r.click(ui.RoleButton, "AI access") // the first pane, currently inactive
+	if a.Open != ref(ada) || s.Panes.InfoView != state.InfoAI || !a.SplitOn() || s.Settings.AIAccess || len(a.Settings.AI) != 0 {
+		t.Fatal("opening AI controls failed to focus the right pane or granted access")
+	}
+	r.click(ui.RoleRadio, "Read and reply")
+	if g, ok := a.AIGrant(b(ada)); !ok || !g.Write || g.Auto || len(a.Settings.AI) != 1 {
+		t.Fatal("reply access did not apply to the selected chat alone with approval on")
+	}
+	// Keyboard activation in a pane that is not in use is deferred
+	// until its state has traded back with the live pane.
+	r.click(ui.RoleButton, "Close")
+	a.UsePane(ref(grace))
+	r.Frames(3)
+	btn := r.Must(ui.RoleButton, "AI access")
+	r.Context().SetFocus(btn.Key)
+	r.Play(widgettest.Key(ui.KeySpace, 0), widgettest.Idle(3))
+	if a.Open != ref(ada) || s.Panes.InfoView != state.InfoAI || s.Panes.Pane != state.PaneInfo {
+		t.Fatal("keyboard activation did not open the requested pane's AI controls")
+	}
+	a.UsePane(ref(grace))
+	r.Frames(3)
+	if s.Panes.Pane == state.PaneInfo {
+		t.Fatal("old AI inspector stayed open after switching panes")
+	}
+	a.CloseSplit()
+	a.OpenChat(ref(channel))
+	r.Frames(3)
+	r.wantNot(ui.RoleButton, "AI access")
+	a.Mode = state.ListLocked
+	a.OpenChat(ref(team))
+	r.Frames(3)
+	r.want(ui.RoleButton, "Private")
+	r.wantNot(ui.RoleButton, "AI access")
 }

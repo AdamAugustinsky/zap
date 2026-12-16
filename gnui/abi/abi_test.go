@@ -63,7 +63,11 @@ func TestCommandsRoundTripByteForByte(t *testing.T) {
 	var c Command
 	var out []byte
 	seen := map[CommandTag]bool{}
-	for i, rec := range readFrames(t, "commands.bin") {
+	// SendContact was added after the Rust fixtures. Its tag, reserved
+	// bytes and three length-prefixed fields have a separate wire sample.
+	records := readFrames(t, "commands.bin")
+	records = append(records, []byte("\x76\x00\x00\x00\x04\x00\x00\x00peer\x03\x00\x00\x00Ada\x0b\x00\x00\x0015550100001"))
+	for i, rec := range records {
 		if err := c.Decode(rec); err != nil {
 			t.Fatalf("record %d: %v", i, err)
 		}

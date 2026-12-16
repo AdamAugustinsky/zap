@@ -5543,3 +5543,30 @@ msgstr "Akses AI dinonaktifkan untuk semua chat."
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "Pilih agen di pengaturan AI."
+
+msgid "Chat filters"
+msgstr "Filter chat"
+
+msgid "Split view"
+msgstr "Tampilan terbagi"
+
+msgid "Add to split"
+msgstr "Tambahkan ke tampilan terbagi"
+
+msgid "Choose the first chat"
+msgstr "Pilih chat pertama"
+
+msgid "Open beside {chat}"
+msgstr "Buka di samping {chat}"
+
+msgid "No other chats available"
+msgstr "Tidak ada chat lain"
+
+msgid "Float chat"
+msgstr "Chat mengambang"
+
+msgid "Share contact"
+msgstr "Bagikan kontak"
+
+msgid "Send to {chat}"
+msgstr "Kirim ke {chat}"

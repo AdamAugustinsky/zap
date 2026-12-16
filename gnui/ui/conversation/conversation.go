@@ -196,9 +196,9 @@ type icons struct {
 	forward, trash, copy, clock       icon.ID
 	info, check, archive, open        icon.ID
 	folder, photo, edit, eraser, plus icon.ID
-	back, pinSmall, smile             icon.ID
+	back, pinSmall, smile, ai         icon.ID
 	ticks                             receipt.Icons // the footer's delivery marks
-	ai                                aiaccess.Icons
+	aiBadge, aiBadgeSmall             aiaccess.Icons
 	ok                                bool
 }
 
@@ -275,7 +275,9 @@ func (s *Screen) addIcons(e *screen.Env) {
 	ic.pinSmall = k.AddIcon(icon.Lucide("pin").Size(footMarkPt))
 	ic.smile = k.AddIcon(icon.Lucide("smile").Size(16))
 	ic.ticks = receipt.AddIcons(k.Kit)
-	ic.ai = aiaccess.AddIcons(k.Kit, 14)
+	ic.aiBadge = aiaccess.AddIcons(k.Kit, 14)
+	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, 11)
+	ic.ai = k.AddIcon(ztheme.ToolIcon("sparkles"))
 	ic.ok = true
 }
 
@@ -374,8 +376,7 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	// It runs from the pane's top, under its title row (ContentInset) and the
 	// pinned message and the notice under that, which build after it, over
 	// it: at rest its content starts below them (topInset, the history's top
-	// block's), and what scrolls up under them is blurred, easing off below
-	// them (the soft scroll edge).
+	// block's). The toolbar pocket blurs only what scrolls beneath it.
 	e.Begin(r, s.root)
 	inset := e.ContentInset()
 	pins := s.livePins(a, ch.ID()) > 0
@@ -404,7 +405,14 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 		under = sy > 0.5
 	}
 	c.Pop()
-	rexui.SoftScrollEdge(e.K.Kit, ui.HashString(c.ParentKey(), "soft edge"), r.W, top, e.Pt(ztheme.T.SoftFade), e.K.Kit.Theme().Colors[theme.Pane], under && ztheme.T.SoftBlur > 0, e.K.Kit.Theme().Px.RadiusLarge)
+	if ztheme.T.SoftBlur > 0 {
+		edge, tint := ui.HashString(c.ParentKey(), "header edge"), e.K.Theme().Colors[theme.Pane]
+		if fade := e.Pt(ztheme.T.SoftFade); fade > 0 {
+			rexui.SoftScrollEdge(e.K.Kit, edge, r.W, top, fade, tint, under, 0)
+		} else {
+			rexui.HardScrollEdge(e.K.Kit, edge, r.W, top, tint, under)
+		}
+	}
 	y := inset
 	if pins {
 		s.pinBar(e, a, ch, r.W, y)

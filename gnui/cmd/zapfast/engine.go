@@ -238,11 +238,12 @@ type goConn struct {
 }
 
 var (
-	_ core.Conn         = (*goConn)(nil)
-	_ core.CallNumbers  = (*goConn)(nil)
-	_ core.Frames       = (*goConn)(nil)
-	_ core.VoiceDecoder = (*goConn)(nil)
-	_ core.History      = (*goConn)(nil)
+	_ core.Conn            = (*goConn)(nil)
+	_ core.CallNumbers     = (*goConn)(nil)
+	_ core.Frames          = (*goConn)(nil)
+	_ core.VoiceDecoder    = (*goConn)(nil)
+	_ core.VoicePCMDecoder = (*goConn)(nil)
+	_ core.History         = (*goConn)(nil)
 )
 
 func newGoConn(c *gocore.Conn, eng *wa.Engine) *goConn {
@@ -250,7 +251,8 @@ func newGoConn(c *gocore.Conn, eng *wa.Engine) *goConn {
 	st, cache := c.Host().AccountDirs()
 	g.voice = av.VoiceDecoder{
 		Roots: func() []string { return []string{st, cache} },
-		Put:   func(pcm []byte) abi.BlobRef { return c.Host().Blobs().Keep(pcm) },
+		Put:   c.Host().Blobs().Keep,
+		Done:  c.Host().Context().Done(),
 	}
 	return g
 }
@@ -266,10 +268,10 @@ func (g *goConn) ReleaseFrame(stream uint32)             { g.eng.ReleaseFrame(st
 // DecodeVoice decodes a voice note in the account's folders, as zfcore's
 // zf_voice_decode does.
 func (g *goConn) DecodeVoice(path string) (abi.BlobRef, core.VoiceFormat, error) {
-	select {
-	case <-g.Done():
-		return abi.BlobRef{}, core.VoiceFormat{}, core.ErrClosed
-	default:
-	}
 	return g.voice.DecodeVoice(path)
+}
+
+// DecodeVoicePCM gives the playback worker the PCM directly.
+func (g *goConn) DecodeVoicePCM(path string) ([]byte, core.VoiceFormat, error) {
+	return g.voice.DecodeVoicePCM(path)
 }

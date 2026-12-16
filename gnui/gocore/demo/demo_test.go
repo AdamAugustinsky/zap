@@ -126,6 +126,9 @@ func TestEveryAnsweredCommandProducesEvents(t *testing.T) {
 			func(e *abi.Event) bool { return e.Tag == abi.EventTagMessages && len(e.Messages.Messages) > 0 }},
 		{c(abi.CommandTagSendText, func(c *abi.Command) { c.SendText.Chat, c.SendText.Text = []byte(ada), []byte("hi") }), isTag(abi.EventTagMessages)},
 		{c(abi.CommandTagSendLocation, func(c *abi.Command) { c.SendLocation.Chat = []byte(ada) }), isTag(abi.EventTagMessages)},
+		{c(abi.CommandTagSendContact, func(c *abi.Command) {
+			c.SendContact = abi.CommandSendContact{Chat: []byte(ada), Name: []byte("Example"), Phone: []byte("15550100001")}
+		}), isTag(abi.EventTagMessages)},
 		{c(abi.CommandTagMarkRead, func(c *abi.Command) { c.MarkRead.Chat = []byte(ada) }), isTag(abi.EventTagChatUpdated)},
 		{c(abi.CommandTagSetMuted, func(c *abi.Command) { c.SetMuted.Chat, c.SetMuted.HasUntil = []byte(ada), true }), isTag(abi.EventTagChatUpdated)},
 		{c(abi.CommandTagOpenLog, func(c *abi.Command) { c.OpenLog.Path = []byte("/tmp/zapfast.log") }),

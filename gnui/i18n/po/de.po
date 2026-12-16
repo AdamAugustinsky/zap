@@ -5587,3 +5587,30 @@ msgstr "Der KI-Zugriff ist für alle Chats deaktiviert."
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "Wähle in den KI-Einstellungen einen Agenten aus."
+
+msgid "Chat filters"
+msgstr "Chatfilter"
+
+msgid "Split view"
+msgstr "Geteilte Ansicht"
+
+msgid "Add to split"
+msgstr "Zur geteilten Ansicht hinzufügen"
+
+msgid "Choose the first chat"
+msgstr "Ersten Chat wählen"
+
+msgid "Open beside {chat}"
+msgstr "Neben {chat} öffnen"
+
+msgid "No other chats available"
+msgstr "Keine weiteren Chats verfügbar"
+
+msgid "Float chat"
+msgstr "Chat schwebend anzeigen"
+
+msgid "Share contact"
+msgstr "Kontakt teilen"
+
+msgid "Send to {chat}"
+msgstr "An {chat} senden"

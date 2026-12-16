@@ -532,6 +532,17 @@ func TestVoiceDecoderContract(t *testing.T) {
 	if len(blobs) != 1 {
 		t.Fatal("only the decoded note's blob", len(blobs))
 	}
+
+	// Closing the account after the worker starts must suppress the
+	// result even when the file itself can still be read.
+	done := make(chan struct{})
+	closing := VoiceDecoder{Done: done, Roots: func() []string {
+		close(done)
+		return []string{dir}
+	}}
+	if pcm, _, err := closing.DecodeVoicePCM(note); err != core.ErrClosed || pcm != nil {
+		t.Fatalf("decode during close returned %d bytes, %v", len(pcm), err)
+	}
 }
 
 func TestPacketSamples(t *testing.T) {

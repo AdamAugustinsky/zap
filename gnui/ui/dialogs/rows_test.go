@@ -675,3 +675,56 @@ func TestShortcutHintLabelTogglesTheBox(t *testing.T) {
 		t.Errorf("the label is a node of its own\n%s", widgettest.Dump(r.Tree()))
 	}
 }
+
+func TestShareContactRequiresReviewAndSavedName(t *testing.T) {
+	const target = "15550001111@s.whatsapp.net"
+	const card = "15550002222@s.whatsapp.net"
+	const hidden = "15550003333@s.whatsapp.net"
+	secret := chat(hidden, "Locked", 2)
+	secret.Locked = true
+	r := newRig(t, linkedEvent(), chatsEvent(chat(target, "Ada", 3), secret), ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts = abi.EventContacts{Batch: 1, Last: true, Contacts: []abi.Contact{
+			{ID: []byte(card), FullName: []byte("Katherine Johnson"), HasFullName: true},
+			{ID: []byte(hidden), FullName: []byte("Locked"), HasFullName: true},
+			{ID: []byte("15550004444@s.whatsapp.net"), PushName: []byte("Unsaved"), HasPushName: true},
+		}}
+	}))
+	r.a.OpenChat(r.ref(target))
+	r.a.Model.SetDraft([]byte(target), []byte("a draft"))
+	d := state.Dialog{Kind: state.DialogShareContact, Chat: r.a.Open, Account: r.a.Index}
+	r.open(d)
+	if r.has(ui.RoleListItem, "Locked") || r.has(ui.RoleListItem, "Unsaved") || r.has(ui.RoleListItem, "Ada") {
+		t.Fatal("offered a locked or unsaved contact")
+	}
+	r.typeInto("Search contacts", "+1 (555) 000-2222")
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+	if len(r.sent(abi.CommandTagSendContact)) != 0 || !r.has(ui.RoleLabel, "Katherine Johnson") || !r.has(ui.RoleLabel, "+1 555 000 2222") || !r.has(ui.RoleLabel, "Send to Ada") {
+		t.Fatalf("contact was not held for review\n%s", widgettest.Dump(r.Tree()))
+	}
+	r.click(ui.RoleButton, "Back")
+	r.click(ui.RoleListItem, "Katherine Johnson")
+	r.click(ui.RoleButton, "Send")
+	got := r.sent(abi.CommandTagSendContact)
+	if len(got) != 1 || string(got[0].SendContact.Phone) != "15550002222" || string(got[0].SendContact.Name) != "Katherine Johnson" || string(got[0].SendContact.Chat) != target || r.s.Dialog.Open() {
+		t.Fatal("the reviewed contact did not reach its destination exactly once")
+	}
+	if string(r.a.Model.Draft([]byte(target))) != "a draft" {
+		t.Fatal("sharing a contact erased the draft")
+	}
+	r.open(d)
+	r.click(ui.RoleListItem, "Katherine Johnson")
+	lockedCard := chat(card, "Katherine Johnson", 1)
+	lockedCard.Locked = true
+	r.f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = lockedCard }))
+	r.Frames(3)
+	if r.has(ui.RoleButton, "Send") || r.has(ui.RoleListItem, "Katherine Johnson") {
+		t.Fatal("contact locked during review was still available")
+	}
+	readOnly := chat(target, "Ada", 3)
+	readOnly.ReadOnly = true
+	r.f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = readOnly }))
+	r.Frames(3)
+	if r.s.Dialog.Open() || len(r.sent(abi.CommandTagSendContact)) != 1 {
+		t.Fatal("sharing stayed open after the chat became read-only")
+	}
+}

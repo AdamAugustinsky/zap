@@ -222,13 +222,56 @@ func (a *Account) Name() string {
 // UnreadChats is the badge's count for the account: unarchived, unmuted,
 // unlocked chats that look unread (zf:src/account.rs:270).
 func (a *Account) UnreadChats(now int64) int {
-	n := 0
-	ch := &a.Model.Chats
-	for _, ref := range ch.Order() {
-		c := ch.At(ref)
-		if !c.Archived() && !c.Locked() && !c.Muted(now) && (c.Unread() > 0 || c.MarkedUnread()) {
-			n++
+	return a.ChatCounts(now).Unread
+}
+
+// ChatCounts is the rail and Dock's summary of a single account.
+type ChatCounts struct {
+	Unread, Archived, ArchivedUnread, Locked int
+}
+
+// PeekLimit is how many chats the Dock menu offers.
+const PeekLimit = 5
+
+type chatCountsCache struct {
+	ChatCounts
+	first         [PeekLimit]model.ChatRef
+	serial        uint64
+	gen           uint32
+	asOf, expires int64
+	valid         bool
+}
+
+// ChatCounts shares one pass over the list with the unread menu. A timed
+// mute can expire without an event, and the clock can move backwards.
+func (a *Account) ChatCounts(now int64) ChatCounts {
+	c, chats := &a.counts, &a.Model.Chats
+	if c.valid && c.serial == a.Serial && c.gen == chats.Gen() && now >= c.asOf && (c.expires == 0 || now < c.expires) {
+		return c.ChatCounts
+	}
+	*c = chatCountsCache{serial: a.Serial, gen: chats.Gen(), asOf: now, valid: true}
+	for _, ref := range chats.Order() {
+		ch := chats.At(ref)
+		switch {
+		case ch.Locked():
+			c.Locked++
+		case ch.Archived():
+			c.Archived++
+			if ch.Unread() > 0 {
+				c.ArchivedUnread++
+			}
+		case ch.Unread() > 0 || ch.MarkedUnread():
+			if ch.Muted(now) {
+				if until, _ := ch.MutedUntil(); until > now && (c.expires == 0 || until < c.expires) {
+					c.expires = until
+				}
+				continue
+			}
+			if c.Unread < len(c.first) {
+				c.first[c.Unread] = ref
+			}
+			c.Unread++
 		}
 	}
-	return n
+	return c.ChatCounts
 }

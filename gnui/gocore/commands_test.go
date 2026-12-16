@@ -40,6 +40,8 @@ func valid(t *testing.T, c *Conn, tag abi.CommandTag) *abi.Command {
 		return ref
 	}
 	switch tag {
+	case abi.CommandTagSendContact:
+		cmd.SendContact = abi.CommandSendContact{Chat: []byte("peer"), Name: []byte("Example"), Phone: []byte("15550100001")}
 	case abi.CommandTagSendImage:
 		cmd.SendImage.Width, cmd.SendImage.Height, cmd.SendImage.RGBA = 1, 2, put(8)
 	case abi.CommandTagSendVoice:

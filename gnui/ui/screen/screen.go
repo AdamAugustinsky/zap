@@ -76,6 +76,23 @@ func (e *Env) C() *ui.Context { return e.K.Context() }
 // Acct is the account on screen (nil before there is one).
 func (e *Env) Acct() *state.Account { return e.S.Acct() }
 
+// RailWidth keeps room for the conversation when an inspector opens.
+func (e *Env) RailWidth(w float32) float32 {
+	if !e.S.Panes.ListHidden && w >= e.Pt(960) && (e.S.Panes.Pane == state.PaneNone || w >= e.Pt(1200)) {
+		return max(e.Pt(160), min(theme.Snap(w*0.145), e.Pt(260)))
+	}
+	return e.Pt(52)
+}
+
+// ListWidth returns points, matching the workspace divider's saved units.
+// Until resized by hand the chat list takes a quarter of the window.
+func (e *Env) ListWidth(w float32) float32 {
+	if width := e.S.Settings.SidebarWidth; width > 0 {
+		return width
+	}
+	return min(float32(520), max(float32(260), theme.Snap(w*0.248/e.K.Scale())))
+}
+
 // Pt converts points to pixels at the window's scale.
 func (e *Env) Pt(pt float32) float32 { return theme.Snap(pt * e.K.Scale()) }
 

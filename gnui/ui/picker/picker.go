@@ -220,7 +220,7 @@ func (s *Screen) anchor(e *screen.Env) [4]float32 {
 	if s.react.on {
 		return [4]float32{W/2 - e.Pt(17), H/3 - e.Pt(17), W/2 + e.Pt(17), H/3 + e.Pt(17)}
 	}
-	x := e.Pt(52) + e.Pt(max(e.S.Settings.SidebarWidth, 240))
+	x := e.RailWidth(W) + e.Pt(max(e.ListWidth(W), 260))
 	if e.S.Panes.ListHidden {
 		x = e.Pt(52)
 	}

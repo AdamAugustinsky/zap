@@ -33,15 +33,10 @@ func (t *transcript) reserve(n int) {
 	}
 }
 
-// order fills t.next with the model's ids and t.cur with their indexes.
-func (t *transcript) order(v *model.Conversation) {
-	n := 0
-	if v != nil {
-		n = v.Len()
-	}
-	t.next = t.next[:0]
-	t.cur.reset(n)
-	for i := 0; i < n; i++ {
+// appendIDs extends ids and its index t.cur in model order, resolving
+// collisions the same way for a live append and a full rebuild.
+func (t *transcript) appendIDs(ids []uint64, v *model.Conversation, n int) []uint64 {
+	for i := len(ids); i < n; i++ {
 		id := itemID(v.At(i).ID())
 		for !t.cur.put(id, int32(i)) { // a hash collision: the next free value
 			id = id*0x9E3779B97F4A7C15 + 1
@@ -49,8 +44,9 @@ func (t *transcript) order(v *model.Conversation) {
 				id--
 			}
 		}
-		t.next = append(t.next, id)
+		ids = append(ids, id)
 	}
+	return ids
 }
 
 // sync brings the list up to date with v (nil: no messages). A new
@@ -61,14 +57,26 @@ func (t *transcript) sync(v *model.Conversation) {
 	}
 	fresh := v != t.conv
 	t.conv = v
+	n := 0
 	if v != nil {
-		t.gen = v.OrderGen()
-		if n := v.Len(); n+n/4 > cap(t.ids) {
+		n = v.Len()
+		if n+n/4 > cap(t.ids) {
 			t.reserve(max(n+n/2, 256))
+		}
+		old, gen := len(t.ids), t.gen
+		t.gen = v.OrderGen()
+		// Keep idTable at most half full. Append uses the list's model
+		// length, including queued edits while a rebuild is pending.
+		if !fresh && old > 0 && n <= len(t.cur.keys)/2 && v.AppendedSince(old, gen) {
+			t.ids = t.appendIDs(t.ids, v, n)
+			t.st.Append(t.ids[old:])
+			t.splices++
+			return
 		}
 	}
 	t.prev, t.cur = t.cur, t.prev
-	t.order(v)
+	t.cur.reset(n)
+	t.next = t.appendIDs(t.next[:0], v, n)
 	if fresh || len(t.ids) == 0 {
 		t.st.Reset(t.next)
 		t.resets++

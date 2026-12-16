@@ -44,3 +44,25 @@ func (s *Screen) ai(e *screen.Env, a *state.Account) {
 		e.S.OpenAI(a, s.v.ref)
 	}
 }
+
+// aiDetail is the per-chat shortcut in a conversation's toolbar. It uses
+// the AI page's permission editor without leaving the split.
+func (s *Screen) aiDetail(e *screen.Env, a *state.Account, r screen.Rect) {
+	ic, label := s.ic.closeX, i18n.T("Close")
+	if e.S.Panes.Covering {
+		ic, label = s.ic.back, i18n.T("Back")
+	}
+	if s.header(e, ic, label, i18n.T("AI access"), false) {
+		s.closePanel(e)
+		return
+	}
+	body := screen.Rect{W: r.W, H: r.H}
+	if !s.bandNow {
+		body.Y = e.Pt(headerPt)
+		body.H = max(0, body.H-body.Y)
+	}
+	s.editor.Build(e, body, a, a.Model.Chats.At(s.v.ref))
+}
+
+// Closed also runs on an account or chat change.
+func (s *Screen) Closed(*screen.Env) { s.editor.Leave() }

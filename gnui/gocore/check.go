@@ -1,6 +1,7 @@
 package gocore
 
 import (
+	"bytes"
 	"math"
 	"time"
 
@@ -23,6 +24,16 @@ const voiceMaxBytes = uint64(core.VoiceLongestSend/time.Second) * core.VoiceRate
 // dto::command does before it takes any blob, with its words.
 func check(cmd *abi.Command) error {
 	switch cmd.Tag {
+	case abi.CommandTagSendContact:
+		c := &cmd.SendContact
+		if len(bytes.TrimSpace(c.Name)) == 0 || bytes.ContainsAny(c.Name, "\x00\r\n") || len(c.Phone) < 7 || len(c.Phone) > 15 || c.Phone[0] == '0' {
+			return Refuse("invalid contact name or international number")
+		}
+		for _, d := range c.Phone {
+			if d < '0' || d > '9' {
+				return Refuse("contact number must contain only digits")
+			}
+		}
 	case abi.CommandTagSendLocation:
 		c := &cmd.SendLocation
 		if !finite(c.Latitude) || !finite(c.Longitude) {

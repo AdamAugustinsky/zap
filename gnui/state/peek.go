@@ -103,6 +103,17 @@ func (s *State) UnreadToPeek(dst []PeekRef, n int) []PeekRef {
 	dst = dst[:0]
 	now := s.Now().Unix()
 	add := func(a *Account) {
+		left := n - len(dst)
+		if left <= 0 {
+			return
+		}
+		if left <= PeekLimit {
+			count := min(left, a.UnreadChats(now))
+			for _, ref := range a.counts.first[:count] {
+				dst = append(dst, PeekRef{Acct: a, Ref: ref})
+			}
+			return
+		}
 		for _, ref := range a.Model.Chats.Order() {
 			if len(dst) >= n {
 				return
@@ -130,10 +141,8 @@ type PeekRef struct {
 }
 
 func newestUnread(a *Account, now int64) model.ChatRef {
-	for _, ref := range a.Model.Chats.Order() {
-		if counts(a.Model.Chats.At(ref), now) {
-			return ref
-		}
+	if a.UnreadChats(now) > 0 {
+		return a.counts.first[0]
 	}
 	return 0
 }

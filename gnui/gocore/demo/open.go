@@ -17,10 +17,11 @@ type Conn struct {
 }
 
 var (
-	_ core.Conn         = (*Conn)(nil)
-	_ core.Frames       = (*Conn)(nil)
-	_ core.CallNumbers  = (*Conn)(nil)
-	_ core.VoiceDecoder = (*Conn)(nil)
+	_ core.Conn            = (*Conn)(nil)
+	_ core.Frames          = (*Conn)(nil)
+	_ core.CallNumbers     = (*Conn)(nil)
+	_ core.VoiceDecoder    = (*Conn)(nil)
+	_ core.VoicePCMDecoder = (*Conn)(nil)
 )
 
 // Open opens a demo core with cfg (Demo set, which Open sets): nothing of an
@@ -35,7 +36,8 @@ func Open(cfg core.Config) (*Conn, error) {
 	d := &Conn{Conn: c, e: e}
 	d.voice = av.VoiceDecoder{
 		Roots: func() []string { return []string{MediaDir()} },
-		Put:   func(pcm []byte) abi.BlobRef { return c.Host().Blobs().Keep(pcm) },
+		Put:   c.Host().Blobs().Keep,
+		Done:  c.Host().Context().Done(),
 	}
 	return d, nil
 }
@@ -61,10 +63,10 @@ func (c *Conn) CallGeneration() uint64 { return nextGeneration() }
 // DecodeVoice decodes a voice note in the demo's media folder, as zfcore's
 // zf_voice_decode does on a demo core.
 func (c *Conn) DecodeVoice(path string) (abi.BlobRef, core.VoiceFormat, error) {
-	select {
-	case <-c.Done():
-		return abi.BlobRef{}, core.VoiceFormat{}, core.ErrClosed
-	default:
-	}
 	return c.voice.DecodeVoice(path)
+}
+
+// DecodeVoicePCM gives the playback worker the PCM directly.
+func (c *Conn) DecodeVoicePCM(path string) ([]byte, core.VoiceFormat, error) {
+	return c.voice.DecodeVoicePCM(path)
 }

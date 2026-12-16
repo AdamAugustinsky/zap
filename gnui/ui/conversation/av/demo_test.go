@@ -17,8 +17,20 @@ import (
 	"zapfast/ui/conversation/av"
 )
 
+// Track the buffer that the worker hands to the main thread with its result.
+type voiceProbe struct {
+	*demo.Conn
+	pcm []byte
+}
+
+func (c *voiceProbe) DecodeVoicePCM(path string) ([]byte, core.VoiceFormat, error) {
+	pcm, f, err := c.Conn.DecodeVoicePCM(path)
+	c.pcm = pcm
+	return pcm, f, err
+}
+
 // The demo core end to end (skipped with -short): a demo voice note's Play
-// decodes its Ogg/Opus file through DecodeVoice on a worker and plays
+// decodes its Ogg/Opus file through DecodeVoicePCM on a worker and plays
 // the PCM the core gives, mono float32 at 48 kHz. The Player is the rig's,
 // so nothing sounds.
 func TestTheDemoCoresVoiceNotesPlay(t *testing.T) {
@@ -32,11 +44,18 @@ func TestTheDemoCoresVoiceNotesPlay(t *testing.T) {
 	t.Cleanup(func() { c.Close(5 * time.Second) })
 	av.Forget()
 	r := &rig{t: t, sh: &opener{}, now: time.Unix(1_792_000_000, 0)}
-	restore := av.SetHooks(av.Hooks{Player: r.newPlayer, OpenVideo: r.openVideo})
+	probe := &voiceProbe{Conn: c}
+	player := func(pcm []byte, f media.Format) (av.Player, error) {
+		if len(pcm) == 0 || len(pcm) != len(probe.pcm) || &pcm[0] != &probe.pcm[0] {
+			t.Fatal("player did not receive the worker's original PCM buffer")
+		}
+		return r.newPlayer(pcm, f)
+	}
+	restore := av.SetHooks(av.Hooks{Player: player, OpenVideo: r.openVideo})
 	t.Cleanup(func() { av.Forget(); restore() })
 	s := state.New()
 	s.Shell, s.Demo = r.sh, true
-	a := s.AddAccount("1", nil, c)
+	a := s.AddAccount("1", nil, probe)
 	r.s, r.a = s, a
 	deadline := time.Now().Add(10 * time.Second)
 	for !a.Model.Chats.Loaded() {

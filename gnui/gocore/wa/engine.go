@@ -483,6 +483,8 @@ func (e *Engine) command(cmd *gocore.Command) {
 		e.sendText(&cmd.SendText)
 	case abi.CommandTagSendLocation:
 		e.sendLocation(&cmd.SendLocation)
+	case abi.CommandTagSendContact:
+		e.sendContact(&cmd.SendContact)
 	case abi.CommandTagSendImage:
 		e.sendImage(&cmd.SendImage, cmd.Blob)
 	case abi.CommandTagSendFiles:
@@ -672,6 +674,10 @@ func (e *Engine) emitMessage(chat, id string) {
 	if err != nil {
 		return
 	}
+	e.emitMessageUpdated(m)
+}
+
+func (e *Engine) emitMessageUpdated(m store.Message) {
 	e.receiptTimes(&m)
 	r := e.out.Record()
 	ev := abi.Event{Tag: abi.EventTagMessageUpdated}

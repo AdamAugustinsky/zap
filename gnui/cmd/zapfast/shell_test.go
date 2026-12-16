@@ -84,7 +84,7 @@ func TestRoutesFromLoginToTheChats(t *testing.T) {
 	}
 	linked(f)
 	r.Frames(3)
-	for _, name := range []string{"Chats", "AI access", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
+	for _, name := range []string{"Chats", "AI settings", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
 		if _, ok := r.Find(ui.RoleButton, name); !ok {
 			t.Errorf("the rail has no %q", name)
 		}
@@ -199,7 +199,8 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	r := newRig(t, f)
 	r.s.Panes.ListHidden = true
 	r.s.Touch()
-	r.Frames(6)
+	// Measure the compact strip once the full-width rail has folded away.
+	r.Play(widgettest.Settle())
 	tr := r.Tree()
 	var got []string
 	var top float32
@@ -220,8 +221,9 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	if want := "[Chat A Chat F Chat E Chat D Chat C Chat B]"; fmt.Sprint(got) != want {
 		t.Errorf("the strip shows %v, want %v", got, want)
 	}
-	// Below the titlebar and Chats, AI access, Calls and Starred.
-	if dests := float32(46 + 4*48); top != dests {
+	// Leave exactly the usual icon padding after the last rail action.
+	last := r.Must(ui.RoleButton, "Search everything").Bounds
+	if dests := last[3] + 6; top != dests {
 		t.Errorf("the strip starts at %v, want under the destinations (%v)", top, dests)
 	}
 }
@@ -231,7 +233,7 @@ func TestAIPageSearchAndManageAnotherChat(t *testing.T) {
 	r.open(adaJID)
 	a := r.s.Acct()
 	before := sentTag(f, abi.CommandTagLoadChat)
-	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(3))
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(3))
 	if r.s.Page != state.PageAI || r.s.AIChat != 0 || r.s.Settings.AIAccess {
 		t.Fatal("opening the overview changed permissions or chose a chat")
 	}
@@ -262,7 +264,7 @@ func TestAINarrowListAndPausedGrant(t *testing.T) {
 	f := fake.New(nil)
 	linked(f)
 	r := newRigSized(t, f, 620, 640)
-	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(3),
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(3),
 		widgettest.Click(ui.RoleListItem, "Grace Hopper"), widgettest.Idle(3),
 		widgettest.Click(ui.RoleRadio, "Read and reply"), widgettest.Idle(2),
 		widgettest.Click(ui.RoleButton, "Back to chats"), widgettest.Idle(3),

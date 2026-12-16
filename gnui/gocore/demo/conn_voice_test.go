@@ -1,6 +1,7 @@
 package demo_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"os"
@@ -90,6 +91,10 @@ func TestDemoVoiceNotesDecode(t *testing.T) {
 		}
 	}
 	pcm := readAll(t, s.c, refs[0])
+	direct, format, err := s.c.DecodeVoicePCM(path)
+	if err != nil || format != formats[0] || !bytes.Equal(direct, pcm) {
+		t.Fatalf("direct decode differs from the blob's samples, format or waveform: %v", err)
+	}
 	var peak float32
 	for i := 0; i < len(pcm); i += 4 {
 		peak = max(peak, float32(math.Abs(float64(math.Float32frombits(binary.LittleEndian.Uint32(pcm[i:]))))))
@@ -116,12 +121,18 @@ func TestDemoVoiceNotesDecode(t *testing.T) {
 		if _, _, err := s.c.DecodeVoice(refused.path); !core.IsCode(err, refused.code) {
 			t.Errorf("%q: %v, want %s", refused.path, err, core.CodeName(refused.code))
 		}
+		if _, _, err := s.c.DecodeVoicePCM(refused.path); !core.IsCode(err, refused.code) {
+			t.Errorf("direct %q: %v, want %s", refused.path, err, core.CodeName(refused.code))
+		}
 	}
 	if err := s.c.Close(5e9); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.c.DecodeVoice(path); err != core.ErrClosed {
 		t.Fatalf("after Close: %v", err)
+	}
+	if _, _, err := s.c.DecodeVoicePCM(path); err != core.ErrClosed {
+		t.Fatalf("direct after Close: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the demo's own notes stay: %v", err)

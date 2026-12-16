@@ -5347,3 +5347,30 @@ msgstr ""
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr ""
+
+msgid "Chat filters"
+msgstr ""
+
+msgid "Split view"
+msgstr ""
+
+msgid "Add to split"
+msgstr ""
+
+msgid "Choose the first chat"
+msgstr ""
+
+msgid "Open beside {chat}"
+msgstr ""
+
+msgid "No other chats available"
+msgstr ""
+
+msgid "Float chat"
+msgstr ""
+
+msgid "Share contact"
+msgstr ""
+
+msgid "Send to {chat}"
+msgstr ""

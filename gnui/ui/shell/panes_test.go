@@ -104,7 +104,7 @@ func TestAIPagePutsTheConversationAside(t *testing.T) {
 	open := p.a.Open
 	p.s.Panes.SetInfo([]byte("1@s.whatsapp.net"))
 	p.frames()
-	p.r.Play(widgettest.Click(ui.RoleButton, "AI access"))
+	p.r.Play(widgettest.Click(ui.RoleButton, "AI settings"))
 	p.frames()
 	if p.s.Page != state.PageAI || !ai.built || ai.rect.W < 1000 || p.list.built || p.chat.built || p.side.built {
 		t.Fatalf("AI page %v at %+v, list %v chat %v side %v", p.s.Page, ai.rect, p.list.built, p.chat.built, p.side.built)
@@ -128,7 +128,7 @@ func TestAIPagePutsTheConversationAside(t *testing.T) {
 
 func TestNarrowAIPageKeepsTheRail(t *testing.T) {
 	p := newPaneRig(t, 540)
-	p.r.Play(widgettest.Click(ui.RoleButton, "AI access"))
+	p.r.Play(widgettest.Click(ui.RoleButton, "AI settings"))
 	p.frames()
 	if p.s.Page != state.PageAI || !p.s.AIList {
 		t.Fatal("the narrow AI tab did not open the chooser")
@@ -402,5 +402,22 @@ func TestTheResidentDrainKeepsEveryAccountCurrent(t *testing.T) {
 	if a.Err == "" || b.Model.Chats.Find([]byte("9@s.whatsapp.net")) == 0 || a.Model.Chats.Find([]byte("9@s.whatsapp.net")) != 0 {
 		t.Errorf("after account 1's core failed: err %q, account 2 got the chat %v, account 1 %v",
 			a.Err, b.Model.Chats.Find([]byte("9@s.whatsapp.net")) != 0, a.Model.Chats.Find([]byte("9@s.whatsapp.net")) != 0)
+	}
+}
+
+// Automatic widths track window size. Dragging switches to a saved fixed width.
+func TestSidebarFollowsWindowUntilResized(t *testing.T) {
+	for _, width := range []int{1200, 1600} {
+		p := newPaneRig(t, width)
+		got := p.list.rect
+		if got.X != theme.Snap(float32(width)*0.145) || got.W != theme.Snap(float32(width)*0.248) {
+			t.Fatalf("window %d: list at %v width %v", width, got.X, got.W)
+		}
+		p.r.Play(widgettest.Drag(ui.RoleSplitter, "Resize", 45, 6), widgettest.Idle(2))
+		saved := p.s.Settings.SidebarWidth
+		p.frames()
+		if saved <= got.W || p.list.rect.W != saved {
+			t.Fatalf("saved width %v, applied %v", saved, p.list.rect.W)
+		}
 	}
 }

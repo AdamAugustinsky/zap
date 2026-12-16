@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"gonativeui/icon"
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
@@ -63,6 +64,7 @@ type Screen struct {
 	place, before placement
 	shownQ        string
 
+	showFilters                bool
 	chipScroll, labelScroll    base.ScrollState // the chip rows' sideways scroll
 	rowInner, rowBox, revealed ui.ID            // the row being built, and the chip last brought into view
 	fold                       state.Filter     // the first filter folded into the More chip; past FilterChannels when none is
@@ -709,7 +711,7 @@ func (s *Screen) header(e *screen.Env, a *state.Account) {
 	k := e.K
 	c := k.Context()
 	sc := k.Scale()
-	pad := theme.Snap(10 * sc)
+	pad := theme.Snap(k.Theme().Window.Sidebar.SearchInset)
 	c.NextAxis(ui.AxisY)
 	c.NextPadding(pad, theme.Snap(4*sc), pad, theme.Snap(8*sc))
 	c.NextGap(theme.Snap(8 * sc))
@@ -717,11 +719,8 @@ func (s *Screen) header(e *screen.Env, a *state.Account) {
 	box := c.BoxKeyed(0, ui.HashString(c.ParentKey(), "header"), nil)
 	c.Push(box)
 	s.searchField(e, a)
-	// Search lists every match, so the chips hide there (but not in the
-	// locked folder, where the field is a title search); the starred list
-	// replaces the chat list and its filters. In the archive and the locked
-	// folder they read as unchosen and do not filter.
-	if a.Mode != state.ListStarred && (a.Mode == state.ListLocked || s.query == "") {
+	// The ellipsis reveals filters in the main list outside search.
+	if s.showFilters && s.filterOn(a) {
 		s.chips(e, a)
 	}
 	c.Pop()
@@ -747,7 +746,8 @@ func (s *Screen) searchField(e *screen.Env, a *state.Account) {
 	if c.FocusKey() == key {
 		c.NextFieldCommander(&s.cmdr, "")
 	}
-	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search chats"), rexui.FieldOpts{Size: theme.SizeLarge})
+	k.NextHeight(ui.Px(k.Theme().Window.Sidebar.SearchH))
+	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeRegular})
 	e.TabStopKey(screen.StopSearch, fs.Key)
 }
 
@@ -795,6 +795,12 @@ func (sc *searchCmd) FieldCommand(cmd ui.FieldCommand, _ rune) bool {
 	return false
 }
 
+// Keep white ink on green in light mode and use the theme's contrast
+// colour on the brighter dark-mode accent.
+func accentInk(r *theme.Resolved) rexui.Tint {
+	return rexui.OfPair(0xFFFFFFFF, r.Colors[theme.OnAccent])
+}
+
 // Toolbar builds the list's toolbar items: Back and the title of the folder
 // it shows and New chat (the list's toggle is the titlebar's).
 func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
@@ -819,35 +825,71 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	case a != nil && a.Mode == state.ListLocked:
 		title, back = i18n.T("Locked chats"), true
 	}
+	// Keep both controls the same size so the title sits at the pane centre.
+	button := func(ic icon.ID, name string, variant rexui.IconButtonVariant) base.Signal {
+		side := k.Theme().Window.Toolbars[theme.ToolbarUnified].CapsuleH
+		tb.BeginCustom(name, ui.Px(side))
+		c.NextCenter()
+		k.NextSize(ui.Px(side), ui.Px(side))
+		opts := rexui.IconButtonOpts{Variant: variant, Size: theme.SizeXLarge, Round: true}
+		if variant == rexui.IconPrimary {
+			rc := rexui.IconButtonRecipes[variant]
+			rc.Label = accentInk(k.Theme())
+			rc.LabelPressed = rc.Label
+			opts.Recipe = &rc
+		}
+		sig := rexui.IconButton(k.Kit, ic, name, opts)
+		tb.EndCustom()
+		return sig
+	}
 	if back {
-		it := tb.Item(s.ic.back, i18n.T("Back to chats"))
+		it := button(s.ic.back, i18n.T("Back to chats"), rexui.IconToolbar)
 		e.TabStop(screen.StopBack, it.ID)
 		if it.Clicked {
 			s.leave(e, a)
 		}
+	} else if !calls && a != nil && s.filterOn(a) {
+		it := button(s.ic.filters, i18n.T("Chat filters"), rexui.IconToolbar)
+		e.TabStop(screen.StopBack, it.ID)
+		if it.Clicked {
+			s.showFilters = !s.showFilters
+		}
+		// A collapsed filter must still explain why chats are missing.
+		if !s.showFilters && a.Filter != state.FilterAll {
+			if a.Filter <= state.FilterChannels {
+				title = filterNames()[a.Filter]
+			} else if a.Filter == state.FilterLabel && a.Label.Len() > 0 {
+				for _, label := range s.mirror(a).labels {
+					if label.id == string(a.Label.At(0)) {
+						title = label.name
+						break
+					}
+				}
+			}
+		}
+	} else if !calls && a != nil {
+		tb.Space(theme.MacWindow.Toolbars[theme.ToolbarUnified].ItemW)
 	}
 	tb.BeginCustom("list title", ui.Pct(1))
 	r := k.Theme()
-	st := &r.Styles[theme.StyleHeadline]
-	// First in the band, the title keeps a little more room from the
-	// window's buttons than the band's item gap.
-	inset := float32(0)
-	if !back {
-		inset = theme.Snap(e.Pt(6))
-	}
-	theme.At(c, 0, theme.Snap((tb.Height()-st.Line)/2), 0, st.Line)
+	st := &r.Styles[theme.StyleToolbarTitle]
+	c.NextCenter()
 	c.NextSize(ui.Pct(1), ui.Px(st.Line))
-	c.NextPadding(inset, 0, 0, 0)
+	c.NextAlign(ui.AlignCenter)
 	c.NextFont(st.Font)
-	c.NextTextColor(rexui.ToolbarLook.Title.RGBA(r))
+	titleColor := rexui.ToolbarLook.Title
+	if k.Inactive() {
+		titleColor = rexui.ToolbarLook.TitleInactive
+	}
+	c.NextTextColor(titleColor.RGBA(r))
 	c.NextRole(ui.RoleLabel)
 	c.NextSemName(title)
-	c.BoxKeyed(ui.DrawText|base.Floating, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
+	c.BoxKeyed(ui.DrawText|ui.EllipsisOverflowX, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
 	tb.EndCustom()
 	if calls || a == nil || a.Mode == state.ListStarred {
 		return
 	}
-	nc := tb.Item(s.ic.newChat, i18n.T("New chat (⌘N)"))
+	nc := button(s.ic.newChat, i18n.T("New chat (⌘N)"), rexui.IconPrimary)
 	e.TabStop(screen.StopNewChat, nc.ID)
 	if nc.Clicked {
 		e.S.OpenDialog(state.Dialog{Kind: state.DialogNewChat})

@@ -606,3 +606,29 @@ func TestFirstSeenLockedChatWithdrawsItsNotificationsOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestRefusedContactReturnsToReviewOnlyInItsChat(t *testing.T) {
+	r := newRig(t, 1)
+	a := r.s.Accounts[0]
+	r.chats(0, abi.Chat{ID: []byte(ada), Name: []byte("Ada"), LastActivity: 5}, abi.Chat{ID: []byte(grace), Name: []byte("Grace"), LastActivity: 4})
+	a.OpenChat(a.Model.Chats.Find([]byte(ada)))
+	refuse := func() {
+		r.cores[0].Emit(ev(abi.EventTagSendRefused, func(e *abi.Event) {
+			e.SendRefused.Chat = []byte(ada)
+			e.SendRefused.Reason = abi.RefusalOffline
+			e.SendRefused.Unsent.Tag = abi.UnsentTagContact
+			e.SendRefused.Unsent.Contact.Phone = []byte("15550100001")
+		}))
+		r.pump()
+	}
+	refuse()
+	if d := r.s.Dialog; d.Kind != state.DialogShareContact || d.Chat != a.Open || d.IDs.Len() != 1 || string(d.IDs.At(0)) != "15550100001@s.whatsapp.net" {
+		t.Fatal("refused card did not return to the review screen")
+	}
+	r.s.CloseDialog()
+	a.OpenChat(a.Model.Chats.Find([]byte(grace)))
+	refuse()
+	if r.s.Dialog.Open() {
+		t.Fatal("contact review followed a switch to another chat")
+	}
+}

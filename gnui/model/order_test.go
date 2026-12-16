@@ -54,9 +54,8 @@ func TestSortMatchesStableReference(t *testing.T) {
 			HasHistoryOrder: true, HistoryOrder: int64(rng.IntN(3))}
 		m.Content.Tag = abi.ContentTagText
 		m.Content.Text.Text = []byte(fmt.Sprint("body ", step))
-		got.upsert(&m)
+		got.messages(&abi.EventMessages{Messages: []abi.Message{m}, Last: true})
 		want.upsert(&m)
-		got.sort()
 		// The former implementation, retained only as the reference.
 		slices.SortStableFunc(want.recs, compareMsg)
 		want.reindex()
@@ -69,6 +68,28 @@ func TestSortMatchesStableReference(t *testing.T) {
 				t.Fatalf("step %d row %d: got %q want %q, lookup %d", step, i, a.ID(), b.ID(), got.Find(b.ID()))
 			}
 		}
+	}
+}
+
+func TestAppendAndBackfillInOneBatch(t *testing.T) {
+	var v Conversation
+	v.reset([]byte("append@demo.invalid"))
+	v.upsert(&abi.Message{ID: []byte("a"), Timestamp: 1})
+	n, gen := v.Len(), v.OrderGen()
+	v.messages(&abi.EventMessages{Messages: []abi.Message{
+		{ID: []byte("b"), Timestamp: 1},
+		{ID: []byte("c"), Timestamp: 1},
+	}, Last: true})
+	if !v.AppendedSince(n, gen) || v.Find([]byte("b")) != 1 || v.Find([]byte("c")) != 2 {
+		t.Fatal("equal sort keys should append in arrival order")
+	}
+	n, gen = v.Len(), v.OrderGen()
+	v.messages(&abi.EventMessages{Messages: []abi.Message{
+		{ID: []byte("first"), Timestamp: 1, HasHistoryOrder: true, HistoryOrder: 1},
+		{ID: []byte("last"), Timestamp: 2},
+	}, Last: true})
+	if v.AppendedSince(n, gen) || v.Find([]byte("first")) != 0 || v.Find([]byte("last")) != 4 {
+		t.Fatal("a trailing append masked the earlier history insertion")
 	}
 }
 
@@ -88,5 +109,9 @@ func TestOrderGenerationSlotReuse(t *testing.T) {
 	v.upsert(&m)
 	if v.OrderGen() == before {
 		t.Fatal("reused slot did not invalidate its order")
+	}
+	v.upsert(&abi.Message{ID: []byte("b"), Timestamp: 3})
+	if v.AppendedSince(1, before) {
+		t.Fatal("reused slot reported an append to the previous chat")
 	}
 }

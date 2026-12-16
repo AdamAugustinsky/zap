@@ -81,6 +81,7 @@ const (
 	InfoMedia
 	InfoDocs
 	InfoLinks
+	InfoAI // AI access for the open chat
 )
 
 // Window names the app's windows besides the main one.
@@ -137,6 +138,7 @@ type Account struct {
 
 	Model    *model.Store
 	Settings AccountSettings
+	counts   chatCountsCache
 	// SpaceFolder is the folder the account's space shows alone (folders.go),
 	// "": the whole account.
 	SpaceFolder string
@@ -623,8 +625,9 @@ type Requests struct {
 	FocusComposer bool // ⌘L: ui/composer takes the keyboard
 	FindInChat    bool // ⌘F with a chat open: ui/conversation opens the search pane
 	FindSettings  bool // ⌘F in the Settings window: ui/settings
-	JumpToBottom  bool // ⌘End: ui/conversation scrolls to the newest message
-	SpaceColour   bool // View → Space colour…: the shell opens the theme creator on the space on screen
+
+	JumpToBottom bool // ⌘End: ui/conversation scrolls to the newest message
+	SpaceColour  bool // View → Space colour…: the shell opens the theme creator on the space on screen
 	// RaiseMain brings the main window forward (State.RaiseMain): the shell.
 	RaiseMain bool
 	// Insert is text for the composer to insert at its cursor
@@ -687,6 +690,8 @@ type State struct {
 	AddingAccount, AccountMenu bool
 	// Spotlight is ⌘K's search over everything, open (ui/spotlight).
 	Spotlight bool
+	// SplitPicker restricts Spotlight to eligible chats in the current account.
+	SplitPicker bool
 	// Peek is a chat looked at without being read (ui/peek; Peek.Open).
 	Peek Peek
 	// FloatPeek is a peek in a panel of its own over the desktop (WinPeek):

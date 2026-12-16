@@ -234,8 +234,8 @@ func (p *Page) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	tb.BeginCustom("list title", ui.Pct(1))
 	r := k.Theme()
-	st := &r.Styles[theme.StyleHeadline]
-	theme.At(c, 0, theme.Snap((tb.Height()-st.Line)/2), 0, st.Line)
+	st := &r.Styles[theme.StyleToolbarTitle]
+	c.NextCenter()
 	c.NextSize(ui.Pct(1), ui.Px(st.Line))
 	c.NextFont(st.Font)
 	c.NextTextColor(rexui.ToolbarLook.Title.RGBA(r))

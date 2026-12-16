@@ -38,7 +38,7 @@ type listKey struct {
 }
 
 func (p *Page) list(e *screen.Env, r screen.Rect, a *state.Account) {
-	body, tb := pane(e, r, 0, "ai access", i18n.T("AI access"))
+	body, tb := pane(e, r, "ai access", i18n.T("AI access"))
 	tb.Title()
 	tb.End()
 	k, c, l := e.K.Kit, e.C(), &p.chooser

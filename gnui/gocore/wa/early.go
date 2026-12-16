@@ -287,7 +287,7 @@ func (e *Engine) settleReceipts(chat, id string) bool {
 			if times[stage] == 0 && stage < w.Status {
 				continue
 			}
-			known, err := e.fileReceipt(chat, id, sender, stage, times[stage], group)
+			_, known, err := e.arch.ApplyReceipt(chat, id, sender, stage, times[stage], group)
 			if err != nil {
 				slog.Warn("zapfast wa: an early receipt was not applied", "err", err)
 				break

@@ -30,6 +30,11 @@ func (s *state) command(cmd *gocore.Command) {
 	case abi.CommandTagSendText:
 		c := &cmd.SendText
 		s.send(string(c.Chat), textContent(string(c.Text)), c.Quoting, c.HasQuoting, c.Mentions, nil)
+	case abi.CommandTagSendContact:
+		c := &cmd.SendContact
+		content := abi.Content{Tag: abi.ContentTagContact}
+		content.Contact = abi.ContentContact{DisplayName: c.Name, Vcard: bs(gocore.ContactCard(c))}
+		s.send(string(c.Chat), content, abi.ReplyTarget{}, false, nil, nil)
 	case abi.CommandTagSendLocation:
 		c := &cmd.SendLocation
 		content := abi.Content{Tag: abi.ContentTagLocation}

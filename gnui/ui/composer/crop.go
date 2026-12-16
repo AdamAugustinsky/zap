@@ -76,10 +76,11 @@ func (s *Screen) chipButtons(e *screen.Env, field ui.ID) {
 	r := k.Theme()
 	for i := range e.S.Staged {
 		st := &e.S.Staged[i]
+		ck, rk, rowK := chipKeys(fk, st.ID)
+		e.TabStopKey(screen.StopAttach, rk)
 		if !croppable(st) {
 			continue
 		}
-		ck, rk, rowK := chipKeys(fk, st.ID)
 		cr, row := c.RectOf(ck), c.RectOf(rowK)
 		x0, y0, x1, y1 := max(cr[0], row[0]), max(cr[1], row[1]), min(cr[2], row[2]), min(cr[3], row[3])
 		if rm := c.RectOf(rk); rm[2] > rm[0] {
@@ -91,7 +92,8 @@ func (s *Screen) chipButtons(e *screen.Env, field ui.ID) {
 		key := ui.KeyN(s.crop.key, st.ID)
 		v := k.VisualOf(key, base.HoverOn)
 		theme.At(c, x0, y0, x1-x0, y1-y0)
-		c.NextRadius((cr[3] - cr[1]) / 2)
+		c.NextRadius(e.Pt(10))
+		c.NextCursor(ui.CursorPointer)
 		c.NextBG(theme.WithAlpha(r.Colors[theme.Fill2], v.Hot))
 		c.NextAxis(ui.AxisX)
 		c.NextCross(ui.CrossCenter)
@@ -131,7 +133,8 @@ func (s *Screen) edited(a *state.Account, p *abi.EventPictureEdited) {
 		return
 	}
 	freeStaged(a, st)
-	st.Kind, st.Path = state.StagedFile, append(st.Path[:0], p.Result.Ok.Path...)
+	st.Kind, st.Path = state.StagedFile, append([]byte(nil), p.Result.Ok.Path...)
 	st.W, st.H, st.Blob, st.Ready, st.Failed = 0, 0, abi.BlobRef{}, false, false
+	s.inspectFile(st)
 	s.state.Touch()
 }

@@ -420,15 +420,13 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 	}
 	var newest int64
 	for _, id := range evt.MessageIDs {
-		known, err := e.fileReceipt(chat, id, sender, status, at, evt.IsGroup)
+		m, known, err := e.arch.ApplyReceipt(chat, id, sender, status, at, evt.IsGroup)
 		if err != nil {
 			return err
 		}
 		if known {
-			if m, err := e.arch.Message(chat, id); err == nil {
-				newest = max(newest, m.Timestamp)
-			}
-			e.emitMessage(chat, id)
+			newest = max(newest, m.Timestamp)
+			e.emitMessageUpdated(m)
 			if e.watch != nil && string(e.watch.Chat) == chat && string(e.watch.Message) == id {
 				e.emitReceipts()
 			}
@@ -445,35 +443,14 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 			return err
 		}
 		for _, id := range ids {
-			if known, err := e.fileReceipt(chat, id, sender, status, at, false); err != nil {
+			if m, known, err := e.arch.ApplyReceipt(chat, id, sender, status, at, false); err != nil {
 				return err
 			} else if known {
-				e.emitMessage(chat, id)
+				e.emitMessageUpdated(m)
 			}
 		}
 	}
 	return nil
-}
-
-// fileReceipt records one recipient's receipt of our message and moves its
-// ticks; false when the message is not ours, not here, or the recipient
-// is not in its audience.
-func (e *Engine) fileReceipt(chat, id, sender string, status int, at int64, group bool) (bool, error) {
-	level, known, err := e.arch.ReceiptAt(chat, id, sender, status, at, group)
-	if err != nil || !known {
-		return false, err
-	}
-	names := []string{"sent", "delivered", "read", "played"}
-	err = e.arch.UpdateMessage(chat, id, func(m *store.Message) {
-		rank := map[string]int{"pending": -1, "failed": -1, "sent": 0, "delivered": 1, "read": 2, "played": 3}
-		if m.FromMe && level > rank[m.Status] {
-			m.Status = names[level]
-		}
-	})
-	if noRows(err) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // readElsewhere is our own read receipt from another device: the chat is

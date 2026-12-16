@@ -66,6 +66,8 @@ func (t *tour) whatsNew() []script.Step {
 	add(pause(600))
 	// The chips (Favorites folds into More at the sidebar's width, whose
 	// native menu a script cannot click), and a chat's menu.
+	add(move(ui.RoleButton, "Chat filters"), pause(400))
+	add(click(ui.RoleButton, "Chat filters"), pause(400))
 	add(move(ui.RoleCheckbox, "Unread"), pause(400))
 	add(click(ui.RoleCheckbox, "Unread"), pause(1600))
 	add(move(ui.RoleCheckbox, "All"), pause(400))

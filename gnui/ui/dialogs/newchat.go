@@ -70,12 +70,15 @@ func offersSelf(a *state.Account, needle string) bool {
 	return false
 }
 
-// contactChoices lists the people New chat and New call offer, by name: the
-// contacts and the one-to-one chats, without ourselves or a locked chat,
-// matching needle (a fold) by name or number (zf:src/ui/dialogs.rs:449).
-func contactChoices(dst []contactRow, a *state.Account, needle string) []contactRow {
+// contactChoices lists people by name or number. Sharing is limited to
+// saved contacts. New chat also includes existing one-to-one chats.
+func contactChoices(dst []contactRow, a *state.Account, needle string, sharing bool) []contactRow {
 	dst = dst[:0]
 	m := a.Model
+	number := needle
+	if digits, ok := InternationalPhone(needle); ok {
+		number = digits
+	}
 	seen := map[string]bool{}
 	add := func(id []byte) {
 		phone := model.Phone(id)
@@ -86,7 +89,13 @@ func contactChoices(dst []contactRow, a *state.Account, needle string) []contact
 			return
 		}
 		name := string(m.DisplayName(id))
-		if needle != "" && !strings.Contains(format.Fold(name), needle) && !strings.Contains(string(phone), needle) {
+		if sharing {
+			name = shareName(a, id)
+			if name == "" {
+				return
+			}
+		}
+		if needle != "" && !strings.Contains(format.Fold(name), needle) && !strings.Contains(string(phone), number) {
 			return
 		}
 		seen[string(id)] = true
@@ -95,9 +104,11 @@ func contactChoices(dst []contactRow, a *state.Account, needle string) []contact
 	for i := 0; i < m.Contacts.Len(); i++ {
 		add(m.Contacts.At(i).ID())
 	}
-	for _, ref := range m.Chats.Order() {
-		if c := m.Chats.At(ref); c.Kind() == abi.ChatKindDirect {
-			add(c.ID())
+	if !sharing {
+		for _, ref := range m.Chats.Order() {
+			if c := m.Chats.At(ref); c.Kind() == abi.ChatKindDirect {
+				add(c.ID())
+			}
 		}
 	}
 	slices.SortFunc(dst, func(x, y contactRow) int { return strings.Compare(format.Fold(x.name), format.Fold(y.name)) })
@@ -116,7 +127,7 @@ func listHeight(e *screenEnv, rowPt float32) float32 {
 	return min(max(h-280, rowPt*3), 420)
 }
 
-func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
+func (s *Screen) pickContact(e *screenEnv, a *state.Account, sharing bool) *contactRow {
 	k, c, n := e.K, e.C(), &s.chat
 	sig := rexui.SearchField(k.Kit, i18n.T("Search contacts"), &n.search, i18n.T("Search name or number"), rexui.FieldOpts{Size: theme.SizeLarge})
 	if s.age == 2 {
@@ -125,11 +136,11 @@ func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	gens := [3]uint32{a.Model.Contacts.Gen(), a.Model.Chats.Gen(), a.Model.Me.Gen()}
 	if !n.built || n.rev != n.search.Rev() || n.gens != gens {
 		n.needle = format.Fold(strings.TrimSpace(n.search.String()))
-		n.rows = contactChoices(n.rows, a, n.needle)
+		n.rows = contactChoices(n.rows, a, n.needle, sharing)
 		n.me = contactRow{id: append([]byte(nil), a.Model.SelfChatID()...), name: string(a.Model.Me.ChatName()), phone: i18n.T("Message yourself"), self: true}
 		n.built, n.rev, n.gens = true, n.search.Rev(), gens
 	}
-	self := offersSelf(a, n.needle)
+	self := !sharing && offersSelf(a, n.needle)
 	total := len(n.rows)
 	if self {
 		total++
@@ -158,6 +169,11 @@ func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 		}
 		k.EndScroll(v)
 	}
+	return pick
+}
+
+func (s *Screen) newChat(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
+	pick := s.pickContact(e, a, false)
 	beginActions(e)
 	addContact := dl.Action(i18n.T("Add contact"), rexui.ButtonDefault)
 	dl.Action(i18n.T("Cancel"), rexui.ButtonDefault)

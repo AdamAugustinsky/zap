@@ -15,8 +15,8 @@ import gtheme "gonativeui/theme"
 //     video, a document, a link's preview, a map, a poll's option.
 //   - InnerRadius: what sits inside those (a preview's thumbnail).
 const (
-	PaneInset  = gtheme.Space2
-	PaneGutter = gtheme.Space2
+	PaneInset  = 0
+	PaneGutter = 1
 
 	BubbleRadius = 12 // the design playground's (zap-notes/playground.json)
 	BubblePadX   = gtheme.Space2

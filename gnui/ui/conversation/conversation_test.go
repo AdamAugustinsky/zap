@@ -500,6 +500,25 @@ func TestHeader(t *testing.T) {
 	}
 }
 
+// A compact pane still has an actionable title and all five controls.
+func TestCompactHeaderKeepsItsActions(t *testing.T) {
+	r := newRigSized(t, 760, 720)
+	r.s.Settings.SidebarWidth = 405
+	r.open(ada, msg(ada, "c1", base0, false, "hi"))
+	var last float32
+	for _, name := range []string{"Ada Lovelace", "Voice call", "Video call", "Search messages", "AI access", "More"} {
+		box := r.Must(ui.RoleButton, name).Bounds
+		if box[0] < last || box[2] <= box[0] || box[2] > 760 {
+			t.Fatalf("button %q at %v after %v", name, box, last)
+		}
+		last = box[2]
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(2))
+	if r.s.Panes.Pane != state.PaneInfo || r.s.Panes.InfoView != state.InfoAI || r.s.Settings.AIAccess {
+		t.Error("the compact AI button must open the inspector without granting access")
+	}
+}
+
 // A group has call buttons, and names who wrote each first bubble.
 func TestGroupHeaderAndSenders(t *testing.T) {
 	r := newRig(t)

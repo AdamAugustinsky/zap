@@ -24,6 +24,7 @@ import (
 // Layout, in points (zf:src/ui/conversation.rs:1326-1941).
 const (
 	marginPt = 12 // the band's inset at the sides and the bottom
+	topPt    = 8  // macOS bottom accessory: 8 + 36 + 12
 	stripGap = 8  // from a strip (reply, edit) to the field
 	maxText  = 65536
 	// composingTimeout is how long typing pauses before "typing…" stops
@@ -117,7 +118,7 @@ type Screen struct {
 	toolsKey   ui.Key
 	plusRect   [4]float32
 	plusID     ui.ID // the plus button, which the drawn tools menu hangs on
-	toolLabels [4]string
+	toolLabels [len(toolNames)]string
 
 	pendingPicks []pick
 	out          sendBufs
@@ -151,16 +152,16 @@ func (s *Screen) Init(e *screen.Env) error {
 	add := func(name string, pt float32) icon.ID {
 		return k.AddIcon(icon.Lucide(name).Size(pt))
 	}
-	s.ic.plus = k.AddIcon(ztheme.LargeIcon("plus"))
-	s.ic.smile = k.AddIcon(ztheme.LargeIcon("smile"))
-	s.ic.mic = k.AddIcon(ztheme.LargeIcon("mic"))
-	s.ic.send = add("arrow-up", 14)
-	s.ic.check = add("check", 14)
+	s.ic.plus = k.AddIcon(ztheme.ToolIcon("plus"))
+	s.ic.smile = k.AddIcon(ztheme.ToolIcon("smile"))
+	s.ic.mic = k.AddIcon(ztheme.ToolIcon("mic"))
+	s.ic.send = k.AddIcon(ztheme.ToolIcon("arrow-up"))
+	s.ic.check = k.AddIcon(ztheme.ToolIcon("check"))
 	s.ic.xmark = k.AddIcon(ztheme.SmallIcon("x"))
 	s.ic.pencil = add("pencil", 13)
 	s.ic.keyboard = k.AddIcon(ztheme.SmallIcon("keyboard"))
 	s.ic.clip = add("paperclip", 26)
-	s.ic.trash = add("trash-2", 15)
+	s.ic.trash = k.AddIcon(ztheme.ToolIcon("trash-2"))
 	s.ic.sparkles = add("sparkles", 13)
 	s.env, s.win, s.state = e, e.A.Win, e.S
 	s.enter = enterPolicy(e.S)
@@ -271,7 +272,7 @@ func (s *Screen) Height(e *screen.Env, w float32) float32 {
 		}
 		return h
 	}
-	h := e.Pt(36 + marginPt + 4)
+	h := e.Pt(36 + marginPt + topPt)
 	if e.S.Settings.ShowShortcutHints {
 		h += e.Pt(18)
 	}
@@ -356,10 +357,17 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	theme.At(c, r.X, r.Y, r.W, r.H)
 	c.NextAxis(ui.AxisY)
 	m := e.Pt(marginPt)
-	c.NextPadding(m, e.Pt(theme.Space1), m, m)
+	c.NextPadding(m, e.Pt(topPt), m, m)
 	c.NextGap(e.Pt(stripGap))
 	c.NextSize(ui.Px(r.W), ui.Children(1))
-	c.Push(c.BoxKeyed(base.Floating, s.bandKey, nil))
+	th := e.K.Theme()
+	line := th.Colors[theme.AccessoryLine]
+	if th.Settings.IncreaseContrast {
+		line = th.Colors[theme.Separator]
+	}
+	c.NextBorder(line, e.Pt(1))
+	c.NextBorderSides(ui.SideTop)
+	c.Push(c.BoxKeyed(base.Floating|ui.DrawBorder, s.bandKey, nil))
 	if !canSend(&ch) {
 		s.readOnly(e, a, ch)
 		c.Pop()
@@ -547,34 +555,34 @@ func circleButton(k *base.Kit, name string, ic icon.ID, rc *rexui.ButtonRecipe) 
 	return k.EndPress(&p)
 }
 
-// toolButton is one of the dock's tools beside the field: a round plate as
-// tall as the field (HitLarge), quiet on the pane, lifting under the pointer
-// and while what it opens is open (on), so that the plus, the emoji button
-// and the field read as three things side by side.
+// toolButton uses the same glass as a unified toolbar item. Holding a
+// popover open gives its tool an accent background until dismissal.
 func toolButton(k *base.Kit, name string, ic icon.ID, on bool) base.Signal {
-	c, r := k.Context(), k.Theme()
-	p := k.PressState(name, base.HoverOn)
-	side := theme.Snap(ztheme.T.HitLarge * k.Scale())
-	t := ztheme.T.ToolRest + ztheme.T.ToolLift*max(p.Hot, p.Down)
+	r := k.Theme()
+	rc := rexui.IconButtonRecipes[rexui.IconToolbar]
+	if r.Settings.IncreaseContrast {
+		rc.Rim, rc.RimInactive = rexui.Of(theme.Label2), rexui.Of(theme.Label2)
+	}
+	if r.Settings.ReduceTransparency || r.Settings.IncreaseContrast {
+		rc.Highlight = rexui.None
+	}
 	if on {
-		t = ztheme.T.ToolRest + ztheme.T.ToolLift
+		rc.Glass = false
+		rc.Fill = rexui.Of(theme.Accent)
+		rc.Label, rc.LabelPressed = rexui.Of(theme.OnAccent), rexui.Of(theme.OnAccent)
+	} else if t := ztheme.T.ToolRest; t != ztheme.Defaults.ToolRest {
+		// Keep the playground's plate controls live without overriding normal
+		// material resolution when no custom value was requested.
+		rc.Glass = false
+		rc.Fill = rexui.OfAlpha(theme.Label, t, t)
 	}
-	c.NextBG(theme.WithAlpha(r.Colors[theme.Label], t))
-	c.NextRadius(side / 2)
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextJustify(ui.JustifyCenter)
-	k.BeginPress(&p, ui.RoleButton, ui.Px(side), ui.Px(side), ui.DrawBackground, nil)
-	if f, disp := k.Icons().Prepare(c, ic, r.Colors[theme.Label2]); f != 0 {
-		c.BoxKeyed(f, ui.KeyN(p.Key, 1), disp)
+	if t := ztheme.T.ToolLift; t != ztheme.Defaults.ToolLift {
+		rc.FillHover = rexui.OfAlpha(theme.Label, t, t)
 	}
-	k.FocusRing(p.ID, p.Visual, side/2)
-	return k.EndPress(&p)
+	side := theme.Snap(ztheme.T.HitLarge * k.Scale())
+	k.NextSize(ui.Px(side), ui.Px(side))
+	return rexui.IconButton(k, ic, name, rexui.IconButtonOpts{Variant: rexui.IconToolbar, Size: theme.SizeXLarge, Recipe: &rc})
 }
-
-// How much of the label colour a tool's plate lays over the pane at rest,
-// and how much more under the pointer or while its menu or picker is open,
-// are ztheme.T.ToolRest and ToolLift (tune.go).
 
 // keyDown reports whether the frame's input has code going down with mods.
 func keyDown(in *ui.Input, code ui.KeyCode, mods ui.Mods) bool {
@@ -615,14 +623,14 @@ func hasContent(b []byte) bool {
 func (s *Screen) composer(e *screen.Env, a *state.Account, ch model.Chat) {
 	k := e.K
 	c := e.C()
-	o := rexui.ComposerOpts{SendIcon: s.ic.send, HasSendIcon: true}
+	o := rexui.ComposerOpts{Glass: true, SendIcon: s.ic.send, HasSendIcon: true}
 	if len(s.edit) > 0 {
 		o.SendIcon = s.ic.check
 	}
 	s.attach = s.attach[:0]
 	for i := range e.S.Staged {
 		st := &e.S.Staged[i]
-		s.attach = append(s.attach, rexui.ComposerAttachment{Name: st.Name, ID: st.ID})
+		s.attach = append(s.attach, s.attachment(e, st))
 	}
 	o.Attachments = s.attach
 	if s.comp.open() && len(s.comp.items) > 0 {

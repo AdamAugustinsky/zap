@@ -660,6 +660,12 @@ func (f *settingsFile) settings() (Settings, bool) {
 		}
 		dirty = true
 	}
+	// The old format serialized 300 even if the user never touched the
+	// divider. Preserve every other width and all new explicit choices.
+	if st.Version < 2 && st.SidebarWidth == 300 {
+		st.SidebarWidth = 0
+		dirty = true
+	}
 	st.Version = max(st.Version, SettingsVersion)
 	// The former recording and playback switches fold into one: media keeps
 	// pausing only if neither was turned off.

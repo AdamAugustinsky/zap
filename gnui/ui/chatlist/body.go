@@ -275,10 +275,12 @@ func (s *Screen) dwell(e *screen.Env, a *state.Account, ref model.ChatRef) {
 // typingText is "typing…" or "Name is typing…" in a group.
 func (s *Screen) typingText(a *state.Account, in *rowInfo, ch model.Chat, sender []byte) string {
 	group := ch.Group()
-	if in.tvalue != "" && in.tGroup == group && (!group || in.typingFor == string(sender)) {
+	lang, names := i18n.Current(), a.Model.Chats.NamesGen()
+	if in.tvalue != "" && in.tGroup == group && in.tLang == lang &&
+		(!group || in.tNames == names && in.typingFor == string(sender)) {
 		return in.typingWho
 	}
-	in.tGroup = group
+	in.tGroup, in.tLang, in.tNames = group, lang, names
 	if group {
 		in.typingFor = string(sender)
 		name := string(a.Model.DisplayName(sender))

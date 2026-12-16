@@ -23,29 +23,49 @@ type Clip struct {
 // only; upstream also decodes other audio files with rodio).
 var errUndecodable = errors.New("not Ogg/Opus")
 
-// decodeVoice decodes the note at path through the account's core
-// (core.VoiceDecoder), and reads and frees the PCM blob it gives. It runs on
-// a worker: both block. Tests replace it.
+// decodeVoice decodes the note through the account's core on a worker.
+// Tests replace it.
 var decodeVoice = func(conn core.Conn, path string) (Clip, error) {
-	d, ok := conn.(core.VoiceDecoder)
-	if !ok || conn == nil {
-		return Clip{}, readable(core.ErrUnsupported)
-	}
-	blob, vf, err := d.DecodeVoice(path)
+	pcm, vf, err := voicePCM(conn, path)
 	if err != nil {
 		return Clip{}, readable(err)
 	}
+	f := voiceFormat(vf)
+	pcm = pcm[:len(pcm)/f.FrameBytes()*f.FrameBytes()]
+	if len(pcm) == 0 {
+		return Clip{}, errors.New(i18n.T("The clip is empty"))
+	}
+	return Clip{PCM: pcm, Format: f, Bars: vf.Waveform, HasBars: true}, nil
+}
+
+func voiceFormat(vf core.VoiceFormat) media.Format {
+	return media.Format{SampleRate: vf.Rate, Channels: max(vf.Channels, 1), Sample: media.Float32}
+}
+
+// voicePCM takes ownership of the core's PCM when available. Backends
+// offering only blobs still need a copy before the blob is freed.
+func voicePCM(conn core.Conn, path string) ([]byte, core.VoiceFormat, error) {
+	if d, ok := conn.(core.VoicePCMDecoder); ok {
+		return d.DecodeVoicePCM(path)
+	}
+	d, ok := conn.(core.VoiceDecoder)
+	if !ok {
+		return nil, core.VoiceFormat{}, core.ErrUnsupported
+	}
+	blob, vf, err := d.DecodeVoice(path)
+	if err != nil {
+		return nil, core.VoiceFormat{}, err
+	}
 	defer conn.FreeBlob(blob.ID)
-	f := media.Format{SampleRate: vf.Rate, Channels: max(vf.Channels, 1), Sample: media.Float32}
 	n := int(blob.Len)
-	if fb := int64(f.FrameBytes()); vf.Frames > 0 && vf.Frames*fb < int64(n) {
+	if fb := int64(voiceFormat(vf).FrameBytes()); vf.Frames > 0 && vf.Frames*fb < int64(n) {
 		n = int(vf.Frames * fb)
 	}
 	pcm := make([]byte, n)
 	for off := 0; off < n; {
 		k, err := conn.ReadBlob(blob.ID, uint64(off), pcm[off:])
 		if err != nil {
-			return Clip{}, readable(err)
+			return nil, core.VoiceFormat{}, err
 		}
 		if k <= 0 {
 			pcm = pcm[:off]
@@ -53,11 +73,7 @@ var decodeVoice = func(conn core.Conn, path string) (Clip, error) {
 		}
 		off += k
 	}
-	pcm = pcm[:len(pcm)/f.FrameBytes()*f.FrameBytes()]
-	if len(pcm) == 0 {
-		return Clip{}, errors.New(i18n.T("The clip is empty"))
-	}
-	return Clip{PCM: pcm, Format: f, Bars: vf.Waveform, HasBars: true}, nil
+	return pcm, vf, nil
 }
 
 // readable is the core's error as upstream's player words it: "Could not

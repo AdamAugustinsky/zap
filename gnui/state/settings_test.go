@@ -322,3 +322,19 @@ func TestTheStateSavesWhatChanged(t *testing.T) {
 		t.Errorf("reloaded: enter %v filter %v roster %+v", s2.Settings.EnterSends, a2.Filter, s2.Roster())
 	}
 }
+
+func TestDefaultChatListWidthMigration(t *testing.T) {
+	for _, tc := range []struct {
+		json string
+		want float32
+	}{
+		{`{"version":1,"sidebar_width":300}`, 0},
+		{`{"version":1,"sidebar_width":382}`, 382},
+		{`{"version":2,"sidebar_width":300}`, 300},
+	} {
+		got, _ := loadFrom(t, tc.json)
+		if got.SidebarWidth != tc.want {
+			t.Fatalf("%s: got %v", tc.json, got.SidebarWidth)
+		}
+	}
+}

@@ -6,10 +6,12 @@ import (
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
+	"gonativeui/widget/base"
 
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/aiaccess"
 	"zapfast/ui/screen"
 )
@@ -25,9 +27,9 @@ type Page struct {
 
 func (p *Page) Init(e *screen.Env) error {
 	k := e.K.Kit
-	p.gear = k.AddIcon(icon.Lucide("settings").Size(18))
-	p.back = k.AddIcon(icon.Lucide("chevron-left").Size(18))
-	p.open = k.AddIcon(icon.Lucide("message-circle").Size(18))
+	p.gear = k.AddIcon(ztheme.SidebarIcon("settings"))
+	p.back = k.AddIcon(ztheme.ToolIcon("chevron-left"))
+	p.open = k.AddIcon(ztheme.ToolIcon("message-circle"))
 	p.badge = aiaccess.AddIcons(k, 13)
 	p.editor.Init(e)
 	e.S.OnQuit(p, p.overview.Leave)
@@ -64,12 +66,13 @@ func (p *Page) Build(e *screen.Env, r screen.Rect) {
 	}
 	if !narrow {
 		left := r
-		left.W = min(e.Pt(max(260, min(340, s.Settings.SidebarWidth))), r.W-profile.Gutter-e.Pt(360))
+		w, _ := e.C().Size()
+		left.W = min(e.Pt(max(260, min(340, e.ListWidth(float32(w))))), r.W-profile.Gutter-e.Pt(360))
 		p.list(e, left, a)
 		r.X += left.W + profile.Gutter
 		r.W -= left.W + profile.Gutter
 	}
-	body, tb := pane(e, r, 1, "ai detail", i18n.T("AI settings"))
+	body, tb := pane(e, r, "ai detail", i18n.T("AI settings"))
 	if narrow && tb.Item(p.back, i18n.T("Back to chats")).Clicked {
 		s.AIList = true
 		s.Touch()
@@ -88,24 +91,20 @@ func (p *Page) Build(e *screen.Env, r screen.Rect) {
 	p.editor.Build(e, body, a, ch)
 }
 
-// pane draws the same glass and header as the conversation panes, leaving
+// pane uses the same full-height columns and header as the conversation, leaving
 // the scrollable body in window coordinates for the selected controls.
-func pane(e *screen.Env, r screen.Rect, slot int, key, title string) (screen.Rect, rexui.Toolbar) {
+func pane(e *screen.Env, r screen.Rect, key, title string) (screen.Rect, rexui.Toolbar) {
 	k, c := e.K.Kit, e.C()
 	th := k.Theme()
-	h := theme.Snap(th.Surface(theme.SurfacePane, k.Inactive()).Header)
-	surface := theme.Surface{
-		Key: ui.HashString(c.ParentKey(), key), Slot: slot, Rect: [4]float32{r.X, r.Y, r.X + r.W, r.Y + r.H},
-		Opacity: 1, Top: true,
-	}
-	if slot == 1 && !k.Inactive() {
-		surface.Focus = 1
-	}
-	th.Chrome.SurfaceShadow(c, th, surface)
-	kg := th.Chrome.BeginSurface(c, th, surface)
-	th.Chrome.EndSurface(c, th, surface, kg)
+	h := theme.Snap(th.Window.Toolbars[theme.ToolbarUnified].Height)
+	theme.At(c, r.X, r.Y, r.W, r.H)
+	c.NextFlags(base.Floating)
+	k.NextSize(ui.Px(r.W), ui.Px(r.H))
+	flat := rexui.FlatPane{Fill: rexui.Of(theme.Pane), Drag: h / k.Scale()}
+	pc := rexui.BeginPaneCard(k, rexui.PaneCardOpts{Key: ui.HashString(c.ParentKey(), key), Flat: &flat})
+	rexui.EndPaneCard(k, &pc)
 	tb := rexui.BeginToolbar(k, key+" header", rexui.ToolbarOpts{
-		Style: theme.ToolbarRex, Title: title, Header: [4]float32{r.X, r.Y, r.X + r.W, r.Y + h},
+		Style: theme.ToolbarUnified, Title: title, ContentEdge: true, Header: [4]float32{r.X, r.Y, r.X + r.W, r.Y + h},
 	})
 	return screen.Rect{X: r.X, Y: r.Y + h, W: r.W, H: max(0, r.H-h-e.Pt(4))}, tb
 }

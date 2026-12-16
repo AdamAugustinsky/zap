@@ -110,6 +110,14 @@ func (v *Conversation) Gen() uint32 { return v.gen }
 // Content and paging changes still advance Gen independently.
 func (v *Conversation) OrderGen() uint32 { return v.orderGen }
 
+// AppendedSince reports whether the order has only gained a suffix since
+// this conversation had n rows at OrderGen gen. Each insertion advances
+// orderGen once. A reorder, removal or slot reset also advances it, without
+// adding a row, so even a removal followed by several inserts is detected.
+func (v *Conversation) AppendedSince(n int, gen uint32) bool {
+	return v.Len() > n && v.orderGen-gen == uint32(v.Len()-n)
+}
+
 // Complete reports whether the archive holds no messages older than the
 // first loaded one (the transcript stops asking for more).
 func (v *Conversation) Complete() bool { return v.complete }
@@ -197,11 +205,13 @@ func (v *Conversation) messages(m *abi.EventMessages) {
 	if m.Older && len(m.Messages) > 0 {
 		v.phoneDelivered = true
 	}
-	added := false
+	needsSort := false
 	for i := range m.Messages {
-		added = v.upsert(&m.Messages[i]) || added
+		if v.upsert(&m.Messages[i]) {
+			needsSort = true
+		}
 	}
-	if added {
+	if needsSort {
 		v.sort()
 	}
 	if m.Last {
@@ -237,8 +247,8 @@ func (v *Conversation) olderFetched(e *abi.EventOlderFetched, now int64) {
 	v.complete = false
 }
 
-// upsert applies one message; it reports whether the order may have changed
-// (a new row).
+// upsert applies one message and reports whether the batch needs a sort.
+// A changed ordering key or an inversion at the tail can disturb the order.
 func (v *Conversation) upsert(m *abi.Message) bool {
 	if len(m.ID) == 0 {
 		return false
@@ -331,13 +341,14 @@ func (v *Conversation) upsert(m *abi.Message) bool {
 	if len(v.recs) == cap(v.recs) { // doubled, as the arena (arena.reserve)
 		v.recs = slices.Grow(v.recs, max(len(v.recs), 64))
 	}
+	row = len(v.recs)
 	v.recs = append(v.recs, r)
 	v.orderGen++
-	v.idx.add(m.ID, uint32(len(v.recs)-1))
+	v.idx.add(m.ID, uint32(row))
 	if v.a.wasteful() {
 		v.compact()
 	}
-	return true
+	return row > 0 && compareMsg(v.recs[row-1], r) > 0
 }
 
 func (v *Conversation) content(r *msgRec, raw Str, c *abi.Content) {

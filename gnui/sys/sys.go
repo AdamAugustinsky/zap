@@ -93,7 +93,6 @@ type System struct {
 	p peekState
 
 	picks []picking
-	watch []acctWatch
 }
 
 var _ screen.System = (*System)(nil)
@@ -256,7 +255,7 @@ func (y *System) mainWindow() window {
 func (y *System) Frame(s *state.State) {
 	y.s = s
 	y.syncLogin()
-	y.watchChats(s)
+	y.setBadge(s)
 	y.syncTrayMenu(s)
 	y.syncDockMenu(s)
 	y.syncKeepRunning(s)
@@ -292,35 +291,6 @@ func (y *System) stop() {
 		y.t.item = nil
 	}
 	y.stopInstance()
-}
-
-// acctWatch is what the services last saw of an account.
-type acctWatch struct {
-	countGen uint32 // Chats.Gen the unread count was last made at
-	counted  bool
-}
-
-func (y *System) watchOf(a *state.Account) *acctWatch {
-	for len(y.watch) <= a.Index {
-		y.watch = append(y.watch, acctWatch{})
-	}
-	return &y.watch[a.Index]
-}
-
-// watchChats keeps the Dock badge (zf:src/app.rs sync_badge). It does
-// nothing while nothing changed.
-func (y *System) watchChats(s *state.State) {
-	recount := false
-	for _, a := range s.Accounts {
-		w := y.watchOf(a)
-		if g := a.Model.Chats.Gen(); !w.counted || g != w.countGen {
-			w.counted, w.countGen = true, g
-			recount = true
-		}
-	}
-	if recount {
-		y.setBadge(s)
-	}
 }
 
 // post asks the app's loop for a turn, from any goroutine. postFn is post;

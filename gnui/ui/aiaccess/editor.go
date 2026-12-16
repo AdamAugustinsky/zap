@@ -68,15 +68,18 @@ func detail(k *base.Kit, text string) {
 // Editor edits one chat's permission, wake policy and instructions in the AI
 // tab, independently of which conversation is open.
 type Editor struct {
-	scroll  base.ScrollState
-	brief   *rexui.TextAreaState
-	owner   state.AcctRef
-	jid     []byte
-	loaded  string // saved instructions when loaded
-	initial string // the drawn fallback normalizes newlines to spaces
-	granted bool
-	levels  [3]string
-	stamp   []byte
+	// Inspector identifies the chat in the scroll view when the toolbar
+	// shows only the AI title, as it does beside a split conversation.
+	Inspector bool
+	scroll    base.ScrollState
+	brief     *rexui.TextAreaState
+	owner     state.AcctRef
+	jid       []byte
+	loaded    string // saved instructions when loaded
+	initial   string // the drawn fallback normalizes newlines to spaces
+	granted   bool
+	levels    [3]string
+	stamp     []byte
 }
 
 // Init makes the instructions editor once per window. A drawn field is
@@ -176,6 +179,17 @@ func (x *Editor) Build(e *screen.Env, r screen.Rect, a *state.Account, ch model.
 	if fresh {
 		e.C().SetScroll(v.Inner, 0, 0)
 	}
+	if x.Inspector {
+		k := e.K.Kit
+		const size = 56
+		image := screen.Avatar(k.Images(), a, ch.ID(), true, int32(e.Pt(size)))
+		name := a.Model.ChatName(ch)
+		k.NextGap(8)
+		k.BeginContainer(ui.AxisY, ui.CrossCenter, "identity", ui.Pct(1), ui.Children(1), 0)
+		rexui.Avatar(k, model.S(name), rexui.AvatarOpts{Size: size, Image: image})
+		rexui.LabelBytes(k, name, rexui.LabelOpts{Style: rexui.TextHeadline})
+		k.EndContainer()
+	}
 	g, ok := x.permission(e, a, width)
 	if ok != x.granted || g.Brief != x.loaded {
 		x.load(g, ok)
@@ -183,6 +197,9 @@ func (x *Editor) Build(e *screen.Env, r screen.Rect, a *state.Account, ch model.
 	if ok {
 		x.options(e, a, g)
 		x.report(e, a)
+	}
+	if x.Inspector && rexui.Button(e.K.Kit, i18n.T("AI settings"), rexui.ButtonOpts{}).Clicked {
+		e.S.OpenAI(a, 0)
 	}
 	endColumn(e, v)
 }
@@ -267,7 +284,7 @@ func (x *Editor) options(e *screen.Env, a *state.Account, g agent.Grant) {
 	}
 	if warning != "" {
 		detail(k, warning)
-		if rexui.Button(k, i18n.T("AI settings"), rexui.ButtonOpts{}).Clicked {
+		if !x.Inspector && rexui.Button(k, i18n.T("AI settings"), rexui.ButtonOpts{}).Clicked {
 			e.S.OpenAI(a, 0)
 		}
 	}

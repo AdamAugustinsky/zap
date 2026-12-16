@@ -31,6 +31,7 @@ var (
 	answers = []abi.CommandTag{
 		abi.CommandTagLoadChat,
 		abi.CommandTagSendText,
+		abi.CommandTagSendContact,
 		abi.CommandTagSendLocation,
 		abi.CommandTagSendImage,
 		abi.CommandTagSendVoice,

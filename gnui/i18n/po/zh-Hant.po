@@ -5395,3 +5395,30 @@ msgstr "已關閉所有聊天的 AI 存取權限。"
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "請在 AI 設定中選擇代理程式。"
+
+msgid "Chat filters"
+msgstr "聊天篩選"
+
+msgid "Split view"
+msgstr "分割檢視"
+
+msgid "Add to split"
+msgstr "加入分割檢視"
+
+msgid "Choose the first chat"
+msgstr "選擇第一個聊天"
+
+msgid "Open beside {chat}"
+msgstr "在{chat}旁邊打開"
+
+msgid "No other chats available"
+msgstr "沒有其他可用的聊天"
+
+msgid "Float chat"
+msgstr "浮動聊天"
+
+msgid "Share contact"
+msgstr "分享聯絡人"
+
+msgid "Send to {chat}"
+msgstr "傳送給{chat}"

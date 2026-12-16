@@ -378,6 +378,18 @@ func TestReceiptsAndWatching(t *testing.T) {
 	if m := evs[0].MessageUpdated.Message; m.Status != abi.DeliveryRead || !m.HasReadAt {
 		t.Fatalf("read: %+v", m)
 	}
+	// An earlier delivery time can arrive after the read. Both the chat
+	// and the open receipt view must see it without regressing the ticks.
+	earlier := at.Add(-time.Second)
+	h.inject(theirReceipt(peer, peer, types.ReceiptTypeDelivered, earlier, id))
+	evs = h.take()
+	expectTags(t, evs, "MessageUpdated Receipts")
+	if m := evs[0].MessageUpdated.Message; m.Status != abi.DeliveryRead || m.DeliveredAt != earlier.Unix() || m.ReadAt != at.Add(time.Minute).Unix() {
+		t.Fatalf("late delivery: %+v", m)
+	}
+	if rc := evs[1].Receipts.Recipients; len(rc) != 1 || rc[0].DeliveredAt != earlier.Unix() || !rc[0].HasReadAt {
+		t.Fatalf("late delivery in receipt view: %+v", rc)
+	}
 	h.send(abi.Command{Tag: abi.CommandTagWatchReceipts})
 	h.take()
 	h.inject(&events.Receipt{MessageSource: types.MessageSource{Chat: peer, Sender: peer}, MessageIDs: []string{id}, Type: types.ReceiptTypePlayed})

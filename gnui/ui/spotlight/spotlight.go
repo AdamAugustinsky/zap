@@ -76,6 +76,7 @@ const spaceColourWords = "colour color theme tint grain appearance"
 // Screen is the overlay.
 type Screen struct {
 	pal     rexui.PaletteState
+	split   splitPicker
 	query   string
 	needle  string
 	changed time.Time // when the text last changed
@@ -122,12 +123,26 @@ const rowPt = 44
 func (s *Screen) Build(e *screen.Env) {
 	st := e.S
 	if !st.Spotlight || st.Lock.Locked {
-		if s.pal.Open {
+		st.SplitPicker = false
+		if s.pal.Open || s.split.serial != 0 {
 			s.reset()
 		}
 		return
 	}
 	k := e.K
+	name, hint := i18n.T("Search everything"), i18n.T("Chats, people, messages, files")
+	if st.SplitPicker {
+		if s.pal.Open && s.split.serial == 0 {
+			s.reset()
+		}
+		if !s.split.prepare(st.Acct()) {
+			s.close(e)
+			return
+		}
+		name, hint = i18n.T("Open beside the open chat"), i18n.T("Search chats")
+	} else if s.split.serial != 0 {
+		s.reset()
+	}
 	s.pal.Show(string(st.Req.SpotlightText)) // opens it, and adds what a key typed
 	st.Req.SpotlightText = st.Req.SpotlightText[:0]
 	// Keep the search field and its keyboard hints in view even when the
@@ -135,13 +150,17 @@ func (s *Screen) Build(e *screen.Env) {
 	_, height := e.C().Size()
 	windowPt := float32(height) / k.Scale()
 	top := min(rexui.PaletteLook.Top, windowPt/10)
-	p, ok := rexui.BeginPalette(k.Kit, i18n.T("Search everything")+"###spotlight", &s.pal, rexui.PaletteOpts{
-		Placeholder: i18n.T("Chats, people, messages, files"),
+	p, ok := rexui.BeginPalette(k.Kit, name+"###spotlight", &s.pal, rexui.PaletteOpts{
+		Placeholder: hint,
 		Top:         top,
 		MaxHeight:   min(rexui.PaletteLook.MaxHeight, max(rowPt, windowPt-top-104)),
 	})
 	if !ok { // a click outside closed it
 		s.close(e)
+		return
+	}
+	if st.SplitPicker {
+		s.buildSplit(e, &p)
 		return
 	}
 	if p.QueryChanged {
@@ -173,6 +192,9 @@ func (s *Screen) Build(e *screen.Env) {
 // Header positions can change as sections appear and disappear. Navigation
 // must use the current sections even on their first frame.
 func (s *Screen) selectable(i int) bool {
+	if s.split.serial != 0 {
+		return i > 0 // a single heading above the chats and paging controls
+	}
 	return i >= 0 && i < len(s.items) && s.items[i] >= 0
 }
 
@@ -598,6 +620,7 @@ func (s *Screen) open(e *screen.Env, rw result) {
 // close closes the overlay.
 func (s *Screen) close(e *screen.Env) {
 	e.S.Spotlight = false
+	e.S.SplitPicker = false
 	e.C().SetFocus(0)
 	e.S.Touch()
 	s.reset()
@@ -605,6 +628,7 @@ func (s *Screen) close(e *screen.Env) {
 
 func (s *Screen) reset() {
 	s.pal.Hide()
+	s.split = splitPicker{}
 	s.query, s.needle, s.sent = "", "", ""
 	s.rows, s.items = s.rows[:0], s.items[:0]
 }

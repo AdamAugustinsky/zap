@@ -83,6 +83,64 @@ func TestMigratesAZapfastArchive(t *testing.T) {
 	}
 }
 
+func TestApplyReceiptOnlyUpdatesStatus(t *testing.T) {
+	s, _, _ := testStore(t)
+	msg := Message{ID: "a", ChatID: "c", FromMe: true, Timestamp: 10, Order: 3, Status: "sent", Edited: true,
+		Text: "Edited https://example.org", Starred: true, Raw: []byte{1, 2}, Mentions: []Mention{{ID: "p"}}}
+	if err := s.SaveMessages([]Message{msg}); err != nil {
+		t.Fatal(err)
+	}
+	// A tick must not reindex the message. A replay can change a receipt
+	// time but must not rewrite the payload at all.
+	if _, err := s.db.Exec(`CREATE TEMP TRIGGER guard_tokens BEFORE DELETE ON tokens
+BEGIN SELECT RAISE(ABORT, 'receipt reindexed message'); END;
+CREATE TEMP TRIGGER guard_replay BEFORE UPDATE ON messages WHEN OLD.payload=NEW.payload
+BEGIN SELECT RAISE(ABORT, 'receipt rewrote unchanged message'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		level int
+		at    int64
+		want  string
+	}{{2, 40, "read"}, {1, 20, "read"}, {2, 30, "read"}, {3, 50, "played"}} {
+		got, known, err := s.ApplyReceipt("c", "a", "c", tc.level, tc.at, false)
+		if err != nil || !known || got.Status != tc.want || got.Timestamp != msg.Timestamp {
+			t.Fatalf("apply %d: status %q, known %v, err %v", tc.level, got.Status, known, err)
+		}
+		if count(t, s, "SELECT count(*) FROM message_flags WHERE chat='c' AND id='a' AND status=?", tc.want) != 1 {
+			t.Fatalf("receipt %d left a stale status flag", tc.level)
+		}
+	}
+	msg.Status = "played"
+	if got, err := s.Message("c", "a"); err != nil || !reflect.DeepEqual(got, msg) {
+		t.Fatalf("receipt changed more than the status: %+v %v", got, err)
+	}
+	d, err := s.ReceiptDetails("c", "a")
+	if err != nil || len(d) != 1 || d[0].DeliveredAt != 20 || d[0].ReadAt != 30 || d[0].PlayedAt != 50 {
+		t.Fatalf("receipt times: %+v %v", d, err)
+	}
+}
+
+func TestApplyReceiptRollsBackWithStatus(t *testing.T) {
+	s, _, _ := testStore(t)
+	if err := s.SaveMessages([]Message{{ID: "a", ChatID: "c", FromMe: true, Timestamp: 10, Status: "pending"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE TEMP TRIGGER fail_status BEFORE UPDATE OF status ON message_flags
+BEGIN SELECT RAISE(ABORT, 'status unavailable'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ApplyReceipt("c", "a", "c", 1, 20, false); err == nil {
+		t.Fatal("failed flag write was ignored")
+	}
+	if got, err := s.Message("c", "a"); err != nil || got.Status != "pending" {
+		t.Fatalf("message advanced despite failed flag write: %q %v", got.Status, err)
+	}
+	if count(t, s, "SELECT count(*) FROM receipts") != 0 || count(t, s, "SELECT count(*) FROM receipt_times") != 0 {
+		t.Fatal("receipt committed without its message status")
+	}
+}
+
 func TestStarsKeepTheirTimeAndOrder(t *testing.T) {
 	s, _, _ := testStore(t)
 	if err := s.UpsertChat(Chat{ID: "hidden", Locked: true}); err != nil {

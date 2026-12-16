@@ -2,11 +2,14 @@ package sys
 
 import (
 	"testing"
+	"time"
 
 	"gonativeui/app"
 	"gonativeui/app/hotkey"
 	"gonativeui/menu"
 	"gonativeui/platform"
+
+	"zapfast/abi"
 )
 
 // peekRig is a rig with the global shortcut and the Dock menu caught.
@@ -18,6 +21,32 @@ func peekRig(t *testing.T) (*rig, *[]hotkey.Shortcut, **menu.Model) {
 		r.y.p.setMenu = func(m *menu.Model) { dock = m }
 	})
 	return r, &keys, &dock
+}
+
+func TestDockMenuAndBadgeFollowMuteExpiry(t *testing.T) {
+	r, _, dock := peekRig(t)
+	check := func(want int, top string) {
+		t.Helper()
+		r.frame()
+		if n := r.d.badges[len(r.d.badges)-1]; n != want {
+			t.Errorf("badge %d, want %d", n, want)
+		}
+		if got := titles(*dock); len(got) != want || got[0] != top {
+			t.Fatalf("Dock menu %q, want %d starting with %q", got, want, top)
+		}
+	}
+	ch := chats()[0]
+	ch.HasMutedUntil, ch.MutedUntil = true, r.now.Unix()+2
+	r.pump(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = ch }))
+	check(1, "Peek at Engines")
+	r.now = r.now.Add(2 * time.Second)
+	check(2, "Peek at Ada Lovelace")
+	r.now = r.now.Add(-time.Second)
+	check(1, "Peek at Engines")
+	ch.Locked = true
+	r.pump(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = ch }))
+	r.now = r.now.Add(time.Minute)
+	check(1, "Peek at Engines")
 }
 
 func press(r *rig) bool {

@@ -93,7 +93,7 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	c.NextCross(ui.CrossCenter)
 	c.NextPadding(e.Pt(8), 0, e.Pt(8), 0)
 	c.Push(c.Box(0, "info-title-row"))
-	rexui.Label(k.Kit, h.title, rexui.LabelOpts{Style: rexui.TextHeadline})
+	rexui.Label(k.Kit, h.title, rexui.LabelOpts{Style: rexui.TextToolbarTitle, Color: rexui.ToolbarLook.Title})
 	c.Pop()
 	tb.EndCustom()
 	if btn.Clicked {

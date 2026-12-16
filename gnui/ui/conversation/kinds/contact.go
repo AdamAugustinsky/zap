@@ -6,9 +6,11 @@ import (
 
 	"gonativeui/rexui"
 	"gonativeui/theme"
+	"gonativeui/ui"
 	"gonativeui/widget/base"
 
 	"zapfast/abi"
+	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/ui/conversation/mkey"
 	"zapfast/ui/screen"
@@ -130,6 +132,10 @@ func vcardTelAccount(property, value string) string {
 	return ""
 }
 
+// The formatted name is a vCard text value. Decode escaped punctuation
+// once so a literal backslash next to a comma survives the round trip.
+var vcardName = strings.NewReplacer(`\\`, `\`, `\,`, ",", `\;`, ";", `\n`, " ", `\N`, " ")
+
 // parseVcard is shared_contact_details.
 func parseVcard(vcard, fallback string) (c sharedContact) {
 	var card []string
@@ -177,7 +183,7 @@ func parseVcard(vcard, fallback string) (c sharedContact) {
 		}
 		switch {
 		case strings.EqualFold(raw, "FN"):
-			name = strings.TrimSpace(value)
+			name = strings.TrimSpace(vcardName.Replace(value))
 		case strings.EqualFold(raw, "N"):
 			first = vcardFirstName(value)
 		case strings.EqualFold(raw, "TEL"):
@@ -228,41 +234,47 @@ func (b *blk) contactOf() sharedContact {
 	}
 	d := b.decoded()
 	c := parseVcard(string(d.Content.Contact.Vcard), string(d.Content.Contact.DisplayName))
+	// Show the actual destination of Chat and Add, even for a card
+	// whose TEL and WAID disagree. Keep local numbers as written.
+	if c.account != "" {
+		c.number = format.Phone(c.account)
+	}
+	if c.name == "" {
+		c.name = i18n.T("Contact")
+	}
 	contacts.m[id] = contactEnt{b.m.Gen(), c}
 	return c
 }
 
-const (
-	contactButtonGap = 8.0
-	contactMaxName   = 2
-)
-
 type contactGeom struct {
-	w, nameH, rowH, h, col float32
-	chatW, addW            float32
-	addShown               bool
+	w, h, avatar, nameH, numberH, identityH, copyW, textW float32
 }
 
 func (b *blk) contactGeom(c *sharedContact, maxW float32) (g contactGeom) {
-	g.col = b.pt(noteIconW + noteGap)
-	g.w = min(b.pt(250), maxW)
-	_, g.nameH, _ = b.wrapSize(base.StrBytes(c.name), fBold, g.w-g.col, contactMaxName)
+	g.w = min(b.pt(260), maxW)
+	if g.w >= b.pt(184) {
+		g.avatar = b.pt(36)
+	}
+	if c.ok {
+		g.copyW = b.pt(28)
+	}
+	g.textW = g.w - g.copyW
+	if g.avatar > 0 {
+		g.textW -= g.avatar + b.pt(8)
+	}
+	_, g.nameH, _ = b.wrapSize(base.StrBytes(c.name), fBold, g.textW, 2)
 	g.nameH = max(g.nameH, b.lineH(fBold))
-	g.h = g.nameH
-	sz := &b.r.Sizes[theme.SizeSmall]
-	switch {
-	case c.account != "":
-		g.rowH = theme.Snap(sz.Height)
-		g.chatW = b.widthSized(i18n.T("Chat"), sz) + 2*sz.PadX
-		g.h += b.pt(5) + g.rowH
-	case c.ok:
-		g.rowH = b.lineH(fCallout)
-		g.h += b.pt(5) + g.rowH
+	if c.ok {
+		_, g.numberH, _ = b.wrapSize(base.StrBytes(c.number), fCallout, g.textW, 2)
+		g.numberH = max(g.numberH, b.lineH(fCallout))
+	}
+	g.identityH = max(g.avatar, g.nameH+g.numberH)
+	g.h = g.identityH
+	if c.account != "" {
+		g.h += b.pt(8) + theme.Snap(b.r.Sizes[theme.SizeRegular].Height)
 	}
 	return g
 }
-
-func (b *blk) widthSized(s string, sz *theme.SizeSpec) float32 { return b.k.TextWidth(sz.Font.Font, s) }
 
 func (b *blk) contactSize(maxW float32) (w, h float32) {
 	c := b.contactOf()
@@ -276,29 +288,63 @@ var contactSeq uint64 = 1 << 40
 func (b *blk) contactBuild(r screen.Rect) {
 	c := b.contactOf()
 	g := b.contactGeom(&c, r.W)
-	b.icon(icPerson, b.accent(), 0, 0, b.pt(noteIconW), b.lineH(fBold))
-	b.wrapped(1, base.StrBytes(c.name), fBold, b.ink(), g.col, 0, r.W-g.col, g.nameH, contactMaxName)
-	y := g.nameH + b.pt(5)
-	switch {
-	case c.account != "":
-		jid := b.c.Fmt().Str(c.account).Str("@s.whatsapp.net").Bytes()
-		sz := &b.r.Sizes[theme.SizeSmall]
-		b.c.NextPos(g.col, y)
-		b.c.NextFlags(base.Floating)
-		if rexui.Button(b.k, i18n.T("Chat"), rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeSmall}).Clicked {
-			b.startChat(jid, c.name)
+	k, ctx := b.k, b.c
+	ctx.NextAxis(ui.AxisX)
+	ctx.NextCross(ui.CrossCenter)
+	ctx.Push(b.sub(1, 0, 0, r.W, g.identityH, 0))
+	if g.avatar > 0 {
+		rexui.Avatar(k, c.name, rexui.AvatarOpts{Size: 36})
+		ctx.NextSize(ui.Px(b.pt(8)), ui.Px(1))
+		ctx.Box(0, "avatar gap")
+	}
+	ctx.NextSize(ui.Pct(1), ui.Px(g.nameH+g.numberH))
+	ctx.Push(ctx.Box(0, "details"))
+	b.wrapped(2, base.StrBytes(c.name), fBold, b.ink(), 0, 0, g.textW, g.nameH, 2)
+	if c.ok {
+		b.wrapped(3, base.StrBytes(c.number), fCallout, b.dim(), 0, g.nameH, g.textW, g.numberH, 2)
+	}
+	ctx.Pop()
+	if c.ok {
+		p := k.PressState(i18n.T("Copy number"), base.HoverOn)
+		ctx.NextRadius(g.copyW / 2)
+		ctx.NextBG(theme.WithAlpha(b.ink(), 0.08*p.Hot))
+		k.BeginPress(&p, ui.RoleButton, ui.Px(g.copyW), ui.Px(g.copyW), ui.DrawBackground, nil)
+		ctx.NextCenter()
+		flags, glyph := b.icons().Prepare(ctx, icCopy, b.dim())
+		ctx.BoxKeyed(flags, b.kn(4), glyph)
+		clicked := b.endHit(&p, g.copyW/2).Clicked
+		rexui.Tooltip(k, p.ID, p.Name)
+		if clicked && ctx.ClipboardSet != nil {
+			number := c.number
+			if c.account != "" {
+				number = "+" + c.account
+			}
+			ctx.ClipboardSet([]byte(number))
+			b.e.S.Toast([]byte(i18n.T("Copied")), false)
 		}
-		if b.a != nil && b.a.Model.Contacts.Find(jid) < 0 {
-			b.c.NextPos(g.col+g.chatW+b.pt(contactButtonGap), y)
-			b.c.NextFlags(base.Floating)
-			if rexui.Button(b.k, i18n.T("Add"), rexui.ButtonOpts{Size: theme.SizeSmall}).Clicked {
+	}
+	ctx.Pop()
+	if c.account == "" {
+		return
+	}
+	jid := ctx.Fmt().Str(c.account).Str("@s.whatsapp.net").Bytes()
+	ctx.NextAxis(ui.AxisX)
+	ctx.NextGap(b.pt(8))
+	ctx.Push(b.sub(5, 0, g.identityH+b.pt(8), r.W, g.h-g.identityH-b.pt(8), 0))
+	k.NextWidth(ui.Pct(1))
+	if rexui.Button(k, i18n.T("Chat"), rexui.ButtonOpts{Variant: rexui.ButtonPrimary}).Clicked {
+		b.startChat(jid, c.name)
+	}
+	if b.a != nil {
+		contacts := &b.a.Model.Contacts
+		if idx := contacts.Find(jid); idx < 0 || len(contacts.At(idx).FullName()) == 0 {
+			k.NextWidth(ui.Pct(1))
+			if rexui.Button(k, i18n.T("Add"), rexui.ButtonOpts{}).Clicked {
 				b.addContact(c.account, c.name, c.firstName)
 			}
 		}
-		_ = sz
-	case c.ok:
-		b.labelB(base.StrBytes(c.number), fCallout, b.dim(), g.col, y, r.W-g.col)
 	}
+	ctx.Pop()
 }
 
 // startChat opens the conversation with jid, asking the core to make it when

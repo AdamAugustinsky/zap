@@ -3,8 +3,8 @@
 	"framework": {
 		"module": "gonativeui",
 		"repository": "https://github.com/AdamAugustinsky/go-native-ui",
-		"commit": "93424973e0c70cf6c8b6a75fbe2e749e7da2cf07",
-		"tree": "7eeca4e814c6f30cd609ed0b3e7609098617e228"
+		"commit": "b1f4ce9d52b280cc664b8e953492067685377533",
+		"tree": "493929a834e8d34a7ec31829c1e8f2f210075518"
 	},
 	"ghostty": {"status": "absent"},
 	"shaders": {"artifact": "metallib", "metallib_sha256": "7557d3acb0c56dfb0d08ad4f05a964af1a5c11d60a9d0cab8baa3d0d483bfd9b"},

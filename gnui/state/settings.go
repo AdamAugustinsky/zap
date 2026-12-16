@@ -171,7 +171,7 @@ type EmojiCount struct {
 }
 
 // SettingsVersion is the settings file's format (zf:src/settings.rs:620).
-const SettingsVersion = 1
+const SettingsVersion = 2
 
 // Settings are the process-wide settings (zf:src/settings.rs:413).
 type Settings struct {
@@ -181,7 +181,7 @@ type Settings struct {
 	InterfaceLanguage []byte // a locale's code ("de"), "" for the system's
 	CustomTheme       []byte // a theme file's name, "" for none
 	Zoom              float32
-	SidebarWidth      float32 // points
+	SidebarWidth      float32 // points, zero follows the window width
 	SearchPaneWidth   float32
 	InfoPaneWidth     float32
 	EnterSends        bool
@@ -241,7 +241,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Version: SettingsVersion, Theme: ThemeDark, Font: FontSystem, Zoom: 1,
-		SidebarWidth: 300, SearchPaneWidth: 380, InfoPaneWidth: 380,
+		SearchPaneWidth: 380, InfoPaneWidth: 380,
 		EnterSends: true, ShowWallpaper: true, Transparency: true,
 		KeepRunning: true, Notifications: true, NotificationText: true,
 		MessageSound: SoundChoice{Sound: SoundReceive}, MentionSound: SoundChoice{Sound: SoundAlert},

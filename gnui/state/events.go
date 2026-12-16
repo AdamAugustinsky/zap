@@ -296,6 +296,13 @@ func (s *State) sendRefused(a *Account, r *abi.EventSendRefused, live bool) {
 	if c, ok := a.Model.Chats.Get(a.Open); live && ok && bytes.Equal(c.ID(), r.Chat) {
 		open = true
 	}
+	if r.Unsent.Tag == abi.UnsentTagContact && open && !s.Dialog.Open() && !s.Lock.Locked {
+		// Recover only the selection. The picker revalidates the saved
+		// entry and waits for a new confirmation before sending.
+		d := Dialog{Kind: DialogShareContact, Chat: a.Open, Account: a.Index}
+		d.IDs.Add([]byte(string(r.Unsent.Contact.Phone) + "@s.whatsapp.net"))
+		s.OpenDialog(d)
+	}
 	if r.Unsent.Tag == abi.UnsentTagLocation && open && !s.Dialog.Open() {
 		s.OpenDialog(Dialog{Kind: DialogSendLocation, Chat: a.Open, Text: text})
 		text = nil

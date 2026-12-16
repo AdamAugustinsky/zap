@@ -340,6 +340,10 @@ type Staged struct {
 	Kind StagedKind
 	Path []byte // the file; empty for a pasted picture
 	Name string
+	// Optional size for the file preview. A pending lookup travels with the
+	// staged item across panes and parked drafts, never delaying Send.
+	Size       int64
+	SizeLookup <-chan int64
 	// A picture's size and straight-alpha RGBA pixels, once read.
 	W, H   uint32
 	Blob   abi.BlobRef

@@ -45,6 +45,7 @@ type Screen struct {
 
 	fwd     forward
 	chat    newChat
+	share   contactShare
 	contact newContact
 	pair    pairing
 	unlock  unlock
@@ -143,7 +144,7 @@ func width(k state.DialogKind, window float32) float32 {
 		return shortcutsWidth(window)
 	case state.DialogLabels:
 		return 460
-	case state.DialogNewChat, state.DialogNewContact, state.DialogCreatePoll:
+	case state.DialogNewChat, state.DialogNewContact, state.DialogCreatePoll, state.DialogShareContact:
 		return min(420, window-32)
 	case state.DialogForward, state.DialogSendLocation, state.DialogStickerPack:
 		return 420
@@ -234,6 +235,10 @@ func (s *Screen) reset(e *screen.Env, a *state.Account) {
 	case state.DialogNewChat:
 		s.chat.reset()
 		s.title = i18n.T("New chat")
+	case state.DialogShareContact:
+		s.chat.reset()
+		s.share.reset(a, d)
+		s.title = i18n.T("Share contact")
 	case state.DialogNewContact:
 		s.contact.reset(e)
 		s.title = i18n.T("New contact")
@@ -281,6 +286,8 @@ func (s *Screen) body(e *screen.Env, a *state.Account, dl *rexui.Dialog) {
 		s.about(e, dl)
 	case state.DialogNewChat:
 		s.newChat(e, a, dl)
+	case state.DialogShareContact:
+		s.shareContact(e, a, dl)
 	case state.DialogNewContact:
 		s.newContact(e, a, dl)
 	case state.DialogPairWithPhone:

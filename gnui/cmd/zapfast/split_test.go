@@ -443,3 +443,30 @@ func TestASpacesOwnAppearance(t *testing.T) {
 		t.Error("the account's space did not go back to the app's dark")
 	}
 }
+
+// One open tab is enough to choose a second chat. At 960 pt a labeled
+// sidebar would squeeze the second pane out of the layout.
+func TestSidebarSplitPickerAndAISettings(t *testing.T) {
+	f := fake.New(nil)
+	linked(f)
+	r := newRigSized(t, f, 960, 720)
+	r.Frames(3)
+	r.open(adaJID)
+	a := r.s.Acct()
+	r.Play(widgettest.Click(ui.RoleButton, "Split view"), widgettest.Idle(3), widgettest.Type("grace"), widgettest.Idle(2), widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(4))
+	if len(a.Panes()) != 2 || r.openName() != "Grace Hopper" || len(allNodes(r, ui.RoleTextField, "Message")) != 2 {
+		t.Fatalf("expected two visible composers with Grace active, got %v, %q", a.Panes(), r.openName())
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Close the split"), widgettest.Idle(4))
+	if a.SplitOn() || len(a.ChatTabs()) != 2 || r.s.Panes.ListHidden {
+		t.Fatal("ending split should keep both tabs and restore the list")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Split with the next tab"), widgettest.Idle(4))
+	if len(allNodes(r, ui.RoleTextField, "Message")) != 2 {
+		t.Fatal("tab strip did not restore the split")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(2))
+	if r.s.Page != state.PageAI || r.s.AIChat != 0 || !a.SplitOn() || r.s.Settings.AIAccess || len(a.Settings.AI) > 0 {
+		t.Fatal("expected settings navigation without granting access")
+	}
+}

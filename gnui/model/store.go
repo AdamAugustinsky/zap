@@ -147,7 +147,7 @@ func (s *Store) Event(e *abi.Event) {
 	// A participant can be named by a contact or by their direct chat. Our
 	// own identity determines which participants the title omits.
 	switch e.Tag {
-	case abi.EventTagChats, abi.EventTagChatUpdated, abi.EventTagChatRemoved, abi.EventTagContacts, abi.EventTagMe:
+	case abi.EventTagChats, abi.EventTagChatRemoved, abi.EventTagContacts, abi.EventTagMe:
 		clear(s.groupTitles)
 	}
 	if int(e.Tag) < numTags && answered(e.Tag) {
@@ -164,7 +164,14 @@ func (s *Store) Event(e *abi.Event) {
 	case abi.EventTagChats:
 		s.Chats.chunk(&e.Chats)
 	case abi.EventTagChatUpdated:
-		s.Chats.upsert(&e.ChatUpdated.Chat)
+		before := s.Chats.NamesGen()
+		ref := s.Chats.upsert(&e.ChatUpdated.Chat)
+		if before != s.Chats.NamesGen() {
+			clear(s.groupTitles)
+		} else {
+			// Only this group's own membership could have changed.
+			delete(s.groupTitles, ref)
+		}
 	case abi.EventTagChatRemoved:
 		s.forgetChat(e.ChatRemoved.Chat)
 	case abi.EventTagChatCleared:
@@ -704,11 +711,9 @@ func (s *Store) setTyping(t *abi.EventTyping) {
 		s.tseq++
 		r.chat, r.n, r.at, r.seq = ref, uint8(copy(r.sender[:], t.Sender)), now, s.tseq
 	}
+	// Typing is read directly by visible rows, tabs and conversations.
+	// It doesn't change a stored chat or its position in a filtered list.
 	s.tgen++
-	if c, ok := s.Chats.Get(ref); ok {
-		c.r().gen++
-		s.Chats.gen++
-	}
 }
 
 // Typing reports who is typing in the chat: the first of them (Typers'

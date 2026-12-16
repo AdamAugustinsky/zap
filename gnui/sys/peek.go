@@ -25,7 +25,7 @@ const (
 )
 
 // dockPeekMax is how many unread chats the Dock's menu lists.
-const dockPeekMax = 5
+const dockPeekMax = state.PeekLimit
 
 // peekKey is the global shortcut's ID, and peekChord the shortcut: ⌃⌥Z
 // ("Zap"), which no system shortcut holds.
@@ -38,6 +38,7 @@ type peekState struct {
 	// whether it may name them. The menu is made again when it changes.
 	key   []peekItem
 	named bool
+	lang  i18n.Locale
 	made  bool
 	refs  []state.PeekRef // the chats of the menu's commands, in order
 	scan  []state.PeekRef
@@ -48,9 +49,14 @@ type peekState struct {
 }
 
 type peekItem struct {
-	acct *state.Account
-	ref  model.ChatRef
-	gen  uint32
+	state.PeekRef
+	serial              uint64
+	names, contacts, me uint32
+}
+
+func itemKey(r state.PeekRef) peekItem {
+	m := r.Acct.Model
+	return peekItem{r, r.Acct.Serial, m.Chats.NamesGen(), m.Contacts.Gen(), m.Me.Gen()}
 }
 
 // startPeek registers the global shortcut. Another app holding it leaves
@@ -122,15 +128,19 @@ func (y *System) syncDockMenu(s *state.State) {
 		return
 	}
 	named := s.Settings.NotificationText && !s.Lock.Locked
+	lang := i18n.Current()
+	clear(y.p.scan)
 	y.p.scan = s.UnreadToPeek(y.p.scan, dockPeekMax)
-	if y.p.made && named == y.p.named && sameItems(y.p.key, y.p.scan) {
+	if y.p.made && named == y.p.named && lang == y.p.lang && sameItems(y.p.key, y.p.scan) {
 		return
 	}
-	y.p.made, y.p.named = true, named
+	y.p.made, y.p.named, y.p.lang = true, named, lang
+	clear(y.p.key)
 	y.p.key = y.p.key[:0]
 	for _, r := range y.p.scan {
-		y.p.key = append(y.p.key, peekItem{acct: r.Acct, ref: r.Ref, gen: r.Acct.Model.Chats.Gen()})
+		y.p.key = append(y.p.key, itemKey(r))
 	}
+	clear(y.p.refs)
 	y.p.refs = append(y.p.refs[:0], y.p.scan...)
 	m, err := dockMenu(s, y.p.refs, named)
 	if err != nil {
@@ -147,7 +157,7 @@ func sameItems(key []peekItem, refs []state.PeekRef) bool {
 		return false
 	}
 	for i, r := range refs {
-		if key[i].acct != r.Acct || key[i].ref != r.Ref || key[i].gen != r.Acct.Model.Chats.Gen() {
+		if key[i] != itemKey(r) {
 			return false
 		}
 	}

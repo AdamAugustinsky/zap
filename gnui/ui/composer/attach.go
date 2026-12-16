@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"gonativeui/app"
+	"gonativeui/img"
 	"gonativeui/platform"
 	"gonativeui/rexui"
 	"gonativeui/theme"
@@ -37,7 +38,9 @@ func (s *Screen) canStage(e *screen.Env) bool {
 // newStaged is a file attachment of kind with a fresh ID.
 func (s *Screen) newStaged(kind state.StagedKind, path []byte) state.Staged {
 	s.nextID++
-	return state.Staged{ID: s.nextID, Kind: kind, Path: append([]byte(nil), path...), Name: filepath.Base(string(path))}
+	st := state.Staged{ID: s.nextID, Kind: kind, Path: append([]byte(nil), path...), Name: filepath.Base(string(path))}
+	s.inspectFile(&st)
+	return st
 }
 
 // stage adds attachments of kind to the composer.
@@ -196,6 +199,11 @@ func (s *Screen) stagePNG(e *screen.Env, data []byte) {
 	s.nextID++
 	id := s.nextID
 	e.S.Staged = append(e.S.Staged, state.Staged{ID: id, Kind: state.StagedPicture, Name: i18n.T("Photo")})
+	// The cache copies the encoded thumbnail source. For very large
+	// clipboard images keep only the copy needed for sending.
+	if cache := e.K.Images(); cache != nil && len(data) <= 8<<20 {
+		cache.Request(s.previewKey(e, id), img.Bytes(data))
+	}
 	s.readPNG(e, id, append([]byte(nil), data...))
 	s.st.Focus(e.K.Kit)
 	e.S.Touch()
@@ -270,10 +278,10 @@ func (s *Screen) pictureRead(p picture) {
 }
 
 // The plus menu (zf:src/ui/conversation.rs:2009).
-var toolNames = [4]string{"Send files", "Send as document", "Send location", "Create poll"}
+var toolNames = [...]string{"Send files", "Send as document", "Send location", "Create poll", "Share contact"}
 
 // toolLabels are the plus menu's items in the interface language.
-func toolLabels(dst *[4]string) {
+func toolLabels(dst *[len(toolNames)]string) {
 	for i, n := range toolNames {
 		dst[i] = i18n.T(n)
 	}
@@ -291,6 +299,8 @@ func (s *Screen) tool(e *screen.Env, a *state.Account, ch model.Chat, i int) {
 		e.S.OpenDialog(state.Dialog{Kind: state.DialogSendLocation, Chat: ch.Ref()})
 	case 3:
 		e.S.OpenDialog(state.Dialog{Kind: state.DialogCreatePoll, Chat: ch.Ref()})
+	case 4:
+		e.S.OpenDialog(state.Dialog{Kind: state.DialogShareContact, Chat: ch.Ref(), Account: a.Index})
 	}
 	e.S.Touch()
 }
@@ -338,7 +348,7 @@ func (d *dropState) build(s *Screen, e *screen.Env, r screen.Rect, ch model.Chat
 	if d.key == 0 {
 		d.key = ui.HashString(0, "zapfast composer drop"+s.name)
 	}
-	top := theme.Snap(k.Theme().Window.Toolbars[theme.ToolbarRex].Height)
+	top := theme.Snap(k.Theme().Window.Toolbars[theme.ToolbarUnified].Height)
 	theme.At(c, r.X, top, r.W, r.Y+r.H-top)
 	c.NextAxis(ui.AxisY)
 	c.NextCross(ui.CrossCenter)

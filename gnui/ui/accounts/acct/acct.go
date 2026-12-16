@@ -72,18 +72,7 @@ func Remove(s *state.State, a *state.Account) { s.RemoveAccount(a.Index) }
 // noise: unarchived, unmuted, unlocked (zf:src/account.rs unread_chat_count;
 // WhatsApp counts chats here, not the messages inside them).
 func Unread(a *state.Account, now int64) int {
-	n := 0
-	chats := &a.Model.Chats
-	for _, ref := range chats.Order() {
-		c := chats.At(ref)
-		if c.Archived() || c.Locked() || c.Muted(now) {
-			continue
-		}
-		if c.Unread() > 0 || c.MarkedUnread() {
-			n++
-		}
-	}
-	return n
+	return a.UnreadChats(now)
 }
 
 // UnreadElsewhere is the unread chats of the accounts that are not on screen,

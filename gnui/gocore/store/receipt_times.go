@@ -10,9 +10,6 @@ import (
 // ReceiptAt persists the independently observed stage and never expands the
 // original group audience. Older/replayed observations keep the earliest time.
 func (s *Archive) ReceiptAt(chat, id, sender string, status int, timestamp int64, group bool) (int, bool, error) {
-	if status < 0 || status > 3 || timestamp < 0 || sender == "" {
-		return 0, false, errors.New("invalid receipt observation")
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -20,6 +17,69 @@ func (s *Archive) ReceiptAt(chat, id, sender string, status int, timestamp int64
 		return 0, false, err
 	}
 	defer tx.Rollback()
+	level, known, err := recordReceipt(tx, chat, id, sender, status, timestamp, group)
+	if err != nil || !known {
+		return 0, false, err
+	}
+	return level, true, tx.Commit()
+}
+
+// ApplyReceipt records a live observation and advances our message's ticks
+// in the same transaction. It returns the message for display (without the
+// raw protobuf), even when only a receipt time changed. An unknown message
+// or recipient returns false so the caller can hold the receipt for later.
+func (s *Archive) ApplyReceipt(chat, id, sender string, status int, timestamp int64, group bool) (Message, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Message{}, false, err
+	}
+	defer tx.Rollback()
+	level, known, err := recordReceipt(tx, chat, id, sender, status, timestamp, group)
+	if err != nil || !known {
+		return Message{}, false, err
+	}
+	m, err := scanMessage(tx.QueryRow("SELECT payload,NULL FROM messages WHERE chat=? AND id=?", chat, id))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !m.FromMe {
+		return Message{}, false, nil
+	}
+	if err != nil {
+		return Message{}, false, err
+	}
+	// Only delivery changed. Keep the original row, search tokens, links,
+	// mentions, stars and protocol bytes in place.
+	names := [...]string{"sent", "delivered", "read", "played"}
+	rank := map[string]int{"pending": -1, "failed": -1, "sent": 0, "delivered": 1, "read": 2, "played": 3}
+	if level > rank[m.Status] {
+		if level >= len(names) {
+			return Message{}, false, errors.New("invalid stored receipt level")
+		}
+		m.Status = names[level]
+		data, err := encode(m)
+		if err != nil {
+			return Message{}, false, err
+		}
+		if _, err = tx.Exec("UPDATE messages SET payload=? WHERE chat=? AND id=?", data, chat, id); err != nil {
+			return Message{}, false, err
+		}
+		if _, err = tx.Exec("UPDATE message_flags SET status=? WHERE chat=? AND id=?", m.Status, chat, id); err != nil {
+			return Message{}, false, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return Message{}, false, err
+	}
+	return m, true, nil
+}
+
+// An archive import can record the original audience's observations
+// separately from the status imported with the message.
+func recordReceipt(tx *sql.Tx, chat, id, sender string, status int, timestamp int64, group bool) (int, bool, error) {
+	if status < 0 || status > 3 || timestamp < 0 || sender == "" {
+		return 0, false, errors.New("invalid receipt observation")
+	}
+	var err error
 	// A group message of ours whose audience was never saved (sent from
 	// the phone while the members were unknown) keeps each receipt for its
 	// info, but no partial set of readers can move its ticks
@@ -74,7 +134,7 @@ func (s *Archive) ReceiptAt(chat, id, sender string, status int, timestamp int64
 	}
 	level := status
 	if blind {
-		return 0, true, tx.Commit()
+		return 0, true, nil
 	}
 	if group {
 		err = tx.QueryRow("SELECT MIN(status) FROM receipts WHERE chat=? AND id=?", chat, id).Scan(&level)
@@ -84,7 +144,7 @@ func (s *Archive) ReceiptAt(chat, id, sender string, status int, timestamp int64
 	if err != nil {
 		return 0, false, err
 	}
-	return level, true, tx.Commit()
+	return level, true, nil
 }
 
 func storeReceiptTimes(tx *sql.Tx, chat, id string, r MessageReceipt) error {

@@ -24,7 +24,8 @@ func unreadRig(t *testing.T) *rig {
 			}}
 		}))
 	r := newRig(t, f)
-	r.Play(widgettest.Click(ui.RoleCheckbox, "Unread"), widgettest.Idle(3))
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleCheckbox, "Unread"), widgettest.Idle(3))
 	return r
 }
 

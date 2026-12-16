@@ -50,6 +50,7 @@ func NewImages(a *app.App, k *widget.Kit, tune func(o *img.Options)) *img.Cache 
 		tune(&o)
 	}
 	c := img.NewCache(o)
+	a.SetHiddenTrim(c.TrimCold)
 	k.SetImages(c)
 	return c
 }

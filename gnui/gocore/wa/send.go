@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"zapfast/abi"
+	"zapfast/gocore"
 	"zapfast/gocore/av"
 	"zapfast/gocore/store"
 )
@@ -302,6 +303,19 @@ func (e *Engine) sendText(c *abi.CommandSendText) {
 	}
 	p := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
 	withContext(p, ctx, e.mentioned(strs(c.Mentions)))
+	e.outgoing(string(c.Chat), j, p, nil)
+}
+
+func (e *Engine) sendContact(c *abi.CommandSendContact) {
+	j, _, ok := e.ready(c.Chat, false, abi.ReplyTarget{}, func(*recordBlobs) abi.Unsent {
+		return abi.Unsent{Tag: abi.UnsentTagContact, Contact: abi.UnsentContact{Phone: c.Phone}}
+	})
+	if !ok {
+		return
+	}
+	p := &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
+		DisplayName: proto.String(string(c.Name)), Vcard: proto.String(gocore.ContactCard(c)),
+	}}
 	e.outgoing(string(c.Chat), j, p, nil)
 }
 

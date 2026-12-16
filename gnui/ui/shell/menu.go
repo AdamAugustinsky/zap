@@ -361,8 +361,7 @@ func (sh *Shell) Commands(e *screen.Env) {
 		s.Page = state.PageChats
 		a.SetMode(state.ListChats)
 		s.Req.FocusSearch = true
-		s.Panes.ListHidden = false
-		s.Touch()
+		sh.showList(true)
 	}
 	if k.Command(CmdChats) {
 		s.Page = state.PageChats
@@ -402,7 +401,7 @@ func (sh *Shell) Commands(e *screen.Env) {
 		CmdFocusComposer, CmdPrevChat, CmdNextChat, CmdPrevChatWA, CmdNextChatWA, CmdJumpToBottom, CmdArchive} {
 		sh.model.SetEnabled(id, showChats)
 	}
-	sh.model.SetChecked(CmdToggleSidebar, showChats && !s.Panes.ListHidden)
+	sh.model.SetChecked(CmdToggleSidebar, showChats && !sh.listHidden())
 }
 
 // chatCommands act on the visible conversation or its layout. While
@@ -411,8 +410,7 @@ func (sh *Shell) chatCommands(e *screen.Env, a *state.Account, busy bool) {
 	k, s := e.K, sh.S
 	sh.noChatPaste(e, a)
 	if k.Command(CmdToggleSidebar) {
-		s.Panes.ListHidden = !s.Panes.ListHidden
-		s.Touch()
+		sh.showList(sh.listHidden())
 	}
 	if k.Command(CmdSplit) {
 		sh.splitWithTab(a)

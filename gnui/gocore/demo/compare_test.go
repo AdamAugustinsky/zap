@@ -619,6 +619,11 @@ func TestSendAnswersEveryCommandAsZfcoresDoes(t *testing.T) {
 		if tag == abi.CommandTagDemoPanic {
 			continue // poisons the core: TestDemoPanic
 		}
+		if tag == abi.CommandTagSendContact {
+			// No Rust record for this Go-only command. Its answer is
+			// exercised by TestEveryAnsweredCommandProducesEvents.
+			continue
+		}
 		cmd, ref, named := sampleCommand(t, g.c, tag)
 		err := g.c.Send(cmd)
 		var answer string

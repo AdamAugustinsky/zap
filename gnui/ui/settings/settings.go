@@ -15,6 +15,7 @@ import (
 	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -112,7 +113,7 @@ func (s *Screen) Config(st *state.State) app.WindowConfig {
 	return cfg
 }
 
-const toolbarStyle = theme.ToolbarRex
+const toolbarStyle = theme.ToolbarUnified
 
 // setWindowTitle titles a window; tests replace it.
 var setWindowTitle = (*app.Win).SetTitle
@@ -147,7 +148,7 @@ func (s *Screen) Init(e *screen.Env) error {
 		secSystem + 1: "settings", secUpdates + 1: "download", secAccount + 1: "user",
 		secFiles + 1: "folder", secAbout + 1: "info",
 	} {
-		s.sectionGlyphs[i] = rexui.Sym(e.K.AddIcon(icon.Lucide(name).Size(16)))
+		s.sectionGlyphs[i] = rexui.Sym(e.K.AddIcon(ztheme.SidebarIcon(name)))
 	}
 	s.sections.Sel = 1          // All settings
 	for _, in := range s.acct { // the window measures the cache each time it opens
@@ -202,22 +203,29 @@ func (s *Screen) Build(e *screen.Env) {
 		s.ask(e, a)
 	}
 	e.Begin(screen.Rect{W: W, H: H}, "Settings")
-	c.NextBG(r.Colors[theme.ControlBackground])
 	theme.At(c, 0, 0, W, H)
-	c.Push(c.Box(base.Floating|ui.DrawBackground, "window"))
+	c.Push(c.Box(base.Floating, "window"))
+	var side float32
+	if W >= e.Pt(656) {
+		side = e.Pt(168)
+	}
 	tbH := theme.Snap(r.Window.Toolbars[toolbarStyle].Height)
 	k := e.K.Kit
 	k.NextGap(0)
 	k.BeginContainer(ui.AxisX, ui.CrossStart, "settings panes", ui.Px(W), ui.Px(H), 0)
 	filter := secID(numSections) // compact windows keep the whole form
-	if W >= e.Pt(656) {
-		side := e.Pt(168)
+	if side > 0 {
 		filter = s.categories(e, side, H, tbH)
 		W -= side
 	}
+	// Keep the sidebar clear for its native material. The opaque form
+	// background belongs to the scroll view's parent, behind its controls.
+	c.NextBG(r.Colors[theme.ControlBackground])
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "form pane", ui.Px(W), ui.Px(H), ui.DrawBackground)
 	s.mainPage(e, W, H, tbH, filter)
 	k.EndContainer()
-	s.toolbar(e, tbH)
+	k.EndContainer()
+	s.toolbar(e, side)
 	c.Pop()
 	e.End()
 	s.keys(e)
@@ -286,12 +294,14 @@ func (s *Screen) keys(e *screen.Env) {
 }
 
 // toolbar is the window's band: the title and the search field.
-func (s *Screen) toolbar(e *screen.Env, tbH float32) {
+func (s *Screen) toolbar(e *screen.Env, side float32) {
 	k := e.K.Kit
 	title := i18n.T("Settings")
-	r := k.Theme()
 	tb := rexui.BeginToolbar(k, "Toolbar", rexui.ToolbarOpts{Style: toolbarStyle, Title: title, ContentEdge: true,
-		Traffic: traffic, BandFill: r.Colors[theme.ControlBackground]})
+		Traffic: traffic, Panes: [2]float32{side, 0}})
+	if side > 0 {
+		tb.NextPane()
+	}
 	tb.Title()
 	tb.Flexible()
 	was := s.query.Len()
@@ -348,7 +358,10 @@ func (s *Screen) categories(e *screen.Env, width, height, top float32) secID {
 	}
 	k := e.K.Kit
 	k.NextSize(ui.Px(width), ui.Px(height))
+	materials := k.Materials
+	k.Materials = materials && e.S.Settings.Transparency && len(e.S.Settings.CustomTheme) == 0
 	choice := rexui.Sidebar(k, i18n.T("Settings"), &s.sections, items, rexui.SidebarOpts{Top: top, Pad: 12})
+	k.Materials = materials
 	if choice.Changed {
 		if s.query.Len() > 0 {
 			s.query.Reset()

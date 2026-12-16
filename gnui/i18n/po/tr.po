@@ -5538,3 +5538,30 @@ msgstr "Yapay zekâ erişimi tüm sohbetler için kapalı."
 #: gnui (AI access)
 msgid "Choose an agent in AI settings."
 msgstr "Yapay zekâ ayarlarından bir ajan seçin."
+
+msgid "Chat filters"
+msgstr "Sohbet filtreleri"
+
+msgid "Split view"
+msgstr "Bölünmüş görünüm"
+
+msgid "Add to split"
+msgstr "Bölünmüş görünüme ekle"
+
+msgid "Choose the first chat"
+msgstr "İlk sohbeti seç"
+
+msgid "Open beside {chat}"
+msgstr "{chat} yanında aç"
+
+msgid "No other chats available"
+msgstr "Başka sohbet yok"
+
+msgid "Float chat"
+msgstr "Kayan sohbet"
+
+msgid "Share contact"
+msgstr "Kişi paylaş"
+
+msgid "Send to {chat}"
+msgstr "Şuna gönder: {chat}"

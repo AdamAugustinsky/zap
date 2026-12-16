@@ -198,6 +198,23 @@ func contains(s, sub string) bool {
 	return false
 }
 
+func TestCollapseAndReopenActiveFilter(t *testing.T) {
+	r := newRig(t)
+	un := chat("1", "Ada", 30)
+	un.Unread = 2
+	r.chats(un, chat("2", "Grace", 20))
+	r.Play(widgettest.Click(ui.RoleCheckbox, "Unread"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2))
+	if r.has(ui.RoleCheckbox, "Unread") || !r.has(ui.RoleLabel, "Unread") || !slices.Equal(r.rows(), []string{"Ada"}) {
+		t.Fatal("collapsed filters should retain and identify the active filter")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleCheckbox, "All"), widgettest.Idle(2))
+	if len(r.rows()) != 2 {
+		t.Fatal("reopened filters should allow returning to all chats")
+	}
+}
+
 func TestChipsFilterAndSecondClickReturnsToAll(t *testing.T) {
 	r := newRig(t)
 	un := chat("1", "Ada", 30)
