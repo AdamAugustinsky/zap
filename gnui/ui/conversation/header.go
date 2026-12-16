@@ -143,7 +143,7 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	c.Pop()
 	c.Pop()
-	if c.Signal(hdr).Clicked {
+	if c.TitlebarClick(hdr) {
 		e.S.Panes.SetInfo(ch.ID())
 		e.S.Touch()
 	}

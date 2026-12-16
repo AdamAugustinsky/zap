@@ -500,6 +500,28 @@ func TestHeader(t *testing.T) {
 	}
 }
 
+// Starting on the title and returning to it before mouse-up used to
+// open Details, even after moving far enough to drag the window.
+func TestDragChatTitleMovesWindowWithoutOpeningInfo(t *testing.T) {
+	for _, tc := range []struct{ chat, name string }{{ada, "Ada Lovelace"}, {group, "Engines"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.open(tc.chat, msg(tc.chat, "h1", base0, false, "hi"))
+			b := r.Must(ui.RoleButton, tc.name).Bounds
+			x, y := (b[0]+b[2])/2, (b[1]+b[3])/2
+			r.Play(widgettest.Down(ui.RoleButton, tc.name), widgettest.Idle(5),
+				widgettest.MoveTo(x+18, y), widgettest.MoveTo(x, y), widgettest.Up())
+			if got := r.Context().TakeWindowAction(); got != ui.ActionDrag || r.s.Panes.Pane != state.PaneNone {
+				t.Fatalf("drag requested action %v and opened pane %v", got, r.s.Panes.Pane)
+			}
+			r.Play(widgettest.Down(ui.RoleButton, tc.name), widgettest.MoveTo(x+1, y), widgettest.Up())
+			if got := r.Context().TakeWindowAction(); got != ui.ActionNone || r.s.Panes.Pane != state.PaneInfo {
+				t.Fatalf("click requested action %v and opened pane %v", got, r.s.Panes.Pane)
+			}
+		})
+	}
+}
+
 // A compact pane still has an actionable title and all five controls.
 func TestCompactHeaderKeepsItsActions(t *testing.T) {
 	r := newRigSized(t, 760, 720)

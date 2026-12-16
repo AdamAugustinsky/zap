@@ -106,6 +106,40 @@ func TestANarrowWindowSlidesBetweenTheListAndTheChat(t *testing.T) {
 	}
 }
 
+// AppKit consumes a drag region's initial mouse-down before the UI sees
+// it. Check the topmost region, including buttons over the draggable band.
+func TestTopBarDragRegions(t *testing.T) {
+	r, _ := keyRig(t)
+	r.open(adaJID)
+	check := func(name string, x, y float32, want bool) {
+		t.Helper()
+		_, regions := r.Context().FramePointerRegions()
+		for i := len(regions) - 1; i >= 0; i-- {
+			b := regions[i].Rect
+			if x >= b[0] && x < b[2] && y >= b[1] && y < b[3] {
+				if got := !regions[i].Block; got != want {
+					t.Errorf("%s at (%v,%v) draggable = %v, want %v", name, x, y, got, want)
+				}
+				return
+			}
+		}
+		t.Errorf("%s is outside the titlebar drag map", name)
+	}
+	list := r.Must(ui.RoleGroup, "List header").Bounds
+	check("list title", (list[0]+list[2])/2, (list[1]+list[3])/2, true)
+	title := r.Must(ui.RoleButton, "Ada Lovelace").Bounds
+	call := r.Must(ui.RoleButton, "Voice call").Bounds
+	check("space beside chat title", (title[2]+call[0])/2, (title[1]+title[3])/2, true)
+	for _, name := range []string{"Ada Lovelace", "Voice call", "Search messages", "More", "New chat (⌘N)"} {
+		b := r.Must(ui.RoleButton, name).Bounds
+		check(name, (b[0]+b[2])/2, (b[1]+b[3])/2, false)
+	}
+	r.open(graceJID)
+	tab := r.Must(ui.RoleTab, "Grace Hopper").Bounds
+	check("space above tabs", (tab[0]+tab[2])/2, tab[1]/2, true)
+	check("chat tab", (tab[0]+tab[2])/2, (tab[1]+tab[3])/2, false)
+}
+
 // The banner under the header: history loading with its percentage, then
 // the connection dropping, with Retry asking the core to reconnect
 // (SH-009, LG-012).

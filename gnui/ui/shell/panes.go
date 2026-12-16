@@ -193,6 +193,9 @@ func (sh *Shell) header(tb *rexui.Toolbar, label, title string, r [4]float32) {
 	if tb != &sh.listTB && tb != &sh.sideTB && r[2]-r[0] < sh.env.Pt(440) {
 		style = theme.ToolbarCompact
 	}
+	// The toolbar covers the pane's drag strip. Let the band itself move
+	// the window, leaving its buttons and splitters in front of it.
+	sh.env.C().NextFlags(ui.WindowDrag)
 	*tb = rexui.BeginToolbar(sh.env.K.Kit, label, rexui.ToolbarOpts{
 		Style: style, ContentEdge: true, Title: title, Header: [4]float32{r[0], r[1], r[2], r[1] + sh.headerH()},
 	})
@@ -255,9 +258,8 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 		tb.End()
 		c := e.C()
 		w, _ := c.Size()
-		x := sh.chatPane[0]
-		theme.At(c, x, 0, float32(w)-x, sh.toolbarH())
-		c.Box(base.Floating|ui.WindowDrag, "drag beside tabs")
+		x := max(width, sh.chatPane[0])
+		c.NextFlags(ui.WindowDrag)
 		*tb = rexui.BeginToolbar(e.K.Kit, "Open chats", rexui.ToolbarOpts{Style: ToolbarStyle, ContentEdge: true, Header: [4]float32{x, 0, float32(w), sh.toolbarH()}})
 	}
 	tb.Flexible()
@@ -383,7 +385,7 @@ func (sh *Shell) accountChip(a *state.Account, h float32) ui.Key {
 	c.Pop()
 	sig := k.EndPress(&p)
 	e.TabStop(screen.StopProfile, sig.ID)
-	if sig.Clicked {
+	if c.TitlebarClick(sig.ID) {
 		s.AccountMenu = !s.AccountMenu
 		s.Touch()
 	}
