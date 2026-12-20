@@ -8,6 +8,24 @@ import (
 	"zapfast/gocore/store/sqlite"
 )
 
+func TestCanonicalizeKeepsTheNewerEdit(t *testing.T) {
+	s, _, _ := testStore(t)
+	const lid, pn = "1@lid", "2@s.whatsapp.net"
+	if err := s.SaveMessages([]Message{
+		{ID: "same", ChatID: pn, Timestamp: 12, Text: "newer", Edited: true, EditedAtMS: 20_000, Raw: []byte("newer raw")},
+		{ID: "same", ChatID: lid, Timestamp: 12, Text: "older", Edited: true, EditedAtMS: 18_000, Raw: []byte("older raw")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Canonicalize(lid, pn); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Message(pn, "same")
+	if err != nil || row.Text != "newer" || row.EditedAtMS != 20_000 || string(row.Raw) != "newer raw" {
+		t.Fatalf("older edit won identity merge: %+v, %v", row, err)
+	}
+}
+
 // SaveWithChat files a message and moves its chat together, or neither.
 func TestSaveWithChatIsOneTransaction(t *testing.T) {
 	s, _, _ := testStore(t)

@@ -99,7 +99,7 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			id = conv.GetPnJID()
 		}
 		oldest, watching := e.historyWindows[id]
-		watching = watching && !onDemand && len(conv.GetMessages()) > 0
+		watching = watching && len(conv.GetMessages()) > 0
 		if err := e.arch.UpdateChat(id, func(c *store.Chat) {
 			if conv.GetName() != "" {
 				c.Name = conv.GetName()
@@ -109,6 +109,7 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			}
 			c.LastActivity = max(c.LastActivity, int64(conv.GetLastMsgTimestamp()))
 			if onDemand {
+				watching = watching && !c.Locked && oldest != 0
 				// An answer to a request holds older messages only: the
 				// chat's state is the live one already.
 				c.HistoryStart = c.HistoryStart || conv.GetEndOfHistoryTransfer()
@@ -164,6 +165,22 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				continue
 			}
 			sender := e.canonical(msg.Info.Sender)
+			if edit := editOf(msg, id, sender); edit != nil {
+				// Its target may be in this batch, in an earlier page, or
+				// still on the way. Refresh visible targets even when this
+				// chunk was requested to fill a different part of the chat.
+				if err := flush(); err != nil {
+					return err
+				}
+				changed, err := e.applyEdit(edit)
+				if err != nil {
+					return err
+				}
+				if changed && watching {
+					changes = append(changes, edit.target)
+				}
+				continue
+			}
 			if parent, clip, ok := motionClip(unwrap(msg.Message)); ok {
 				if err := flush(); err != nil {
 					return err
@@ -200,27 +217,19 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				if err := e.historyReaction(msg, id, e.canonical(msg.Info.Sender)); err != nil {
 					return err
 				}
-				if watching {
+				if watching && !onDemand {
 					changes = append(changes, unwrap(msg.Message).GetReactionMessage().GetKey().GetID())
 				}
 				continue
 			}
-			if m.Edited || m.Deleted {
-				// An edit or a revocation in history changes a row that
-				// may be in this very batch.
+			if m.Deleted {
 				if err := flush(); err != nil {
 					return err
 				}
-				if err := e.arch.UpdateMessage(id, m.ID, func(old *store.Message) {
-					if m.Deleted {
-						revoked(old)
-					} else {
-						old.Text, old.Edited, old.Mentions = m.Text, true, m.Mentions
-					}
-				}); err != nil && !noRows(err) {
+				if err := e.arch.UpdateMessage(id, m.ID, revoked); err != nil && !noRows(err) {
 					return err
 				}
-				if watching {
+				if watching && !onDemand {
 					changes = append(changes, m.ID)
 				}
 				continue
@@ -236,7 +245,7 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			}
 			kept = append(kept, m.ID)
 			batch = append(batch, m)
-			if watching && oldest != 0 {
+			if watching && !onDemand && oldest != 0 {
 				if m.Timestamp < oldest {
 					earlier = true
 				} else {

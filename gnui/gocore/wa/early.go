@@ -12,7 +12,7 @@ import (
 	"zapfast/gocore/store"
 )
 
-// The phone's own read receipts and reactions that name a message not
+// The phone's own read receipts, edits and reactions that name a message not
 // archived yet (zf:src/backend/worker/early_events.rs). During the offline
 // drain receipts can come before their messages, and a message can also
 // reach us later through history sync. These events wait here, in memory,
@@ -42,6 +42,27 @@ type earlyReaction struct {
 type earlyEvents struct {
 	reads     []earlyRead
 	reactions []earlyReaction
+	edits     []*messageEdit
+	retrying  bool
+}
+
+// Keep the latest edit from each author until the original arrives. An
+// encrypted edit needs the original's message secret in whatsmeow, too.
+func (q *earlyEvents) waitEdit(edit *messageEdit, now time.Time) {
+	q.prune(now)
+	edit.queued = now
+	for i, old := range q.edits {
+		if old.chat == edit.chat && old.target == edit.target && old.sender == edit.sender {
+			if old.at <= edit.at {
+				q.edits[i] = edit
+			}
+			return
+		}
+	}
+	if len(q.edits) >= earlyMax {
+		q.edits = slices.Delete(q.edits, 0, 1)
+	}
+	q.edits = append(q.edits, edit)
 }
 
 // waitRead keeps the phone's read of a message we do not have yet.
@@ -104,6 +125,14 @@ func (q *earlyEvents) rekey(from, to string) []string {
 		return nil
 	}
 	moved := false
+	for _, edit := range q.edits {
+		if edit.chat == from {
+			edit.chat, moved = to, true
+		}
+		if edit.sender == from {
+			edit.sender, moved = to, true
+		}
+	}
 	for i := range q.reads {
 		if q.reads[i].chat == from {
 			q.reads[i].chat, moved = to, true
@@ -122,6 +151,11 @@ func (q *earlyEvents) rekey(from, to string) []string {
 		return nil
 	}
 	var ids []string
+	for _, edit := range q.edits {
+		if edit.chat == to {
+			ids = append(ids, edit.target)
+		}
+	}
 	for _, r := range q.reads {
 		if r.chat == to {
 			ids = append(ids, r.id)
@@ -138,8 +172,29 @@ func (q *earlyEvents) rekey(from, to string) []string {
 
 // prune drops events whose message never came.
 func (q *earlyEvents) prune(now time.Time) {
+	q.edits = slices.DeleteFunc(q.edits, func(edit *messageEdit) bool { return now.Sub(edit.queued) >= earlyMaxAge })
 	q.reads = slices.DeleteFunc(q.reads, func(r earlyRead) bool { return now.Sub(r.queued) >= earlyMaxAge })
 	q.reactions = slices.DeleteFunc(q.reactions, func(r earlyReaction) bool { return now.Sub(r.queued) >= earlyMaxAge })
+}
+
+// Settle only matching edits. One missing original should not cause a
+// database read for every message in unrelated history chunks.
+func (e *Engine) settleEdits(chat string, ids []string) error {
+	if len(e.early.edits) == 0 {
+		return nil
+	}
+	e.early.prune(time.Now())
+	for i := len(e.early.edits) - 1; i >= 0; i-- {
+		edit := e.early.edits[i]
+		if edit.retry || edit.chat != chat || !slices.Contains(ids, edit.target) {
+			continue
+		}
+		e.early.edits = slices.Delete(e.early.edits, i, i+1)
+		if _, err := e.applyEdit(edit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // settleEarly applies the receipts and reactions that waited for m, now
@@ -177,6 +232,9 @@ func (e *Engine) readThrough(chat string, m store.Message) error {
 // (zf:src/backend/worker.rs:5395). It reports whether any was read.
 func (e *Engine) settleFiled(chat string, ids []string) (bool, error) {
 	e.settleWaiting(chat)
+	if err := e.settleEdits(chat, ids); err != nil {
+		return false, err
+	}
 	if len(e.early.reads) == 0 && len(e.early.reactions) == 0 {
 		return false, nil
 	}

@@ -243,7 +243,11 @@ func save(tx *sql.Tx, m Message) error {
 		if old.Deleted {
 			return nil
 		}
-		if old.Edited && !m.Edited {
+		if old.Edited && m.Edited && old.EditedAtMS > m.EditedAtMS {
+			// Two identities for the same chat can carry different edits.
+			m = old
+			m.Raw = oldRaw
+		} else if old.Edited && !m.Edited {
 			// A historical original can supply its original placement after an
 			// edit arrived first, without restoring the old content.
 			original := m

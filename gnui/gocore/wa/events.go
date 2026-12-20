@@ -218,6 +218,14 @@ func (e *Engine) incoming(evt *events.Message) error {
 		return nil
 	}
 	chat, sender := e.chatID(evt.Info), e.senderID(evt.Info)
+	if edit := editOf(evt, chat, sender); edit != nil {
+		changed, err := e.applyEdit(edit)
+		if changed {
+			e.emitMessage(chat, edit.target)
+			e.emitChat(chat)
+		}
+		return err
+	}
 	if x := unwrap(evt.Message); x != nil {
 		e.timerOf(chat, x, evt.Info)
 	}
@@ -277,19 +285,6 @@ func (e *Engine) incoming(evt *events.Message) error {
 		e.emitChat(chat)
 		return nil
 	}
-	if m.Edited {
-		if !existed {
-			return nil
-		}
-		if err := e.arch.UpdateMessage(chat, m.ID, func(old *store.Message) {
-			old.Text, old.Edited, old.Mentions, old.LinkPreview = m.Text, true, m.Mentions, m.LinkPreview
-		}); err != nil {
-			return err
-		}
-		e.emitMessage(chat, m.ID)
-		e.emitChat(chat)
-		return nil
-	}
 	return e.keep(m, evt.Info, existed, existed && old.Kind == kindWaiting && !e.asked[[2]string{chat, m.ID}])
 }
 
@@ -328,6 +323,11 @@ func (e *Engine) keep(m store.Message, info types.MessageInfo, existed, waited b
 		return err
 	}
 	e.retireCallTwins(m)
+	if m.Kind != kindWaiting {
+		if err := e.settleEdits(chat, []string{m.ID}); err != nil {
+			slog.Warn("zapfast wa: a waiting edit was not stored", "err", err)
+		}
+	}
 	// The phone may have read it, and reacted, before it reached us.
 	read := e.settleEarly(m)
 	stored, err := e.arch.Message(chat, m.ID)

@@ -649,6 +649,7 @@ func (e *Engine) editText(chat, id, text string, mentions []string) {
 	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
 	withContext(content, nil, names)
 	edit := buildEdit(j, id, content)
+	editedAt := edit.GetEditedMessage().GetMessage().GetProtocolMessage().GetTimestampMS()
 	raw, _ := proto.Marshal(content)
 	cli, gen := e.cli, e.gen
 	e.job(func(ctx context.Context) func() {
@@ -663,9 +664,10 @@ func (e *Engine) editText(chat, id, text string, mentions []string) {
 				return
 			}
 			if err := e.arch.UpdateMessage(chat, id, func(m *store.Message) {
-				if m.Deleted {
+				if m.Deleted || m.EditedAtMS > editedAt {
 					return
 				}
+				m.EditedAtMS = editedAt
 				m.Text, m.Edited, m.LinkPreview, m.Raw = text, true, nil, raw
 				m.Mentions = nil
 				for _, n := range names {

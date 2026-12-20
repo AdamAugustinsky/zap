@@ -1,10 +1,12 @@
 package wa
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waAICommonDeprecated"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -159,6 +161,178 @@ func TestQuotesAndOwnMessagesFromThePhone(t *testing.T) {
 	}
 }
 
+func secretEdit(id string) *waE2E.Message {
+	return &waE2E.Message{SecretEncryptedMessage: &waE2E.SecretEncryptedMessage{
+		SecretEncType:    waE2E.SecretEncryptedMessage_MESSAGE_EDIT.Enum(),
+		TargetMessageKey: &waCommon.MessageKey{ID: proto.String(id)},
+	}}
+}
+
+func TestEncryptedMessageEdit(t *testing.T) {
+	h := linked(t)
+	h.f.decryptEdit = func(evt *events.Message) (*waE2E.Message, error) {
+		if evt.Info.ID != "E1" || evt.Message.GetSecretEncryptedMessage().GetTargetMessageKey().GetID() != "M1" {
+			return nil, errors.New("wrong edit envelope")
+		}
+		return text("corrected"), nil
+	}
+	edit := message(peer, peer, "E1", t0.Add(time.Minute), secretEdit("M1"))
+	h.inject(edit)
+	evs := h.take()
+	expectTags(t, evs, "MessageUpdated ChatUpdated")
+	m := evs[0].MessageUpdated.Message
+	if string(m.ID) != "M1" || !m.Edited || string(m.Content.Text.Text) != "corrected" || m.Timestamp != t0.Unix() {
+		t.Fatalf("wrong edited row: %+v", m)
+	}
+	if c := evs[1].ChatUpdated.Chat; string(c.Last.Summary) != "corrected" || c.Unread != 1 {
+		t.Fatalf("edited preview: %+v", c)
+	}
+	if n, err := h.e.arch.MessageCount(peer.String()); err != nil || n != 1 {
+		t.Fatalf("edited chat has %d rows: %v", n, err)
+	}
+	if hits, err := h.e.arch.Search("corrected", peer.String(), 5); err != nil || len(hits) != 1 {
+		t.Fatalf("edit not searchable: %d hits, %v", len(hits), err)
+	}
+	// An undecodable follow-up must leave the good edit alone.
+	h.inject(message(peer, peer, "E2", t0.Add(2*time.Minute), secretEdit("M1")))
+	expectTags(t, h.take(), "")
+	if kept, err := h.e.arch.Message(peer.String(), "M1"); err != nil || kept.Text != "corrected" {
+		t.Fatalf("failed edit replaced the text: %v", err)
+	}
+}
+
+func TestEncryptedEditWaitsForHistorySecret(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	attempts := 0
+	h.f.decryptEdit = func(*events.Message) (*waE2E.Message, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, whatsmeow.ErrOriginalMessageSecretNotFound
+		}
+		return text("synced correction"), nil
+	}
+	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+		SyncType: waHistorySync.HistorySync_RECENT.Enum(),
+		Conversations: []*waHistorySync.Conversation{conversation(peer, "",
+			webMessage("edit", t0.Unix()+1, false, secretEdit("target")),
+			webMessage("target", t0.Unix(), false, text("before")))},
+	}})
+	evs := h.take()
+	if attempts != 2 || len(only(evs, abi.EventTagIncoming)) != 0 {
+		t.Fatalf("attempts %d, events %s", attempts, tags(evs))
+	}
+	if row := one(t, evs, abi.EventTagMessageUpdated).MessageUpdated.Message; !row.Edited || string(row.Content.Text.Text) != "synced correction" {
+		t.Fatal("edit was dropped while the original's secret was being saved")
+	}
+}
+
+func TestGroupCaptionEditPreservesMediaAndRespectsRevocation(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	h.inject(message(group, peer, "photo", t0, picture("before", 100)))
+	h.take()
+	edit := buildEdit(group, "photo", &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String("corrected"),
+		ContextInfo: &waE2E.ContextInfo{MentionedJID: []string{peer2.String()}},
+	}})
+	h.inject(message(group, peer2, "wrong", t0.Add(time.Second), edit))
+	expectTags(t, h.take(), "")
+	h.inject(message(group, peer, "good", t0.Add(2*time.Second), edit))
+	m := one(t, h.take(), abi.EventTagMessageUpdated).MessageUpdated.Message
+	if !m.Edited || string(m.Content.Image.Caption) != "corrected" || len(m.Mentions) != 1 {
+		t.Fatal("changed caption or mentions did not reach the bubble")
+	}
+	f, ok := h.e.forwarded(group.String(), "photo")
+	if !ok || f.GetImageMessage().GetCaption() != "corrected" || f.GetImageMessage().GetDirectPath() != "/v/x" {
+		t.Fatal("forwarded photo lost its caption or attachment")
+	}
+	h.inject(message(group, peer, "revoke", t0.Add(3*time.Second), &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: proto.String("photo")},
+	}}))
+	h.take()
+	h.inject(message(group, peer, "late", t0.Add(4*time.Second), edit))
+	expectTags(t, h.take(), "")
+	if row, err := h.e.arch.Message(group.String(), "photo"); err != nil || !row.Deleted || row.Text != deletedText || len(row.Raw) != 0 {
+		t.Fatal("a late edit restored revoked content")
+	}
+}
+
+func TestPhoneEditsKeepNewestTextForRepliesAndForwards(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	h.inject(message(peer, me, "ours", t0, text("before")))
+	h.take()
+	h.inject(message(peer, peer, "wrong-author", t0.Add(time.Second), buildEdit(peer, "ours", text("not ours"))))
+	expectTags(t, h.take(), "")
+	if original, err := h.e.arch.Message(peer.String(), "ours"); err != nil || original.Edited || original.Text != "before" {
+		t.Fatal("another sender changed our message")
+	}
+	for i, body := range []string{"newest", "stale"} {
+		raw := buildEdit(peer, "ours", text(body))
+		raw.GetEditedMessage().GetMessage().GetProtocolMessage().TimestampMS = proto.Int64(t0.UnixMilli() + int64(200-i))
+		evt := message(peer, me, fmt.Sprintf("E%d", i), t0.Add(time.Second), nil)
+		evt.RawMessage = &waE2E.Message{DeviceSentMessage: &waE2E.DeviceSentMessage{Message: raw}}
+		h.inject(evt.UnwrapRaw())
+		h.take()
+	}
+	m, err := h.e.arch.Message(peer.String(), "ours")
+	if err != nil || m.Text != "newest" || !m.Edited || m.Timestamp != t0.Unix() {
+		t.Fatalf("late edit won: %q, %v", m.Text, err)
+	}
+	q, ok := h.e.quote(peer.String(), true, abi.ReplyTarget{ID: []byte("ours")})
+	if !ok || q.GetQuotedMessage().GetConversation() != "newest" {
+		t.Fatal("reply quoted the original")
+	}
+	f, ok := h.e.forwarded(peer.String(), "ours")
+	if !ok || f.GetExtendedTextMessage().GetText() != "newest" {
+		t.Fatal("forward used the original")
+	}
+}
+
+func TestEditBeforeOriginalAndOnDemandRefresh(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	h.inject(message(peer, peer, "E1", t0.Add(time.Second), buildEdit(peer, "target", text("first correction"))))
+	expectTags(t, h.take(), "")
+	h.inject(message(peer, peer, "target", t0, text("original")))
+	evs := h.take()
+	if row := one(t, evs, abi.EventTagMessages).Messages.Messages[0]; !row.Edited || string(row.Content.Text.Text) != "first correction" {
+		t.Fatal("early edit was lost")
+	}
+	h.send(abi.Command{Tag: abi.CommandTagWatchHistory, WatchHistory: abi.CommandWatchHistory{
+		Windows: []abi.HistoryWindow{{Chat: chatID(peer), Oldest: t0.Unix()}},
+	}})
+	h.take()
+	h.f.decryptEdit = func(*events.Message) (*waE2E.Message, error) {
+		return buildEdit(peer, "target", text("second correction")), nil
+	}
+	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+		SyncType:      waHistorySync.HistorySync_ON_DEMAND.Enum(),
+		Conversations: []*waHistorySync.Conversation{conversation(peer, "", webMessage("E2", t0.Unix()+2, false, secretEdit("target")))},
+	}})
+	evs = h.take()
+	if rows := messagesOf(evs); len(rows) != 1 || !rows[0].Edited || string(rows[0].Content.Text.Text) != "second correction" {
+		t.Fatalf("on-demand sync left the open chat stale: %s", tags(evs))
+	}
+}
+
+func TestUnwrappedHistoryEditUsesTheOriginalRow(t *testing.T) {
+	h := linked(t)
+	// ParseWebMessage has already replaced the event's ID and content
+	// by the time the engine sees a plain protocol edit from the phone.
+	raw := buildEdit(peer, "M1", text("replacement")).GetEditedMessage().GetMessage()
+	evt, err := (&whatsmeow.Client{}).ParseWebMessage(peer, webMessage("E", t0.Unix()+300, false, raw).GetMessage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.inject(evt)
+	m := one(t, h.take(), abi.EventTagMessageUpdated).MessageUpdated.Message
+	if !m.Edited || m.Timestamp != t0.Unix() || string(m.Content.Text.Text) != "replacement" {
+		t.Fatal("unwrapped edit lost its flag or changed message position")
+	}
+}
+
 func TestEditsRevokesAndReactions(t *testing.T) {
 	h := newHarness(t, options{})
 	h.start()
@@ -217,7 +391,8 @@ func TestHistorySync(t *testing.T) {
 		msgs = append(msgs, webMessage(fmt.Sprintf("H%03d", i), t0.Unix()+int64(i), i%3 == 0, text(fmt.Sprintf("line %d", i))))
 	}
 	edited := &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: proto.String("H129")}, EditedMessage: text("line 129, edited")}}
-	msgs = append(msgs, webMessage("H-edit", t0.Unix()+500, false, edited))
+	// H129 is ours (129 % 3 == 0). The edit came from our phone too.
+	msgs = append(msgs, webMessage("H-edit", t0.Unix()+500, true, edited))
 	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
 		SyncType:      waHistorySync.HistorySync_INITIAL_BOOTSTRAP.Enum(),
 		Progress:      proto.Uint32(40),

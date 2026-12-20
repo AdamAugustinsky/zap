@@ -82,6 +82,7 @@ type fakeClient struct {
 	noBiz                                                 []int   // which of sent went without a <biz> node
 	pairCode                                              string
 	downloaded                                            []byte
+	decryptEdit                                           func(*events.Message) (*waE2E.Message, error)
 	picture                                               *types.ProfilePictureInfo
 	pictureBytes                                          []byte
 
@@ -234,6 +235,13 @@ func (f *fakeClient) SendPeerMessage(_ context.Context, msg *waE2E.Message) (wha
 	defer f.mu.Unlock()
 	f.peer = append(f.peer, msg)
 	return whatsmeow.SendResponse{}, nil
+}
+
+func (f *fakeClient) DecryptSecretEncryptedMessage(_ context.Context, evt *events.Message) (*waE2E.Message, error) {
+	if f.decryptEdit == nil {
+		return nil, whatsmeow.ErrOriginalMessageSecretNotFound
+	}
+	return f.decryptEdit(evt)
 }
 
 // ParseWebMessage is whatsmeow's, for the cases the tests make.
