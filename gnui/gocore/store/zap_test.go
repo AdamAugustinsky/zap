@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -9,6 +10,30 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestOldestMessageMatchesPaging(t *testing.T) {
+	s, _, _ := testStore(t)
+	if _, err := s.OldestMessage("c"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("empty chat: %v", err)
+	}
+	if err := s.SaveMessages([]Message{
+		{ChatID: "other", ID: "z", Timestamp: 1},
+		{ChatID: "c", ID: "a", Timestamp: 11},
+		{ChatID: "c", ID: "b", Timestamp: 10, Order: 3},
+		{ChatID: "c", ID: "d", Timestamp: 10, Order: 2},
+		{ChatID: "c", ID: "c", Timestamp: 10, Order: 2, FromMe: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.OldestMessage("c")
+	if err != nil || first.ID != "c" || !first.FromMe || first.Timestamp != 10 {
+		t.Fatalf("anchor: %+v, %v", first, err)
+	}
+	before, more, err := s.Messages("c", "d", 1)
+	if err != nil || more || len(before) != 1 || before[0].ID != first.ID {
+		t.Fatalf("last page: %v, more=%t, %v", ids(before), more, err)
+	}
+}
 
 func ids(msgs []Message) []string {
 	out := make([]string, len(msgs))

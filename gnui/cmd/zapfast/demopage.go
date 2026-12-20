@@ -56,7 +56,7 @@ var demoParts = []string{
 	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
-	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "login", "phone", "pair",
+	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
 	"calls", "call-entries", "call", "call-video-incoming", "call-group", "starred", "archived",
 	"account-menu", "accounts", "app-lock",
 	// on the demo core's data
@@ -183,7 +183,7 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 	}
 	for _, part := range p.parts {
 		switch part {
-		case "", "chat", "empty", "short-chat", "light", "unread-divider",
+		case "", "chat", "empty", "short-chat", "light", "unread-divider", "history-retry", "history-empty",
 			"shared-contact", "edited", "voice", "receipts-played":
 		case "dark":
 			s.Settings.Theme = state.ThemeDark
@@ -474,6 +474,14 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 	}
 	for _, part := range p.parts {
 		switch part {
+		case "history-retry", "history-empty":
+			if part == "history-empty" {
+				a.Model.Event(&abi.Event{Tag: abi.EventTagChatCleared, ChatCleared: abi.EventChatCleared{Chat: chatID, Through: v.At(v.Len() - 1).Time()}})
+			} else {
+				a.OpenMessage(chatID, v.At(0).ID())
+			}
+			v.SetFetchingPhone(true, false)
+			a.Model.Event(&abi.Event{Tag: abi.EventTagOlderFetched, OlderFetched: abi.EventOlderFetched{Chat: chatID, More: true}})
 		case "ai-reply":
 			// what the person's agent wrote for this chat, quoting the
 			// message it answers: not sent until they say so

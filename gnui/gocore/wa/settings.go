@@ -162,6 +162,9 @@ func (e *Engine) pumpPrefetch() {
 			continue
 		}
 		e.fetchOlder(id, false)
+		if r := e.older[id]; r != nil {
+			r.background = true
+		}
 		return
 	}
 }
@@ -276,6 +279,7 @@ func (e *Engine) forgetAccount() {
 	clear(e.recentHashes)
 	clear(e.privacy)
 	clear(e.prefetched)
+	clear(e.historyWindows)
 	e.pinLimit = false
 	e.emitChats()
 }

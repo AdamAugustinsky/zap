@@ -5378,3 +5378,6 @@ msgstr ""
 
 msgid "Send to {chat}"
 msgstr ""
+
+msgid "Could not load chat history"
+msgstr ""

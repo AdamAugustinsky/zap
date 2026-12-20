@@ -5425,3 +5425,6 @@ msgstr "分享联系人"
 
 msgid "Send to {chat}"
 msgstr "发送给{chat}"
+
+msgid "Could not load chat history"
+msgstr "无法加载聊天记录"

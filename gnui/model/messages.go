@@ -174,6 +174,9 @@ func (v *Conversation) FetchingPhone() (on, explicit bool) { return v.fetchingPh
 
 // SetFetchingPhone marks a FetchOlder sent (Account.FetchOlder does).
 func (v *Conversation) SetFetchingPhone(on, explicit bool) {
+	if on && !v.fetchingPhone {
+		v.phoneDelivered = false
+	}
 	v.fetchingPhone, v.phoneExplicit = on, explicit
 	v.gen++
 }
@@ -192,6 +195,12 @@ func (v *Conversation) PhoneRefused() {
 // back-off's exponent, at most 7).
 func (v *Conversation) PhoneMisses() int { return int(v.phoneMisses) }
 
+// CanRetryHistory reports a missed transcript request with no local page
+// left to try first. Poll refreshes and the end of history are not misses.
+func (v *Conversation) CanRetryHistory() bool {
+	return v.phoneMisses > 0 && !v.phoneExhausted && !v.fetchingPhone && !v.loadingOlder && v.complete
+}
+
 // PhoneAnswered is when the phone last answered, in Unix nanoseconds (0:
 // never).
 func (v *Conversation) PhoneAnswered() int64 { return v.phoneAnswered }
@@ -202,9 +211,7 @@ func (v *Conversation) messages(m *abi.EventMessages) {
 		v.wasEmpty = len(v.recs) == 0
 	}
 	v.batch, v.streaming = m.Batch, !m.Last
-	if m.Older && len(m.Messages) > 0 {
-		v.phoneDelivered = true
-	}
+	before := v.Len()
 	needsSort := false
 	for i := range m.Messages {
 		if v.upsert(&m.Messages[i]) {
@@ -213,6 +220,13 @@ func (v *Conversation) messages(m *abi.EventMessages) {
 	}
 	if needsSort {
 		v.sort()
+	}
+	if v.Len() > before && (m.Older || before == 0) {
+		// A late reply can arrive as a local page after the timeout.
+		v.phoneMisses = 0
+		if v.fetchingPhone {
+			v.phoneDelivered = true
+		}
 	}
 	if m.Last {
 		if m.Older {
@@ -235,6 +249,14 @@ func (v *Conversation) olderFetched(e *abi.EventOlderFetched, now int64) {
 		v.complete = false
 		return
 	}
+	// A request for the phone starts at the archive boundary. Keep it
+	// there on a timeout, or use the local page's actual Complete flag
+	// when an answer came. A reload around an arbitrary message can
+	// still leave a gap, so check the archive again in that case.
+	if !v.fetchingPhone {
+		v.complete = false
+		return
+	}
 	v.fetchingPhone, v.phoneExplicit = false, false
 	v.phoneExhausted = !e.More
 	v.phoneAnswered = now
@@ -244,7 +266,6 @@ func (v *Conversation) olderFetched(e *abi.EventOlderFetched, now int64) {
 		v.phoneMisses = min(v.phoneMisses+1, 7)
 	}
 	v.phoneDelivered = false
-	v.complete = false
 }
 
 // upsert applies one message and reports whether the batch needs a sort.

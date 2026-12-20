@@ -82,6 +82,7 @@ var (
 		abi.CommandTagSetOnline,
 		abi.CommandTagResumed,
 		abi.CommandTagSetHistoryPrefetch,
+		abi.CommandTagWatchHistory,
 		abi.CommandTagCancelCall,
 		// Upstream sends the played receipt and files nothing.
 		abi.CommandTagMarkPlayed,

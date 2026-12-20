@@ -337,6 +337,31 @@ func TestDownloads(t *testing.T) {
 	}
 }
 
+func TestHistoryRetryRequiresAMissedTranscriptRequest(t *testing.T) {
+	s := model.New()
+	v := history(s, text(ada, "a", "one", 1))
+	answer := ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+		e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), More: true}
+	})
+	s.Event(answer) // an unanswered poll refresh
+	if v.PhoneMisses() != 0 || v.PhoneAnswered() != 0 {
+		t.Fatal("poll refresh affected transcript backoff")
+	}
+	s.Event(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(ada), Last: true, Older: true, Complete: true, Messages: []abi.Message{text(ada, "b", "earlier", 0)}}
+	}))
+	v.SetFetchingPhone(true, false)
+	s.Event(answer)
+	if !v.CanRetryHistory() || v.PhoneMisses() != 1 {
+		t.Fatal("previous local page masked a phone timeout")
+	}
+	answer.OlderFetched.Silent = true
+	s.Event(answer)
+	if v.CanRetryHistory() || v.Complete() {
+		t.Fatal("late answer should page the archive before retrying")
+	}
+}
+
 func TestPagingState(t *testing.T) {
 	s := model.New()
 	s.Now = func() time.Time { return time.Unix(100, 0) }

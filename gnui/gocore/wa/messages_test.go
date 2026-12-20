@@ -280,6 +280,95 @@ func TestHistorySync(t *testing.T) {
 	expectTags(t, h.take(), "Messages Error")
 }
 
+func TestSyncRefreshesOnlyLoadedHistory(t *testing.T) {
+	h := linked(t)
+	h.send(abi.Command{Tag: abi.CommandTagWatchHistory, WatchHistory: abi.CommandWatchHistory{Windows: []abi.HistoryWindow{
+		{Chat: chatID(peer), Oldest: t0.Unix()},
+		{Chat: chatID(peer2)}, // empty split pane
+	}}})
+	h.take()
+	if err := h.e.arch.DeleteLocal(peer.String(), "removed"); err != nil {
+		t.Fatal(err)
+	}
+	edited := &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: proto.String("M1")}, EditedMessage: text("corrected")}}
+	msgs := []*waHistorySync.HistorySyncMsg{
+		webMessage("earlier", t0.Unix()-1, false, text("on disk")),
+		webMessage("removed", t0.Unix()+1, false, text("hidden")),
+		webMessage("edit", t0.Unix()+2, false, edited),
+	}
+	// Enough for more than a page, including a change before the latest page.
+	for i := range 2*page + 10 {
+		msgs = append(msgs, webMessage(fmt.Sprintf("new-%d", i), t0.Unix()+int64(i+3), false, text("new")))
+	}
+	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+		SyncType: waHistorySync.HistorySync_RECENT.Enum(),
+		Conversations: []*waHistorySync.Conversation{
+			conversation(peer, "", msgs...),
+			conversation(peer2, "", msgs[3:]...),
+			conversation(group, "Team", webMessage("unopened", t0.Unix(), true, text("unopened"))),
+		},
+	}})
+	evs := h.take()
+	if len(only(evs, abi.EventTagIncoming)) != 0 || len(h.f.reads) > 0 {
+		t.Fatal("history caused a notification or a read receipt")
+	}
+	got := map[string]int{}
+	var sawEdit bool
+	for _, m := range messagesOf(evs) {
+		got[string(m.Chat)]++
+		switch string(m.ID) {
+		case "M1":
+			sawEdit = m.Edited && string(m.Content.Text.Text) == "corrected"
+		case "removed", "earlier", "unopened":
+			t.Errorf("unexpected synced row %q", m.ID)
+		}
+	}
+	if !sawEdit || len(got) != 2 || got[peer.String()] != len(msgs)-2 || got[peer2.String()] != page {
+		t.Fatalf("refreshed rows %v, edit %v", got, sawEdit)
+	}
+	if f := one(t, evs, abi.EventTagOlderFetched).OlderFetched; !f.Silent || string(f.Chat) != peer.String() {
+		t.Fatal("earlier local history was not made pageable")
+	}
+}
+
+func TestPrefetchOnlyDeliversToAWaitingTranscript(t *testing.T) {
+	for _, waiting := range []bool{false, true} {
+		h := linked(t)
+		h.e.olderPatience = time.Second
+		h.send(abi.Command{Tag: abi.CommandTagSetHistoryPrefetch, SetHistoryPrefetch: abi.CommandSetHistoryPrefetch{On: true}})
+		if waiting {
+			h.send(abi.Command{Tag: abi.CommandTagFetchOlder, FetchOlder: abi.CommandFetchOlder{Chat: chatID(peer)}})
+		}
+		h.take()
+		h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+			SyncType:      waHistorySync.HistorySync_ON_DEMAND.Enum(),
+			Conversations: []*waHistorySync.Conversation{conversation(peer, "", webMessage("O", t0.Unix()-1, false, text("older")))},
+		}})
+		evs := h.take()
+		if len(h.f.peer) != 1 || one(t, evs, abi.EventTagOlderFetched).OlderFetched.Silent == waiting || (len(messagesOf(evs)) == 1) != waiting {
+			t.Fatalf("waiting=%t, requests=%d, events=%s", waiting, len(h.f.peer), tags(evs))
+		}
+		if _, err := h.e.arch.Message(peer.String(), "O"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestEmptyAnswerWithoutEndMarkerIsRetryable(t *testing.T) {
+	h := linked(t)
+	h.e.olderPatience = time.Second
+	h.send(abi.Command{Tag: abi.CommandTagFetchOlder, FetchOlder: abi.CommandFetchOlder{Chat: chatID(peer)}})
+	h.take()
+	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+		SyncType:      waHistorySync.HistorySync_ON_DEMAND.Enum(),
+		Conversations: []*waHistorySync.Conversation{conversation(peer, "")},
+	}})
+	evs := h.take()
+	if f := one(t, evs, abi.EventTagOlderFetched).OlderFetched; !f.More || f.Silent {
+		t.Fatal("a nonterminal empty chunk exhausted the phone's history")
+	}
+}
+
 func TestFetchOlder(t *testing.T) {
 	h := newHarness(t, options{})
 	h.start()
@@ -306,7 +395,7 @@ func TestFetchOlder(t *testing.T) {
 	}})
 	evs := h.take()
 	expectTags(t, evs, "ChatUpdated Messages OlderFetched")
-	if page := evs[1].Messages; !page.Older || page.Complete || len(page.Messages) != 2 || string(page.Messages[0].ID) != "O1" {
+	if page := evs[1].Messages; !page.Older || !page.Complete || len(page.Messages) != 2 || string(page.Messages[0].ID) != "O1" {
 		t.Fatalf("answer: %+v", page)
 	}
 	if f := evs[2].OlderFetched; !f.More || f.Silent || evs[0].ChatUpdated.Chat.Unread != 1 {

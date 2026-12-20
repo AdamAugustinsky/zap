@@ -202,6 +202,75 @@ func TestAnEmptyChatSaysSo(t *testing.T) {
 	}
 }
 
+func TestHistoryRetryStaysWithTheMissingPage(t *testing.T) {
+	for _, empty := range []bool{true, false} {
+		r := newRig(t)
+		if empty {
+			r.open(ada)
+		} else {
+			r.open(ada, msg(ada, "now", base0, false, "already here"))
+		}
+		finish := func(more bool) {
+			r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+				e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), More: more}
+			}))
+			r.Frames(5)
+		}
+		finish(true) // no page arrived before the timeout
+		r.mustNot(ui.RoleLabel, "No messages here yet")
+		r.must(ui.RoleButton, "Retry")
+		if !empty {
+			r.must(ui.RoleLabel, "already here")
+		}
+		if n := len(r.sent(abi.CommandTagFetchOlder)); n != 1 {
+			t.Fatalf("automatic retries during cooldown: %d requests", n)
+		}
+		r.Play(widgettest.Click(ui.RoleButton, "Retry"), widgettest.Idle(3))
+		if sent := r.sent(abi.CommandTagFetchOlder); len(sent) != 2 || !sent[1].FetchOlder.Explicit || string(sent[1].FetchOlder.Chat) != ada {
+			t.Fatalf("retry: %v", r.f.SentTags())
+		}
+		r.mustNot(ui.RoleButton, "Retry")
+		r.page(ada, true, true, msg(ada, "then", base0-10, false, "from the phone"))
+		finish(false)
+		r.must(ui.RoleLabel, "from the phone")
+		r.mustNot(ui.RoleButton, "Retry")
+		if n := len(r.sent(abi.CommandTagLoadChat)); n != 1 {
+			t.Errorf("re-read a complete page from disk: %d loads", n)
+		}
+	}
+}
+
+func TestEmptyHistoryReconnectAndLateAnswer(t *testing.T) {
+	r := newRig(t)
+	link := func(status abi.LinkStatusTag) {
+		r.f.Emit(ev(abi.EventTagLink, func(e *abi.Event) { e.Link.Status.Tag = status }))
+		r.Frames(3)
+	}
+	link(abi.LinkStatusTagDisconnected)
+	r.open(ada)
+	r.mustNot(ui.RoleLabel, "No messages here yet")
+	if len(r.sent(abi.CommandTagFetchOlder)) != 0 {
+		t.Fatal("asked while offline")
+	}
+	link(abi.LinkStatusTagConnected)
+	r.must(ui.RoleLabel, "Loading messages from your phone…")
+	r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+		e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), More: true}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleButton, "Retry")
+	r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+		e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), Silent: true}
+	}))
+	r.Frames(3)
+	if loads := r.sent(abi.CommandTagLoadChat); len(loads) != 2 || loads[1].LoadChat.HasBefore {
+		t.Fatal("late reply did not reload the empty transcript")
+	}
+	r.page(ada, false, true, msg(ada, "late", base0, false, "arrived late"))
+	r.must(ui.RoleLabel, "arrived late")
+	r.mustNot(ui.RoleButton, "Retry")
+}
+
 // The unread divider sits before the first message that was unread when
 // the chat opened.
 func TestUnreadDivider(t *testing.T) {

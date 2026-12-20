@@ -124,6 +124,16 @@ func (s *State) policy(a *Account, e *abi.Event, ls int, wasSyncing bool) {
 		a.reloadStarred()
 	case abi.EventTagMessages:
 		s.messagesPolicy(a, &e.Messages, live)
+	case abi.EventTagOlderFetched:
+		// A late answer goes to the archive. A bare transcript has no
+		// oldest message to page from, so ask for its first page again.
+		if x := &e.OlderFetched; x.Silent && (a.openIs(x.Chat) || a.IsSplit(x.Chat)) {
+			if v := a.Model.Conversation(x.Chat); v != nil && v.Len() == 0 {
+				cmd := a.Cmd(abi.CommandTagLoadChat)
+				cmd.LoadChat.Chat = x.Chat
+				a.Send(cmd)
+			}
+		}
 	case abi.EventTagSyncing:
 		if wasSyncing && !e.Syncing.Syncing {
 			s.toast(a, []byte(i18n.T("History loaded")), false)
@@ -191,17 +201,21 @@ func (s *State) messagesPolicy(a *Account, m *abi.EventMessages, live bool) {
 			}
 		}
 	}
-	if !m.Last || !a.openIs(m.Chat) {
+	if !m.Last || m.Older {
+		return
+	}
+	open := a.openIs(m.Chat)
+	if !open && !a.IsSplit(m.Chat) {
 		return
 	}
 	v := a.Model.Conversation(m.Chat)
 	if v == nil {
 		return
 	}
-	if !m.Older && m.Complete && v.Len() == 0 {
+	if m.Complete && v.Len() == 0 {
 		a.FetchOlder(m.Chat, false)
 	}
-	if !m.Older && s.Panes.Anchor.Len() > 0 {
+	if open && s.Panes.Anchor.Len() > 0 {
 		anchor := s.Panes.Anchor.At(0)
 		if v.Find(anchor) < 0 && !v.LoadingOlder() && v.Len() > 0 {
 			oldest := v.At(0)
@@ -244,6 +258,23 @@ func (s *State) linkNews(a *Account, live bool) {
 		}
 		if live {
 			a.offlineSaid, a.retrySaid = false, false
+			if was != now {
+				a.resumeEmptyHistory()
+			}
+		}
+	}
+}
+
+// An empty archive page may have arrived before we connected. There is
+// no scroll event to ask for this chat's first page.
+func (a *Account) resumeEmptyHistory() {
+	for _, ref := range a.historyPanes() {
+		c, ok := a.Model.Chats.Get(ref)
+		if !ok || a.LockedAway(ref) {
+			continue
+		}
+		if v := a.Model.Conversation(c.ID()); v != nil && v.Complete() && v.Len() == 0 {
+			a.FetchOlder(v.Chat(), false)
 		}
 	}
 }

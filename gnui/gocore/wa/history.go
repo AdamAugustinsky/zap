@@ -7,6 +7,7 @@ package wa
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -31,10 +32,11 @@ const (
 
 // olderRequest is a history request waiting for the phone's answer.
 type olderRequest struct {
-	before   string // the oldest archived message when asked; "" for none
-	explicit bool
-	serial   uint64
-	timer    *time.Timer
+	before     string // the oldest archived message when asked; "" for none
+	explicit   bool
+	background bool // prefetch only, until a transcript asks for the same page
+	serial     uint64
+	timer      *time.Timer
 }
 
 // setSyncing reports a change of the initial sync.
@@ -64,7 +66,9 @@ func (e *Engine) history(evt *events.HistorySync) error {
 		if e.syncTimer != nil {
 			e.syncTimer.Stop()
 		}
-		e.syncTimer = time.AfterFunc(e.syncQuiet, func() { e.post(func() { e.setSyncing(false) }) })
+		// A large chunk can take longer to file than the quiet interval.
+		// A previous timer may already have queued its callback.
+		defer e.waitForHistory()
 		if h.Progress != nil {
 			ev := abi.Event{Tag: abi.EventTagSyncProgress}
 			ev.SyncProgress.Percent = min(h.GetProgress(), 100)
@@ -72,9 +76,8 @@ func (e *Engine) history(evt *events.HistorySync) error {
 		}
 	}
 	type filed struct {
-		chat  string
-		count int
-		more  bool
+		chat string
+		more bool
 	}
 	var answered []filed
 	for _, conv := range h.GetConversations() {
@@ -95,6 +98,8 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			e.remapEarly(conv.GetLidJID(), conv.GetPnJID())
 			id = conv.GetPnJID()
 		}
+		oldest, watching := e.historyWindows[id]
+		watching = watching && !onDemand && len(conv.GetMessages()) > 0
 		if err := e.arch.UpdateChat(id, func(c *store.Chat) {
 			if conv.GetName() != "" {
 				c.Name = conv.GetName()
@@ -129,6 +134,7 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				c.Locked = c.Locked || conv.GetLocked()
 				c.LockKnown = true
 			}
+			watching = watching && !c.Locked
 			c.MarkedUnread = conv.GetMarkedAsUnread()
 			c.HistoryStart = c.HistoryStart || conv.GetEndOfHistoryTransfer()
 			if at := int64(conv.GetEphemeralSettingTimestamp()); at >= c.EphemeralAt {
@@ -141,7 +147,8 @@ func (e *Engine) history(evt *events.HistorySync) error {
 		var polls []*events.Message
 		var photos, kept []string
 		var calls []store.Message
-		count := 0
+		var changes []string
+		var earlier bool
 		var latest store.Message
 		flush := func() error {
 			if len(batch) == 0 {
@@ -193,6 +200,9 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				if err := e.historyReaction(msg, id, e.canonical(msg.Info.Sender)); err != nil {
 					return err
 				}
+				if watching {
+					changes = append(changes, unwrap(msg.Message).GetReactionMessage().GetKey().GetID())
+				}
 				continue
 			}
 			if m.Edited || m.Deleted {
@@ -210,6 +220,9 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				}); err != nil && !noRows(err) {
 					return err
 				}
+				if watching {
+					changes = append(changes, m.ID)
+				}
 				continue
 			}
 			if m.Kind == kindPoll && len(msg.SourceWebMsg.GetPollUpdates()) > 0 {
@@ -223,7 +236,13 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			}
 			kept = append(kept, m.ID)
 			batch = append(batch, m)
-			count++
+			if watching && oldest != 0 {
+				if m.Timestamp < oldest {
+					earlier = true
+				} else {
+					changes = append(changes, m.ID)
+				}
+			}
 			if m.Timestamp > latest.Timestamp {
 				latest = m
 			}
@@ -262,11 +281,14 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			}
 		}
 		if onDemand {
-			answered = append(answered, filed{id, count, count > 0 && !conv.GetEndOfHistoryTransfer()})
-		} else if count == 0 {
+			answered = append(answered, filed{id, !conv.GetEndOfHistoryTransfer()})
+		} else if len(kept) == 0 {
 			// A conversation of system notices alone (stub) is no chat on
 			// the phone either.
 			e.dropIfEmpty(id, false)
+		}
+		if watching {
+			e.refreshHistory(id, oldest, changes, earlier)
 		}
 	}
 	if !onDemand {
@@ -278,6 +300,47 @@ func (e *Engine) history(evt *events.HistorySync) error {
 		e.answerOlder(f.chat, f.more)
 	}
 	return nil
+}
+
+func (e *Engine) waitForHistory() {
+	var timer *time.Timer
+	timer = time.AfterFunc(e.syncQuiet, func() {
+		e.post(func() {
+			if e.syncTimer == timer {
+				e.setSyncing(false)
+			}
+		})
+	})
+	e.syncTimer = timer
+}
+
+// refreshHistory merges only the rows that fall in the loaded transcript.
+// Older rows stay on disk until the reader scrolls up. An empty transcript
+// gets just the newest page, even during a large initial sync.
+func (e *Engine) refreshHistory(chat string, oldest int64, changes []string, earlier bool) {
+	if oldest == 0 {
+		rows, more, err := e.arch.Messages(chat, "", page)
+		if err != nil {
+			slog.Warn("zapfast wa: reading synced history", "err", err)
+		} else if len(rows) > 0 {
+			e.historyWindows[chat] = rows[0].Timestamp
+			e.emitMessages(chat, rows, false, !more)
+		}
+		return
+	}
+	for ids := range slices.Chunk(changes, 128) {
+		rows, err := e.arch.HistoryUpdates(chat, oldest, ids)
+		if err != nil {
+			slog.Warn("zapfast wa: reading synced changes", "err", err)
+			return
+		}
+		if len(rows) > 0 {
+			e.emitMessages(chat, rows, false, false)
+		}
+	}
+	if earlier {
+		e.emitOlderFetched(chat, true, true)
+	}
 }
 
 func (e *Engine) historyReaction(msg *events.Message, chat, sender string) error {
@@ -307,41 +370,35 @@ func (e *Engine) answerOlder(chat string, more bool) {
 	}
 	r.timer.Stop()
 	delete(e.older, chat)
-	page, _, err := e.arch.Messages(chat, r.before, olderShown)
+	if r.background {
+		e.olderFetched(chat, more, true)
+		return
+	}
+	page, localMore, err := e.arch.Messages(chat, r.before, olderShown)
 	if err != nil && !noRows(err) {
 		slog.Warn("zapfast wa: reading older messages", "err", err)
 	}
 	if err == nil {
-		e.emitMessages(chat, page, true, false)
+		e.emitMessages(chat, page, true, !localMore)
 	}
 	e.olderFetched(chat, more, false)
 }
 
 func (e *Engine) olderFetched(chat string, more, silent bool) {
-	ev := abi.Event{Tag: abi.EventTagOlderFetched}
-	ev.OlderFetched = abi.EventOlderFetched{Chat: b(chat), More: more, Silent: silent}
-	e.out.Emit(&ev)
+	e.emitOlderFetched(chat, more, silent)
 	e.pumpPrefetch()
 }
 
-// oldest is the chat's oldest archived message.
-func (e *Engine) oldest(chat string) (store.Message, bool) {
-	before := ""
-	for {
-		page, more, err := e.arch.Messages(chat, before, 500)
-		if err != nil || len(page) == 0 {
-			return store.Message{}, false
-		}
-		if !more {
-			return page[0], true
-		}
-		before = page[0].ID
-	}
+func (e *Engine) emitOlderFetched(chat string, more, silent bool) {
+	ev := abi.Event{Tag: abi.EventTagOlderFetched}
+	ev.OlderFetched = abi.EventOlderFetched{Chat: b(chat), More: more, Silent: silent}
+	e.out.Emit(&ev)
 }
 
 // fetchOlder asks the phone for messages before the archive's oldest.
 func (e *Engine) fetchOlder(chat string, explicit bool) {
 	if r := e.older[chat]; r != nil {
+		r.background = false
 		r.explicit = r.explicit || explicit
 		return
 	}
@@ -350,9 +407,13 @@ func (e *Engine) fetchOlder(chat string, explicit bool) {
 		e.olderFetched(chat, false, false)
 		return
 	}
-	anchor, ok := e.oldest(chat)
-	if !ok {
+	anchor, err := e.arch.OldestMessage(chat)
+	if noRows(err) {
 		anchor = store.Message{ChatID: chat, Timestamp: time.Now().Unix()}
+	} else if err != nil {
+		slog.Warn("zapfast wa: reading history anchor", "err", err)
+		e.olderFetched(chat, true, false)
+		return
 	}
 	e.requestHistory(chat, anchor, explicit)
 }
@@ -389,12 +450,7 @@ func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool
 	e.job(func(ctx context.Context) func() {
 		if _, err := cli.SendPeerMessage(ctx, msg); err != nil {
 			return func() {
-				if r := e.older[chat]; r != nil && r.serial == serial {
-					r.timer.Stop()
-					delete(e.older, chat)
-					e.olderFetched(chat, true, false)
-					e.emitError("Could not request older messages from your phone: " + err.Error())
-				}
+				e.olderFailed(chat, serial, "Could not request older messages from your phone: "+err.Error())
 			}
 		}
 		return nil
@@ -403,14 +459,23 @@ func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool
 
 // olderExpired reports a request the phone left unanswered.
 func (e *Engine) olderExpired(chat string, serial uint64) {
+	e.olderFailed(chat, serial, "Your phone did not send older messages. Check that it is online")
+}
+
+func (e *Engine) olderFailed(chat string, serial uint64, reason string) {
 	r := e.older[chat]
 	if r == nil || r.serial != serial {
 		return
 	}
+	r.timer.Stop()
 	delete(e.older, chat)
+	if r.background {
+		e.pumpPrefetch()
+		return
+	}
 	e.olderFetched(chat, true, false)
 	if r.explicit {
-		e.emitError("Your phone did not send older messages. Check that it is online")
+		e.emitError(reason)
 	}
 }
 

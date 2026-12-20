@@ -64,6 +64,7 @@ func (s *State) loggedOut(a *Account, live bool) {
 	a.starting, a.startBy = a.starting[:0], time.Time{}
 	a.unreadRef, a.unreadAt = 0, 0
 	a.prefetchSent, a.prefetchChat = false, 0
+	a.historyWindows = nil
 	a.OnlineSent = false
 	// The chat open at quit was the old number's.
 	a.restored = true

@@ -160,6 +160,7 @@ type Account struct {
 	// What SetHistoryPrefetch last told the core.
 	prefetchSent, prefetchOn bool
 	prefetchChat             model.ChatRef
+	historyWindows           []abi.HistoryWindow
 	settingsGen, savedGen    uint64
 	savedHash                uint64
 	prefs                    *prefs.Store[accountFile]

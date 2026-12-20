@@ -5589,3 +5589,6 @@ msgstr "Compartilhar contato"
 
 msgid "Send to {chat}"
 msgstr "Enviar para {chat}"
+
+msgid "Could not load chat history"
+msgstr "Não foi possível carregar o histórico da conversa"

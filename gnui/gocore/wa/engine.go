@@ -99,6 +99,8 @@ type Engine struct {
 	pairCode     string
 	pairingPhone string
 
+	historyWindows map[string]int64 // visible chat -> oldest loaded second (0 for an empty transcript)
+
 	syncing   bool
 	syncTimer *time.Timer
 	online    bool
@@ -441,6 +443,11 @@ func (e *Engine) command(cmd *gocore.Command) {
 		e.loadUntil(string(c.Chat), string(c.ID), c.Before)
 	case abi.CommandTagFetchOlder:
 		e.fetchOlder(string(cmd.FetchOlder.Chat), cmd.FetchOlder.Explicit)
+	case abi.CommandTagWatchHistory:
+		e.historyWindows = make(map[string]int64, len(cmd.WatchHistory.Windows))
+		for _, w := range cmd.WatchHistory.Windows {
+			e.historyWindows[string(w.Chat)] = w.Oldest
+		}
 	case abi.CommandTagReloadHistory:
 		e.reloadHistory(string(cmd.ReloadHistory.Chat), string(cmd.ReloadHistory.Message))
 	case abi.CommandTagEnsureChat:

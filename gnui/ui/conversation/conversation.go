@@ -197,6 +197,7 @@ type icons struct {
 	info, check, archive, open        icon.ID
 	folder, photo, edit, eraser, plus icon.ID
 	back, pinSmall, smile, ai         icon.ID
+	phoneHistory                      icon.ID
 	ticks                             receipt.Icons // the footer's delivery marks
 	aiBadge, aiBadgeSmall             aiaccess.Icons
 	ok                                bool
@@ -278,6 +279,7 @@ func (s *Screen) addIcons(e *screen.Env) {
 	ic.aiBadge = aiaccess.AddIcons(k.Kit, 14)
 	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, 11)
 	ic.ai = k.AddIcon(ztheme.ToolIcon("sparkles"))
+	ic.phoneHistory = k.AddIcon(icon.Lucide("smartphone").Size(40))
 	ic.ok = true
 }
 
@@ -650,6 +652,14 @@ func (s *Screen) empty(e *screen.Env, ref model.ChatRef, v *model.Conversation, 
 		if s.spinnerDue(e, ref) {
 			rexui.Spinner(k, i18n.T("Loading…"), rexui.SpinnerOpts{})
 		}
+	case !v.PhoneExhausted() && !e.Acct().Model.Link.Connected():
+		rexui.Label(k, i18n.T("Connecting to WhatsApp…"), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
+	case v.CanRetryHistory():
+		if rexui.EmptyState(k, i18n.T("Could not load chat history"), rexui.EmptyStateOpts{
+			Icon: s.icons.phoneHistory, HasIcon: true, Message: i18n.T("Open WhatsApp on your phone"), Action: i18n.T("Retry"),
+		}).Action {
+			e.Acct().RetryOlder(v.Chat())
+		}
 	default:
 		rexui.DateDivider(k, i18n.T("No messages here yet"), rexui.DateDividerOpts{Pill: true})
 	}
@@ -732,7 +742,7 @@ func (s *Screen) announce(e *screen.Env, a *state.Account, ch model.Chat, v *mod
 	known := s.lastNew != 0 && !s.h.hist.first && !s.gap
 	s.lastNew = newest
 	m := v.At(v.Len() - 1)
-	if !known || m.FromMe() || s.hidden(e, m) {
+	if syncing, _, _ := a.Model.Syncing(); syncing || !known || m.FromMe() || s.hidden(e, m) {
 		return
 	}
 	f := e.C().Fmt().Str(s.senderStr(a, m)).Str(": ")

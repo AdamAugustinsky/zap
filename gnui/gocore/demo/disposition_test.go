@@ -44,6 +44,7 @@ func TestTheDispositionTableIsZfcores(t *testing.T) {
 	rust := rustTable(t)
 	// Zap added sending contact cards after the Rust core was retired.
 	rust["SendContact"] = Answers
+	rust["WatchHistory"] = Accepts // the demo has no phone sync
 	tags := allTags()
 	if len(rust) != len(tags) {
 		t.Errorf("zfcore classified %d commands, the schema has %d", len(rust), len(tags))

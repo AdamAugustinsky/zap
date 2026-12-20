@@ -5574,3 +5574,6 @@ msgstr "Bagikan kontak"
 
 msgid "Send to {chat}"
 msgstr "Kirim ke {chat}"
+
+msgid "Could not load chat history"
+msgstr "Tidak dapat memuat riwayat chat"

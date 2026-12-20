@@ -67,6 +67,8 @@ func TestCommandsRoundTripByteForByte(t *testing.T) {
 	// bytes and three length-prefixed fields have a separate wire sample.
 	records := readFrames(t, "commands.bin")
 	records = append(records, []byte("\x76\x00\x00\x00\x04\x00\x00\x00peer\x03\x00\x00\x00Ada\x0b\x00\x00\x0015550100001"))
+	// WatchHistory carries a list of (chat, oldest timestamp) pairs.
+	records = append(records, []byte("\x77\x00\x00\x00\x01\x00\x00\x00\x04\x00\x00\x00peer\x01\x00\x00\x00\x00\x00\x00\x00"))
 	for i, rec := range records {
 		if err := c.Decode(rec); err != nil {
 			t.Fatalf("record %d: %v", i, err)

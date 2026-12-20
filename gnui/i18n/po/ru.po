@@ -5603,3 +5603,6 @@ msgstr "Поделиться контактом"
 
 msgid "Send to {chat}"
 msgstr "Отправить в чат {chat}"
+
+msgid "Could not load chat history"
+msgstr "Не удалось загрузить историю чата"

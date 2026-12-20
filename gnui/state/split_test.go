@@ -21,6 +21,54 @@ func twoChats(t *testing.T) (*rig, *state.Account) {
 	return r, r.s.Accounts[0]
 }
 
+func TestHistoryFollowsBothPanesWithoutPhonePrefetch(t *testing.T) {
+	r, a := twoChats(t)
+	a.OpenChat(a.Model.Chats.Find([]byte(ada)))
+	a.OpenSplit(a.Model.Chats.Find([]byte(grace)))
+	r.cores[0].Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(ada), Last: true, Messages: []abi.Message{text("m", 25)}}
+	}))
+	r.pump()
+	r.pump()
+	var watches []abi.CommandWatchHistory
+	for _, c := range r.cores[0].Sent() {
+		if c.Tag == abi.CommandTagWatchHistory {
+			watches = append(watches, c.WatchHistory)
+		}
+	}
+	if len(watches) != 1 || len(watches[0].Windows) != 2 || r.sent(0, abi.CommandTagFetchOlder) != 0 {
+		t.Fatalf("watches: %+v", watches)
+	}
+	w := watches[0].Windows
+	if string(w[0].Chat) != ada || w[0].Oldest != 25 || string(w[1].Chat) != grace || w[1].Oldest != 0 {
+		t.Fatalf("ranges: %+v", w)
+	}
+}
+
+func TestEmptySplitPanesFetchOnReconnect(t *testing.T) {
+	r, a := twoChats(t)
+	link := func(status abi.LinkStatusTag) *abi.Event {
+		return ev(abi.EventTagLink, func(e *abi.Event) { e.Link.Status.Tag = status })
+	}
+	a.OpenChat(a.Model.Chats.Find([]byte(ada)))
+	a.OpenSplit(a.Model.Chats.Find([]byte(grace)))
+	r.cores[0].Emit(link(abi.LinkStatusTagDisconnected))
+	for _, chat := range []string{ada, grace} {
+		r.cores[0].Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+			e.Messages = abi.EventMessages{Chat: []byte(chat), Last: true, Complete: true}
+		}))
+	}
+	r.pump()
+	if n := r.sent(0, abi.CommandTagFetchOlder); n != 0 {
+		t.Fatal("asked for history offline")
+	}
+	r.cores[0].Emit(link(abi.LinkStatusTagConnected), link(abi.LinkStatusTagConnected))
+	r.pump()
+	if n := r.sent(0, abi.CommandTagFetchOlder); n != 2 {
+		t.Fatalf("wanted one request per empty pane, got %d", n)
+	}
+}
+
 // The split puts chats beside the open one, each in use as it comes and
 // read; the pane in use is the open chat, and putting another in use trades
 // their per-chat state (a reply set in one stays its own) while the panes

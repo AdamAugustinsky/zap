@@ -413,6 +413,33 @@ func clamp(limit int) int {
 	}
 	return limit
 }
+
+// OldestMessage finds the phone's paging anchor by walking the messages_page
+// index in reverse. A long chat costs one decoded message per request.
+func (s *Archive) OldestMessage(chat string) (Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return scanMessage(s.db.QueryRow("SELECT payload,NULL FROM messages WHERE chat=? ORDER BY ts,ord,id LIMIT 1", chat))
+}
+
+// HistoryUpdates reads the final versions of a batch of synced rows in
+// transcript order. A local deletion can have suppressed an insert, and
+// an edit's target can be older than the loaded range.
+func (s *Archive) HistoryUpdates(chat string, oldest int64, ids []string) ([]Message, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(ids)+2)
+	args = append(args, chat, oldest)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.messages("SELECT payload,NULL FROM messages WHERE chat=? AND ts>=? AND id IN (?"+
+		strings.Repeat(",?", len(ids)-1)+") ORDER BY ts,ord,id", args...)
+}
+
 func (s *Archive) Messages(chat, before string, limit int) ([]Message, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -424,8 +451,8 @@ func (s *Archive) Messages(chat, before string, limit int) ([]Message, bool, err
 		if err := s.db.QueryRow("SELECT ts,ord FROM messages WHERE chat=? AND id=?", chat, before).Scan(&ts, &ord); err != nil {
 			return nil, false, err
 		}
-		query += " AND (ts<? OR (ts=? AND ord<?) OR (ts=? AND ord=? AND id<?))"
-		args = append(args, ts, ts, ord, ts, ord, before)
+		query += " AND (ts,ord,id)<(?,?,?)"
+		args = append(args, ts, ord, before)
 	}
 	query += " ORDER BY ts DESC,ord DESC,id DESC LIMIT ?"
 	args = append(args, limit+1)

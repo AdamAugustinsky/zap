@@ -5569,3 +5569,6 @@ msgstr "Kişi paylaş"
 
 msgid "Send to {chat}"
 msgstr "Şuna gönder: {chat}"
+
+msgid "Could not load chat history"
+msgstr "Sohbet geçmişi yüklenemedi"

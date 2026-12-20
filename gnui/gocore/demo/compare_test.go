@@ -619,6 +619,13 @@ func TestSendAnswersEveryCommandAsZfcoresDoes(t *testing.T) {
 		if tag == abi.CommandTagDemoPanic {
 			continue // poisons the core: TestDemoPanic
 		}
+		if tag == abi.CommandTagWatchHistory {
+			// Added after the Rust core. Like prefetch, it is accepted.
+			if err := g.c.Send(&abi.Command{Tag: tag}); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if tag == abi.CommandTagSendContact {
 			// No Rust record for this Go-only command. Its answer is
 			// exercised by TestEveryAnsweredCommandProducesEvents.

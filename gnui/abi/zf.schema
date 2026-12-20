@@ -1831,6 +1831,17 @@ command SendContact = 118 {
   phone: str(15)
 }
 
+# Visible transcripts, independent of the optional phone prefetch. History
+# sync refreshes only their loaded ranges. Zero means the first page.
+struct HistoryWindow {
+  chat: str(128)
+  oldest: i64
+}
+
+command WatchHistory = 119 {
+  windows: list(24) HistoryWindow
+}
+
 # Demo core only: emit an incoming text message after `delay_ms`.
 command DemoIncoming = 900 {
   delay_ms: u32

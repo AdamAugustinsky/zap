@@ -5618,3 +5618,6 @@ msgstr "Kontakt teilen"
 
 msgid "Send to {chat}"
 msgstr "An {chat} senden"
+
+msgid "Could not load chat history"
+msgstr "Chatverlauf konnte nicht geladen werden"

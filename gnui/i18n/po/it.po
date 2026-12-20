@@ -5601,3 +5601,6 @@ msgstr "Condividi contatto"
 
 msgid "Send to {chat}"
 msgstr "Invia a {chat}"
+
+msgid "Could not load chat history"
+msgstr "Impossibile caricare la cronologia della chat"

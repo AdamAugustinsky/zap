@@ -226,6 +226,11 @@ func (s *Screen) topOfHistory(e *screen.Env, v *model.Conversation) {
 	case phoneFetching(v):
 		rexui.Spinner(k, i18n.T("Loading older messages from your phone…"), rexui.SpinnerOpts{Size: theme.SizeSmall})
 		rexui.Label(k, i18n.T("Loading older messages from your phone…"), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
+	case v.CanRetryHistory() && e.Acct().Model.Link.Connected():
+		rexui.Label(k, i18n.T("Could not load chat history"), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
+		if rexui.Button(k, i18n.T("Retry"), rexui.ButtonOpts{Size: theme.SizeSmall}).Clicked {
+			e.Acct().RetryOlder(v.Chat())
+		}
 	default:
 		c.NextSize(ui.Px(1), ui.Px(e.Pt(6)))
 		c.Box(0, "gap")
