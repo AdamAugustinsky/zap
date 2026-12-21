@@ -72,6 +72,56 @@ func TestSortMatchesStableReference(t *testing.T) {
 	}
 }
 
+// The same for whole pages, in every order a conversation gets them: older,
+// newer and in between, with ties, repeats and moved rows, and removals.
+func TestPagesMatchStableReference(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	var got, want Conversation
+	got.reset([]byte("pages@demo.invalid"))
+	want.reset(got.Chat())
+	low, high := int64(0), int64(1)
+	for step := range 400 {
+		first := high
+		switch rng.IntN(5) {
+		case 0, 1, 2: // an older page, often ending in the second the next begins in
+			low -= int64(20 + rng.IntN(20))
+			first = low
+		case 3: // new messages
+			high += 40
+		case 4: // a page among the others
+			first = low + rng.Int64N(high-low)
+		}
+		page := abi.EventMessages{Last: true}
+		for i := range rng.IntN(60) {
+			id := fmt.Sprintf("%d/%d", step, i)
+			if want.Len() > 0 && rng.IntN(100) == 0 {
+				id = string(want.At(rng.IntN(want.Len())).ID()) // one there already
+			}
+			page.Messages = append(page.Messages, abi.Message{ID: []byte(id), Timestamp: first + int64(i/3)})
+		}
+		got.messages(&page)
+		for i := range page.Messages {
+			want.upsert(&page.Messages[i])
+		}
+		slices.SortStableFunc(want.recs, compareMsg)
+		want.reindex()
+		if want.Len() > 0 && rng.IntN(8) == 0 {
+			n := rng.IntN(want.Len())
+			for _, v := range []*Conversation{&got, &want} {
+				v.removeWhere(func(r *msgRec) bool { return r == &v.recs[n] })
+			}
+		}
+		if got.Len() != want.Len() {
+			t.Fatalf("step %d: %d rows, want %d", step, got.Len(), want.Len())
+		}
+		for i := range want.recs {
+			if id := want.At(i).ID(); !bytes.Equal(got.At(i).ID(), id) || got.Find(id) != i {
+				t.Fatalf("step %d row %d: got %q want %q, lookup %d", step, i, got.At(i).ID(), id, got.Find(id))
+			}
+		}
+	}
+}
+
 func TestOrderGenerationSlotReuse(t *testing.T) {
 	var v Conversation
 	v.reset([]byte("first@demo.invalid"))
@@ -89,4 +139,29 @@ func TestOrderGenerationSlotReuse(t *testing.T) {
 	if v.OrderGen() == before {
 		t.Fatal("reused slot did not invalidate its order")
 	}
+}
+
+// BenchmarkOlderPages scrolls a chat of 50,000 to its start: 833 pages of 60.
+func BenchmarkOlderPages(b *testing.B) {
+	const pages, size = 833, 60
+	body := []byte("a message of the usual length, some sixty bytes of it in all")
+	page := abi.EventMessages{Last: true, Messages: make([]abi.Message, size)}
+	ids := make([][]byte, pages*size)
+	for i := range ids {
+		ids[i] = fmt.Appendf(nil, "3EB0%016X", i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var v Conversation
+		v.reset([]byte("bench@demo.invalid"))
+		for p := pages - 1; p >= 0; p-- {
+			for i := range page.Messages {
+				m := &page.Messages[i]
+				m.ID, m.Timestamp = ids[p*size+i], int64(p*size+i)
+				m.Content.Tag, m.Content.Text.Text = abi.ContentTagText, body
+			}
+			v.messages(&page)
+		}
+	}
+	b.ReportMetric(float64(b.Elapsed().Microseconds())/float64(b.N*pages), "µs/page")
 }

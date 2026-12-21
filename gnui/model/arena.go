@@ -161,6 +161,31 @@ func (x *index) insert(s slot) {
 	}
 }
 
+// shift adds d to every row number.
+func (x *index) shift(d int) {
+	if d == 0 {
+		return
+	}
+	for i := range x.slots {
+		if s := &x.slots[i]; s.row != 0 {
+			s.row += uint32(d)
+		}
+	}
+}
+
+// renumber makes the row from, which is under id, the row to, a number no
+// row has.
+func (x *index) renumber(id []byte, from, to uint32) {
+	h := hashOf(id)
+	mask := uint64(len(x.slots) - 1)
+	for i := h & mask; x.slots[i].row != 0; i = (i + 1) & mask {
+		if x.slots[i].row == from+1 {
+			x.slots[i].row = to + 1
+			return
+		}
+	}
+}
+
 // IDList is a list of ids (chat or message ids) in one arena: what a
 // selection, a forward's recipients or pending deletes keep, pointer-free.
 type IDList struct {

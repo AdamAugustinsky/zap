@@ -63,11 +63,18 @@ type reactRec struct {
 // Conversation is the loaded messages of one chat, in the transcript's
 // order: by time, then by the history's own order (zf:src/app.rs:296).
 type Conversation struct {
-	chat     [128]byte // the chat's JID (at most 128 bytes, the schema's bound)
-	chatN    uint8
-	inUse    bool
-	used     uint64 // when it was last opened or applied, for eviction
+	chat  [128]byte // the chat's JID (at most 128 bytes, the schema's bound)
+	chatN uint8
+	inUse bool
+	used  uint64 // when it was last opened or applied, for eviction
+	// recs are the rows, room[head:][:len(recs)]: older pages go into the
+	// room before them, newer messages into the room after. The index knows
+	// a row by its place in room, which neither changes. The first sorted
+	// rows are in order.
 	recs     []msgRec
+	room     []msgRec
+	head     int
+	sorted   int
 	a        arena
 	spare    []byte
 	idx      index
@@ -95,7 +102,7 @@ type Conversation struct {
 	wasEmpty  bool
 }
 
-func (v *Conversation) key(row uint32) []byte { return v.a.at(v.recs[row].id) }
+func (v *Conversation) key(row uint32) []byte { return v.a.at(v.room[row].id) }
 
 // Chat is the JID of the conversation's chat.
 func (v *Conversation) Chat() []byte { return v.chat[:v.chatN] }
@@ -118,7 +125,12 @@ func (v *Conversation) Complete() bool { return v.complete }
 func (v *Conversation) At(i int) Message { return Message{v, uint32(i)} }
 
 // Find is the index of the message with the id, or -1.
-func (v *Conversation) Find(id []byte) int { return v.idx.find(id, v) }
+func (v *Conversation) Find(id []byte) int {
+	if i := v.idx.find(id, v); i >= 0 {
+		return i - v.head
+	}
+	return -1
+}
 
 // Decode decodes message i's whole record (content, quote, mentions,
 // reactions …) into dst, whose byte fields then point into the store: valid
@@ -135,7 +147,7 @@ func (v *Conversation) reset(chat []byte) {
 	}
 	v.chatN = uint8(copy(v.chat[:], chat))
 	v.inUse = true
-	v.recs = v.recs[:0]
+	v.recs, v.head, v.sorted = v.room[:0], 0, 0
 	v.a.b, v.a.live = v.a.b[:0], 0
 	v.reacts = v.reacts[:0]
 	v.idx.reset(0)
@@ -148,7 +160,7 @@ func (v *Conversation) reset(chat []byte) {
 }
 
 func (v *Conversation) retainedBytes() uintptr {
-	return uintptr(cap(v.a.b)+cap(v.spare)) + uintptr(cap(v.recs))*unsafe.Sizeof(msgRec{}) +
+	return uintptr(cap(v.a.b)+cap(v.spare)) + uintptr(cap(v.room))*unsafe.Sizeof(msgRec{}) +
 		uintptr(cap(v.idx.slots))*unsafe.Sizeof(slot{}) + uintptr(cap(v.reacts)+cap(v.rspare))*unsafe.Sizeof(reactRec{})
 }
 
@@ -243,7 +255,7 @@ func (v *Conversation) upsert(m *abi.Message) bool {
 	if len(m.ID) == 0 {
 		return false
 	}
-	row := v.idx.find(m.ID, v)
+	row := v.Find(m.ID)
 	v.a.reserve(4 << 10) // a message's encoding is rarely more; a longer one grows the arena itself
 	start := len(v.a.b)
 	var err error
@@ -322,18 +334,21 @@ func (v *Conversation) upsert(m *abi.Message) bool {
 		v.a.drop(old.raw)
 		r.gen = old.gen + 1
 		moved := old.ts != r.ts || old.order != r.order
+		if moved {
+			v.sorted = 0
+		}
 		*old = r
 		if v.a.wasteful() {
 			v.compact()
 		}
 		return moved
 	}
-	if len(v.recs) == cap(v.recs) { // doubled, as the arena (arena.reserve)
-		v.recs = slices.Grow(v.recs, max(len(v.recs), 64))
+	if len(v.recs) == cap(v.recs) { // doubled with what is free before, as the arena (arena.reserve)
+		v.regrow(v.head, max(len(v.recs)-v.head, 64))
 	}
 	v.recs = append(v.recs, r)
 	v.orderGen++
-	v.idx.add(m.ID, uint32(len(v.recs)-1))
+	v.idx.add(m.ID, uint32(v.head+len(v.recs)-1))
 	if v.a.wasteful() {
 		v.compact()
 	}
@@ -399,13 +414,51 @@ func (v *Conversation) content(r *msgRec, raw Str, c *abi.Content) {
 	}
 }
 
-// sort puts the rows in the transcript's order and rebuilds the index.
+// regrow moves the rows to a room with front rows free before them and back
+// after.
+func (v *Conversation) regrow(front, back int) {
+	room := make([]msgRec, front+len(v.recs)+back)
+	v.recs = room[front : front+copy(room[front:], v.recs)]
+	v.idx.shift(front - v.head)
+	v.room, v.head = room, front
+}
+
+// sort puts the rows in the transcript's order. An older page, which is what
+// a reader scrolling up adds, goes before the rows as it is: sorting them
+// all and indexing them again took 0.8 ms a page, over a chat of 50,000
+// (BenchmarkOlderPages), against 0.014.
 func (v *Conversation) sort() {
+	n, first := len(v.recs), v.sorted
+	v.sorted = n
+	if first > 0 && slices.IsSortedFunc(v.recs[first:], compareMsg) {
+		if first == n || compareMsg(v.recs[first-1], v.recs[first]) <= 0 {
+			return
+		}
+		if compareMsg(v.recs[n-1], v.recs[0]) < 0 {
+			v.prepend(first)
+			return
+		}
+	}
 	if slices.IsSortedFunc(v.recs, compareMsg) {
 		return
 	}
 	slices.SortStableFunc(v.recs, compareMsg)
 	v.reindex()
+	v.orderGen++
+}
+
+// prepend moves the rows from first on before the others.
+func (v *Conversation) prepend(first int) {
+	k := len(v.recs) - first
+	if v.head < k { // doubled, again
+		v.regrow(len(v.recs), 256)
+	}
+	to := v.head - k
+	copy(v.room[to:], v.recs[first:])
+	for i := range k {
+		v.idx.renumber(v.a.at(v.room[to+i].id), uint32(v.head+first+i), uint32(to+i))
+	}
+	v.recs, v.head = v.room[to:v.head+first], to
 	v.orderGen++
 }
 
@@ -427,7 +480,7 @@ func compareMsg(a, b msgRec) int {
 func (v *Conversation) reindex() {
 	v.idx.reset(len(v.recs))
 	for i := range v.recs {
-		v.idx.add(v.a.at(v.recs[i].id), uint32(i))
+		v.idx.add(v.a.at(v.recs[i].id), uint32(v.head+i))
 	}
 }
 
@@ -445,7 +498,11 @@ func (v *Conversation) removeWhere(drop func(r *msgRec) bool) bool {
 	if n == len(v.recs) {
 		return false
 	}
+	if v.sorted < len(v.recs) {
+		v.sorted = 0
+	}
 	v.recs = v.recs[:n]
+	v.sorted = min(v.sorted, n)
 	v.reindex()
 	v.gen++
 	v.orderGen++
