@@ -71,6 +71,7 @@ const (
 
 	rReceipts
 	rTyping
+	rShowMaps
 	rAppLock
 	rLockForm
 	rLockAfter
@@ -163,6 +164,7 @@ var rowDefs = func() []rowDef {
 
 		{id: rReceipts, sec: secPrivacy, title: m("Send read receipts"), desc: m("Let people see when you read their messages."), ctrl: 54},
 		{id: rTyping, sec: secPrivacy, title: m("Show when you are typing"), ctrl: 54},
+		{id: rShowMaps, sec: secPrivacy, title: m("Show maps in locations"), desc: m("Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."), ctrl: 54},
 		{id: rAppLock, sec: secPrivacy, title: m("App lock"), desc: m("Asks for a password at start and after a while unused. It keeps people using this computer out of your chats and encrypts nothing more. A forgotten password means unlinking."), ctrl: 250},
 		{id: rLockForm, sec: secPrivacy, kw: []tx{m("App lock"), m("Lock after")}},
 		{id: rLockAfter, sec: secPrivacy, title: m("Lock after"), desc: m("Time without using Zap, also counted while it is in the tray. Ctrl+Shift+L locks it at once."), ctrl: 200},

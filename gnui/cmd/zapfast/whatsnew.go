@@ -25,8 +25,8 @@ func (t *tour) whatsNew() []script.Step {
 	// The rounded composer and its plus menu.
 	add(pause(800), move(ui.RoleButton, "Attach"), pause(400))
 	add(click(ui.RoleButton, "Attach"), pause(1200))
-	add(move(ui.RoleButton, "Create poll"), pause(400))
-	add(click(ui.RoleButton, "Create poll"), pause(2200))
+	add(move(ui.RoleMenuItem, "Create poll"), pause(400))
+	add(click(ui.RoleMenuItem, "Create poll"), pause(2200))
 	add(esc("Cancel the poll")...)
 	add(pause(700))
 	// Search inside the chat.

@@ -83,6 +83,27 @@ func (s *Screen) toolbar(e *screen.Env, ch model.Chat) {
 			s.openExternal(e)
 		}
 	}
+	if w, _ := c.Size(); galleryFits(e, float32(w)) {
+		name := i18n.T("Show Gallery")
+		if e.S.Settings.ViewerGallery {
+			name = i18n.T("Hide Gallery")
+		}
+		if tb.Item(s.ic.gallery, name).Clicked {
+			s.toggleGallery(e)
+		}
+	}
+	if s.inline {
+		// Over the main window: its full screen is the main window's; this
+		// puts the viewer in a window of its own instead.
+		if tb.Item(s.ic.apart, i18n.T("Open in Separate Window")).Clicked {
+			e.S.DetachViewer()
+		}
+		if tb.Item(s.ic.close, i18n.T("Close preview (Esc)")).Clicked {
+			s.close(e)
+		}
+		tb.End()
+		return
+	}
 	full := e.A.Window() != nil && e.A.Window().Fullscreen()
 	if full {
 		if tb.Item(s.ic.exitFull, i18n.T("Exit Full Screen")).Clicked {

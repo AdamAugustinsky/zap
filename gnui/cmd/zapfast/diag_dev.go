@@ -245,6 +245,14 @@ func render(path string, sh *shell.Shell, b app.Builder, dark bool, page *demoPa
 		off.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
+	// ZAP_DEMO_SHOT_WAIT (a duration) keeps drawing that long more: what
+	// arrives late, such as a location's map
+	if d, err := time.ParseDuration(os.Getenv("ZAP_DEMO_SHOT_WAIT")); err == nil {
+		for end := time.Now().Add(d); time.Now().Before(end); {
+			off.Frame()
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	pic, _ := off.Frame()
 	f, err := os.Create(path)
 	if err != nil {

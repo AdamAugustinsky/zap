@@ -34,6 +34,13 @@ type Screen struct {
 	// renders; in a window the system draws them).
 	Traffic bool
 
+	// inline: the screen shows over the main window, a modal overlay, and
+	// not in a window of its own (NewInline).
+	inline bool
+	out    bool       // inline, leaving: it fades, then closes (closeNow)
+	opened uint32     // inline openings, which key its fade and flight
+	from   [4]float32 // inline: where the first picture grows from (Win.ViewerFrom)
+
 	e     *screen.Env
 	win   atomic.Pointer[app.Win] // the window's handle while it is open, for wakes from workers
 	cache *img.Cache              // the window's own (screen.NewImages), nil without a renderer
@@ -82,12 +89,19 @@ type Screen struct {
 	stripCentred bool
 	mediaRect    [4]float32 // the picture, or the clip's poster, on screen
 	prevRect     [4]float32 // the same, a frame ago
+
+	more paging       // the album's ends, as the gallery pages them
+	gal  galleryState // the gallery beside the picture (gallery.go)
 }
 
 var _ screen.WindowScreen = (*Screen)(nil)
 
 // New returns the window's screen.
 func New() *Screen { return &Screen{} }
+
+// NewInline returns the screen shown over the main window (the shell's
+// overlay, while the viewer is not asked apart: state.Windows.ViewerApart).
+func NewInline() *Screen { return &Screen{inline: true} }
 
 // current is the item on screen: a message of the chat, and the card of an
 // interactive message's picture.
@@ -124,6 +138,7 @@ type icons struct {
 	chat, open, copy, fullscreen, exitFull, play, photo, failed, video    icon.ID
 	bigPlay, bigVideo, bigPhoto, star, starOff                            icon.ID
 	playSm, pauseSm, vol, volOff                                          icon.ID
+	apart, gallery                                                        icon.ID
 }
 
 // Init readies the screen for its (new) window.
@@ -152,6 +167,8 @@ func (s *Screen) Init(e *screen.Env) error {
 		{&ic.playSm, icon.Lucide("play").Filled().Size(16)}, {&ic.pauseSm, icon.Lucide("pause").Filled().Size(16)},
 		{&ic.vol, icon.Lucide("volume-2").Size(16)}, {&ic.volOff, icon.Lucide("volume-x").Size(16)},
 		{&ic.star, icon.Lucide("star").Size(pt)}, {&ic.starOff, icon.Lucide("star-off").Size(pt)},
+		{&ic.apart, icon.Lucide("app-window").Size(pt)},
+		{&ic.gallery, icon.Lucide("panel-right").Size(pt)},
 	} {
 		*it.dst = e.K.AddIcon(it.spec)
 	}
@@ -160,7 +177,9 @@ func (s *Screen) Init(e *screen.Env) error {
 		e.S.Listen(s, listenTags...)
 		e.S.OnAppEvent(s, s.onAppEvent)
 	}
-	s.live, s.closing = true, false
+	s.live, s.closing, s.out = true, false, false
+	s.opened++
+	s.from = e.S.Win.ViewerFrom
 	s.chat, s.chatID = 0, s.chatID[:0]
 	s.restartAlbum()
 	s.cur = current{id: s.cur.id[:0]}
@@ -181,12 +200,12 @@ func (s *Screen) adopt(e *screen.Env) {
 	vm := &st.Win.ViewerMsg
 	a := st.Acct()
 	if a == nil || vm.Len() == 0 {
-		s.close(e)
+		s.closeNow(e)
 		return
 	}
 	ch, ok := a.Model.Chats.Get(st.Win.ViewerChat)
 	if !ok {
-		s.close(e)
+		s.closeNow(e)
 		return
 	}
 	newChat := s.chat != st.Win.ViewerChat || s.acct != st.Active || !bytes.Equal(s.chatID, ch.ID())
@@ -243,17 +262,38 @@ func (s *Screen) setCur(id []byte, card uint64, hasCard bool) {
 	w.ViewerMsg.Reset()
 	w.ViewerMsg.Add(s.cur.id)
 	w.ViewerCard, w.ViewerHasCard = int(card), hasCard
+	s.from = [4]float32{} // another item: it shows in place
 	s.show()
 }
 
-// close closes the window; the shell calls Closed once it is gone.
+// close closes the window; the shell calls Closed once it is gone. Over
+// the main window it fades out first.
 func (s *Screen) close(e *screen.Env) {
+	if s.inline && !s.closing {
+		if !s.out {
+			s.out = true
+			e.S.TakeViewerPlay()
+			s.stopClip()
+			e.C().RequestFrame()
+		}
+		return
+	}
+	s.closeNow(e)
+}
+
+// closeNow closes at once: the window, or the overlay over the main window
+// (which the shell retires: state.State.CloseWindow).
+func (s *Screen) closeNow(e *screen.Env) {
 	if s.closing {
 		return
 	}
 	s.closing = true
 	e.S.TakeViewerPlay()
 	s.stopClip()
+	if s.inline {
+		e.S.CloseWindow(state.WinViewer)
+		return
+	}
 	if w := e.A.Window(); w != nil {
 		w.Close()
 	}
@@ -317,14 +357,14 @@ func (s *Screen) Build(e *screen.Env) {
 	st := e.S
 	a := s.account()
 	if a == nil || st.Active != s.acct {
-		s.close(e) // the viewer belongs to the account that was on screen
+		s.closeNow(e) // the viewer belongs to the account that was on screen
 		return
 	}
 	// The viewer closes with its chat: removed, or locked outside the open
 	// folder (app.rs:4827).
 	ch, ok := a.Model.Chats.Get(s.chat)
 	if !ok || (ch.Locked() && a.Mode != state.ListLocked) {
-		s.close(e)
+		s.closeNow(e)
 		return
 	}
 	if s.requested(st) {
@@ -339,6 +379,29 @@ func (s *Screen) Build(e *screen.Env) {
 		s.wantPlay, s.wantAt = st.TakeViewerPlay(), st.Win.ViewerAt
 		st.Win.ViewerAt = 0 // TakeViewerPlay leaves it
 	}
+	if s.inline {
+		// Over the main window: a modal over all of it, so the window under
+		// it is inert and the composer's native text view hides under it
+		// (ui.HostRegions). It fades in, and out before it closes.
+		rs := k.Theme()
+		goal, rate := float32(1), rs.Enter(rs.Motion.Standard)
+		if s.out {
+			goal, rate = 0, rs.Exit(rs.Motion.Standard)
+		}
+		t := c.AnimateValueFrom(ui.HashString(uint64(s.opened), "viewer in"), 0, goal, rate)
+		if s.out && t < 0.02 {
+			s.closeNow(e)
+			return
+		}
+		c.NextSize(ui.Pct(1), ui.Pct(1))
+		c.NextRole(ui.RoleDialog)
+		c.NextSemName(i18n.T("Media viewer"))
+		c.BeginOverlay(ui.HashString(0, "viewer"), ui.OverlayModal, [4]float32{0, 0, float32(w), float32(h)}, ui.PlaceCenter)
+		defer c.EndOverlay()
+		// all of it fades, not only its ground
+		c.PushOpacity(min(t, 1))
+		defer c.PopOpacity()
+	}
 	s.checkSticker(a)
 	if s.stk.on {
 		s.stickerWindow(e, ch)
@@ -351,14 +414,16 @@ func (s *Screen) Build(e *screen.Env) {
 	W, H := float32(w), float32(h)
 	r := k.Theme()
 	tbH := theme.Snap(r.Window.Toolbars[theme.ToolbarRex].Height)
-	stripH := float32(0)
-	if len(s.album) > 1 {
+	stripH, galW := float32(0), float32(0)
+	if s.galleryShown(e, W) {
+		galW = galleryWidth(e, W) // the gallery in place of the strip
+	} else if len(s.album) > 1 {
 		stripH = e.Pt(stripPt)
 	}
-	stage := screen.Rect{X: 0, Y: tbH, W: W, H: H - tbH - stripH}
+	stage := screen.Rect{X: 0, Y: tbH, W: W - galW, H: H - tbH - stripH}
 	strip := screen.Rect{X: 0, Y: H - stripH, W: W, H: stripH}
 
-	c.NextBG(r.Colors[theme.Field])
+	c.NextBG(s.field(r))
 	theme.At(c, 0, 0, W, H)
 	c.Push(c.Box(base.Floating|ui.DrawBackground, "viewer"))
 	s.keys(e)
@@ -370,10 +435,23 @@ func (s *Screen) Build(e *screen.Env) {
 	if stripH > 0 {
 		s.strip(e, strip)
 	}
+	if galW > 0 {
+		s.gallery(e, screen.Rect{X: W - galW, Y: tbH, W: galW, H: H - tbH})
+	}
 	s.arrows(e, stage)
 	s.toolbar(e, ch)
 	s.finishClipboard(e)
 	c.Pop()
+}
+
+// field is the viewer's ground: the window's field, whose material shows
+// through it in a window of its own; over the main window, opaque, so the
+// window under it does not.
+func (s *Screen) field(r *theme.Resolved) uint32 {
+	if s.inline {
+		return r.Colors[theme.Field] | 0xFF
+	}
+	return r.Colors[theme.Field]
 }
 
 // resolve works out what the item on screen is, when the album, the message
@@ -460,7 +538,8 @@ func (s *Screen) onMedia(msg []byte, res *abi.PathResult) {
 // is a window of its own.
 func (s *Screen) keys(e *screen.Env) {
 	c := e.C()
-	if c.ModalOpen() || c.TextFieldFocused() {
+	// Over the main window the viewer is the modal itself.
+	if (!s.inline && c.ModalOpen()) || c.TextFieldFocused() || s.out {
 		return
 	}
 	switch {

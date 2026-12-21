@@ -197,6 +197,9 @@ func (b *blk) picture(p *pic, x, y, w, h, radius float32, n uint64) {
 		// the reason, over this item alone (an album's others go on)
 		rexui.Tooltip(k, id, c.Fmt().Str(model.S(p.err)).Str(" · Click to retry").String())
 	}
+	if sig.Clicked {
+		b.viewFrom = c.RectOf(c.KeyOf(id)) // where the viewer grows from
+	}
 	b.pictureClicked(p, sig.Clicked, hasFile, failed)
 }
 

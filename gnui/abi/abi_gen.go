@@ -7,7 +7,7 @@ const ABIVersion = 1
 
 // SchemaHash is FNV-1a 64 of the schema without comments or blank lines;
 // zf_schema_hash must return it.
-const SchemaHash uint64 = 0xd411704bf3a3e1f4
+const SchemaHash uint64 = 0x19d57c140e831c67
 
 // MaxRecord is ZF_MAX_RECORD: no record is longer.
 const MaxRecord = 1048576
@@ -9286,6 +9286,10 @@ type CommandSendLocation struct {
 	Longitude  float64
 	Quoting    ReplyTarget
 	HasQuoting bool
+	Name       []byte
+	HasName    bool
+	Address    []byte
+	HasAddress bool
 }
 
 func (x *CommandSendLocation) decode(r *reader) {
@@ -9297,6 +9301,18 @@ func (x *CommandSendLocation) decode(r *reader) {
 		x.Quoting.decode(r)
 	} else {
 		x.Quoting.Release()
+	}
+	x.HasName = r.flag()
+	if x.HasName {
+		x.Name = r.str(256)
+	} else {
+		x.Name = nil
+	}
+	x.HasAddress = r.flag()
+	if x.HasAddress {
+		x.Address = r.str(1024)
+	} else {
+		x.Address = nil
 	}
 }
 
@@ -9310,6 +9326,18 @@ func (x *CommandSendLocation) encode(w *writer) {
 	} else {
 		w.u8(0)
 	}
+	if x.HasName {
+		w.u8(1)
+		w.str(x.Name, 256)
+	} else {
+		w.u8(0)
+	}
+	if x.HasAddress {
+		w.u8(1)
+		w.str(x.Address, 1024)
+	} else {
+		w.u8(0)
+	}
 }
 
 // Release drops x's views into the record it was decoded from, keeping
@@ -9317,6 +9345,8 @@ func (x *CommandSendLocation) encode(w *writer) {
 func (x *CommandSendLocation) Release() {
 	x.Chat = nil
 	x.Quoting.Release()
+	x.Name = nil
+	x.Address = nil
 }
 
 type CommandComposing struct {

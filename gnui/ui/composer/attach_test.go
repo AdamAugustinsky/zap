@@ -181,16 +181,16 @@ func TestPlusMenu(t *testing.T) {
 	r.open(ada)
 	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2))
 	for _, n := range []string{"Send files", "Send as document", "Send location", "Create poll", "Share contact"} {
-		if !r.has(ui.RoleButton, n) {
+		if !r.has(ui.RoleMenuItem, n) {
 			t.Fatalf("the plus menu has no %q:\n%s", n, widgettest.Dump(r.Tree()))
 		}
 	}
-	r.Play(widgettest.Click(ui.RoleButton, "Send as document"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleMenuItem, "Send as document"), widgettest.Idle(2))
 	c, ok := r.last(abi.CommandTagPickFiles)
 	if !ok || !c.PickFiles.Documents || !eq(c.PickFiles.Chat, ada) {
 		t.Fatalf("sent %v", r.f.SentTags())
 	}
-	if r.has(ui.RoleButton, "Send files") {
+	if r.has(ui.RoleMenuItem, "Send files") {
 		t.Error("the menu stays open")
 	}
 	r.f.Emit(ev(abi.EventTagPicked, func(e *abi.Event) {
@@ -207,17 +207,17 @@ func TestPlusMenu(t *testing.T) {
 	}
 	r.s.Toasts = r.s.Toasts[:0]
 	r.Frames(2) // while the toast fades
-	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleButton, "Create poll"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleMenuItem, "Create poll"), widgettest.Idle(2))
 	if r.s.Dialog.Kind != state.DialogCreatePoll || r.s.Dialog.Chat != r.ref(ada) {
 		t.Errorf("dialog %v", r.s.Dialog.Kind)
 	}
 	r.s.CloseDialog()
-	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleButton, "Send location"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleMenuItem, "Send location"), widgettest.Idle(2))
 	if r.s.Dialog.Kind != state.DialogSendLocation {
 		t.Errorf("dialog %v", r.s.Dialog.Kind)
 	}
 	r.s.CloseDialog()
-	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleButton, "Share contact"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleMenuItem, "Share contact"), widgettest.Idle(2))
 	if d := r.s.Dialog; d.Kind != state.DialogShareContact || d.Chat != r.ref(ada) || d.Account != r.s.Active {
 		t.Fatal("contact sharing did not target this conversation")
 	}
@@ -304,5 +304,21 @@ func TestNarrowFilePreviewsKeepTheirDetailsAndRemoval(t *testing.T) {
 	r.Play(widgettest.Click(ui.RoleButton, "Remove other.csv"), widgettest.Idle(3))
 	if len(r.s.Staged) != 1 || r.s.Staged[0].Name != name {
 		t.Fatal("remove targeted the wrong file")
+	}
+}
+
+// The plus menu is Zap's own drawn one even where the window shows native
+// menus elsewhere.
+func TestPlusMenuIsDrawnWithNativeMenusOn(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.Offscreen().UI.SetNativeMenus(true)
+	r.open(ada)
+	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2))
+	if !r.has(ui.RoleMenuItem, "Send location") {
+		t.Fatalf("no drawn menu:\n%s", widgettest.Dump(r.Tree()))
+	}
+	r.Play(widgettest.Click(ui.RoleMenuItem, "Send location"), widgettest.Idle(2))
+	if r.s.Dialog.Kind != state.DialogSendLocation {
+		t.Errorf("dialog %v", r.s.Dialog.Kind)
 	}
 }

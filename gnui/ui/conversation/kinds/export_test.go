@@ -1,9 +1,12 @@
 package kinds
 
 import (
+	"image"
+
 	"gonativeui/img"
 
 	"zapfast/abi"
+	"zapfast/internal/mapsnap"
 	"zapfast/ui/screen"
 )
 
@@ -61,4 +64,18 @@ func CountRawLookups(draw func(), frames int) (n int) {
 		n += entries
 	}
 	return n
+}
+
+// SetMapSnapshot replaces what draws a location card's map, empties the maps
+// drawn, and returns what restores it.
+func SetMapSnapshot(fn func(mapsnap.Req) (*image.RGBA, error)) (restore func()) {
+	old := snapshot
+	snapshot = fn
+	reset := func() {
+		maps.mu.Lock()
+		maps.m, maps.last, maps.view = map[mapKey]*mapEntry{}, map[string]mapKey{}, map[string]mapKey{}
+		maps.mu.Unlock()
+	}
+	reset()
+	return func() { snapshot = old; reset() }
 }

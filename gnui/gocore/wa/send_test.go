@@ -152,8 +152,18 @@ func TestSendLocation(t *testing.T) {
 	if m.Content.Tag != abi.ContentTagLocation || m.Content.Location.Latitude != 52.5 || m.Content.Location.HasName {
 		t.Fatalf("location: %+v", m.Content)
 	}
-	if loc := h.f.lastSent().msg.GetLocationMessage(); loc.GetDegreesLongitude() != 13.4 {
+	if loc := h.f.lastSent().msg.GetLocationMessage(); loc.GetDegreesLongitude() != 13.4 || loc.Name != nil {
 		t.Fatalf("wire: %v", loc)
+	}
+	// a place chosen by name goes with it, as the phone sends one
+	h.send(abi.Command{Tag: abi.CommandTagSendLocation, SendLocation: abi.CommandSendLocation{Chat: chatID(peer), Latitude: -22.89, Longitude: -47.05,
+		Name: []byte("Padaria Real"), HasName: true, Address: []byte("Rua X, 10, Campinas"), HasAddress: true}})
+	evs = h.take()
+	if m := evs[0].Messages.Messages[0].Content.Location; string(m.Name) != "Padaria Real" || string(m.Address) != "Rua X, 10, Campinas" {
+		t.Fatalf("the place: %+v", m)
+	}
+	if loc := h.f.lastSent().msg.GetLocationMessage(); loc.GetName() != "Padaria Real" || loc.GetAddress() != "Rua X, 10, Campinas" {
+		t.Fatalf("the place on the wire: %v", loc)
 	}
 }
 

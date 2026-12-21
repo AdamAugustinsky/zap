@@ -5606,3 +5606,107 @@ msgstr "Отправить в чат {chat}"
 
 msgid "Could not load chat history"
 msgstr "Не удалось загрузить историю чата"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr "Открыть в отдельном окне"
+
+#: gnui
+msgid "Media viewer"
+msgstr "Просмотр медиафайлов"
+
+#: gnui
+msgid "Gallery"
+msgstr "Галерея"
+
+#: gnui
+msgid "Day"
+msgstr "День"
+
+#: gnui
+msgid "Month"
+msgstr "Месяц"
+
+#: gnui
+msgid "Year"
+msgstr "Год"
+
+#: gnui
+msgid "Group the gallery by"
+msgstr "Группировать галерею по"
+
+#: gnui
+msgid "Show Gallery"
+msgstr "Показать галерею"
+
+#: gnui
+msgid "Hide Gallery"
+msgstr "Скрыть галерею"
+
+#: gnui
+msgid "Open in Maps"
+msgstr "Открыть в Картах"
+
+#: gnui
+msgid "Show maps in locations"
+msgstr "Показывать карты в геопозициях"
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr "Рисует карту в карточке геопозиции. Для этого место отправляется на картографические серверы Apple; если выключено, карточка показывает только картинку отправителя."
+
+#: gnui
+msgid "Show the map"
+msgstr "Показать карту"
+
+#: gnui
+msgid "Map"
+msgstr "Карта"
+
+#: gnui
+msgid "Close (Esc)"
+msgstr "Закрыть (Esc)"
+
+#: gnui
+msgid "Could not load the map"
+msgstr "Не удалось загрузить карту"
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr "Найдите место или вставьте ссылку на карту"
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr "Найдите место или вставьте ссылку на карту либо координаты."
+
+#: gnui
+msgid "Finding where you are…"
+msgstr "Определяем, где вы…"
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr "Zap не может использовать вашу геопозицию. Разрешите это в Системных настройках: Конфиденциальность и безопасность, Службы геолокации, или найдите место."
+
+#: gnui
+msgid "Put the pin here"
+msgstr "Поставить метку здесь"
+
+#: gnui
+msgid "Your location"
+msgstr "Ваша геопозиция"
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr "Точность {metres} м"
+
+#: gnui
+msgid "Dropped pin"
+msgstr "Метка"
+
+#: gnui
+msgid "Use your location"
+msgstr "Использовать вашу геопозицию"
+
+#: gnui
+msgid "No places found."
+msgstr "Места не найдены."

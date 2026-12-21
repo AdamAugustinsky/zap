@@ -44,7 +44,10 @@ type settingsFile struct {
 	WallpaperImage        *string         `json:"wallpaper_image"`
 	LastChat              *string         `json:"last_chat"`
 	ShowShortcutHints     bool            `json:"show_shortcut_hints"`
-	Transparency          *bool           `json:"transparency,omitempty"` // the Go port's; absent: on
+	Transparency          *bool           `json:"transparency,omitempty"`   // the Go port's; absent: on
+	ViewerGallery         bool            `json:"viewer_gallery,omitempty"` // the Go port's
+	ViewerGroup           string          `json:"viewer_group,omitempty"`   // "day" or "year"; absent: month
+	ShowMaps              *bool           `json:"show_maps,omitempty"`      // the Go port's; absent: on
 	RecentEmoji           []string        `json:"recent_emoji"`
 	ReactionEmoji         []reactionCount `json:"reaction_emoji"`
 	GiphyKey              string          `json:"giphy_key"`
@@ -574,6 +577,11 @@ func (st *Settings) toFile() settingsFile {
 	if !st.Transparency { // on, the default, is left out
 		f.Transparency = &st.Transparency
 	}
+	f.ViewerGallery = st.ViewerGallery
+	if !st.ShowMaps { // on, the default, is left out
+		f.ShowMaps = &st.ShowMaps
+	}
+	f.ViewerGroup = [...]string{GroupMonth: "", GroupDay: "day", GroupYear: "year"}[min(st.ViewerGroup, GroupYear)]
 	for _, e := range st.RecentEmoji {
 		f.RecentEmoji = append(f.RecentEmoji, string(e))
 	}
@@ -629,6 +637,17 @@ func (f *settingsFile) settings() (Settings, bool) {
 	st.Transparency = d.Transparency
 	if f.Transparency != nil {
 		st.Transparency = *f.Transparency
+	}
+	st.ViewerGallery = f.ViewerGallery
+	st.ShowMaps = d.ShowMaps
+	if f.ShowMaps != nil {
+		st.ShowMaps = *f.ShowMaps
+	}
+	switch f.ViewerGroup {
+	case "day":
+		st.ViewerGroup = GroupDay
+	case "year":
+		st.ViewerGroup = GroupYear
 	}
 	for _, e := range f.RecentEmoji {
 		st.RecentEmoji = append(st.RecentEmoji, []byte(e))

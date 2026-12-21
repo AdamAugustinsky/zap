@@ -218,7 +218,7 @@ func TestDemoTranscriptShowsItsContent(t *testing.T) {
 	need(ui.RoleButton, "Show votes")
 	need(ui.RoleLabel, "Dorothy Vaughan")
 	need(ui.RoleButton, "Add")
-	need(ui.RoleLink, "Open in a map")
+	need(ui.RoleLink, "Open in Maps")
 	need(ui.RoleButton, "Video message")
 	need(ui.RoleLabel, "Forwarded")
 	if n, ok := r.Find(ui.RoleButton, "❤️"); !ok || n.State&ui.SemChecked == 0 {

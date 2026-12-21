@@ -26,7 +26,7 @@ func (s *Screen) exists(e *screen.Env, d *rowDef) bool {
 		return len(e.S.Settings.AppLockHash) > 0
 	case rPrivNote:
 		return a != nil && s.privacyNote(e, a) != ""
-	case rStartLogin, rTransparency: // the window's material is macOS's (shell.Config)
+	case rStartLogin, rTransparency, rShowMaps: // the window's material and the maps are macOS's
 		return runtime.GOOS == "darwin"
 	case rAccount, rStorage, rArchive, rDownloads:
 		return a != nil

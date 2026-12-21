@@ -10,6 +10,7 @@ import (
 	"zapfast/abi"
 	"zapfast/model"
 	"zapfast/state"
+	"zapfast/ui/conversation/kinds"
 )
 
 func (r *rig) shell() *fakeShell { return r.s.Shell.(*fakeShell) }
@@ -34,14 +35,13 @@ func TestAboutLinksOpenThroughTheShell(t *testing.T) {
 	}
 }
 
-// DL-013: a pasted spot opens in a map through the shell.
+// DL-013: a pasted spot opens in a map (Maps) through the shell.
 func TestMapLinkOpensThroughTheShell(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: r.ref("1@s.whatsapp.net")})
-	r.typeInto("Paste a map link or coordinates", "48.8584, 2.2945")
-	r.click(ui.RoleLink, "Open in a map")
-	sp, _ := ParseSpot("48.8584, 2.2945")
-	if got := r.waitOpened(1); len(got) != 1 || got[0] != MapURL(sp) {
+	r.typeInto("Search for a place or paste a map link", "48.8584, 2.2945")
+	r.click(ui.RoleLink, "Open in Maps")
+	if got := r.waitOpened(1); len(got) != 1 || got[0] != kinds.MapURL(48.8584, 2.2945, nil) {
 		t.Fatalf("opened %v", got)
 	}
 }

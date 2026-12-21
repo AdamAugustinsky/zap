@@ -5380,4 +5380,107 @@ msgid "Send to {chat}"
 msgstr ""
 
 msgid "Could not load chat history"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr ""
+
+#: gnui
+msgid "Media viewer"
+msgstr ""
+
+#: gnui
+msgid "Gallery"
+msgstr ""
+
+#: gnui
+msgid "Day"
+msgstr ""
+
+#: gnui
+msgid "Month"
+msgstr ""
+
+#: gnui
+msgid "Year"
+msgstr ""
+
+#: gnui
+msgid "Group the gallery by"
+msgstr ""
+
+#: gnui
+msgid "Show Gallery"
+msgstr ""
+
+#: gnui
+msgid "Hide Gallery"
+msgstr ""
+
+#: gnui
+msgid "Open in Maps"
+msgstr ""
+
+#: gnui
+msgid "Show maps in locations"
+msgstr ""
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr ""
+
+#: gnui
+msgid "Show the map"
+msgstr ""
+
+#: gnui
+msgid "Map"
+msgstr ""
+
+#: gnui
+msgid "Close (Esc)"
+msgstr ""
+
+#: gnui
+msgid "Could not load the map"
+msgstr ""
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr ""
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr ""
+
+#: gnui
+msgid "Finding where you are…"
+msgstr ""
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr ""
+
+#: gnui
+msgid "Put the pin here"
+msgstr ""
+
+#: gnui
+msgid "Your location"
+msgstr ""
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr ""
+
+#: gnui
+msgid "Dropped pin"
+msgstr ""
+
+#: gnui
+msgid "Use your location"
+msgstr ""
+
+#: gnui
+msgid "No places found."
 msgstr ""

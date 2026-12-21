@@ -352,12 +352,17 @@ type Set struct {
 	Dialogs      Overlay // ui/dialogs
 	Spotlight    Overlay // ui/spotlight: ⌘K, the search over everything
 	Peek         Overlay // ui/peek: a chat looked at without being read
+	MapView      Overlay // ui/mapview: a location's map over the window
 	Cropper      Overlay // ui/cropper
 	StickerMaker Overlay // ui/stickermaker
 
 	Settings WindowScreen // ui/settings
-	Viewer   WindowScreen // ui/viewer
-	Call     WindowScreen // ui/calls: the call window
+	Viewer   WindowScreen // ui/viewer, in a window of its own (Windows.ViewerApart)
+	// ViewerInline is the media viewer over the main window, as it opens
+	// unless asked apart: ui/viewer.NewInline. The shell inits it at each
+	// opening and retires it (WindowCloser) when it closes.
+	ViewerInline Overlay
+	Call         WindowScreen // ui/calls: the call window
 	// Playground is the design playground's window (ui/playground), a dev
 	// build's only: nil otherwise.
 	Playground WindowScreen

@@ -5577,3 +5577,107 @@ msgstr "Kirim ke {chat}"
 
 msgid "Could not load chat history"
 msgstr "Tidak dapat memuat riwayat chat"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr "Buka di jendela terpisah"
+
+#: gnui
+msgid "Media viewer"
+msgstr "Penampil media"
+
+#: gnui
+msgid "Gallery"
+msgstr "Galeri"
+
+#: gnui
+msgid "Day"
+msgstr "Hari"
+
+#: gnui
+msgid "Month"
+msgstr "Bulan"
+
+#: gnui
+msgid "Year"
+msgstr "Tahun"
+
+#: gnui
+msgid "Group the gallery by"
+msgstr "Kelompokkan galeri menurut"
+
+#: gnui
+msgid "Show Gallery"
+msgstr "Tampilkan galeri"
+
+#: gnui
+msgid "Hide Gallery"
+msgstr "Sembunyikan galeri"
+
+#: gnui
+msgid "Open in Maps"
+msgstr "Buka di Peta"
+
+#: gnui
+msgid "Show maps in locations"
+msgstr "Tampilkan peta pada lokasi"
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr "Menggambar peta di kartu lokasi. Untuk menggambarnya, titik lokasi dikirim ke server peta Apple; jika mati, kartu hanya menampilkan gambar yang dikirim pengirimnya."
+
+#: gnui
+msgid "Show the map"
+msgstr "Tampilkan peta"
+
+#: gnui
+msgid "Map"
+msgstr "Peta"
+
+#: gnui
+msgid "Close (Esc)"
+msgstr "Tutup (Esc)"
+
+#: gnui
+msgid "Could not load the map"
+msgstr "Peta tidak dapat dimuat"
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr "Cari tempat atau tempel tautan peta"
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr "Cari tempat, atau tempel tautan peta atau koordinat."
+
+#: gnui
+msgid "Finding where you are…"
+msgstr "Mencari lokasi Anda…"
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr "Zap tidak boleh memakai lokasi Anda. Izinkan di Pengaturan Sistem, Privasi & Keamanan, Layanan Lokasi, atau cari tempat."
+
+#: gnui
+msgid "Put the pin here"
+msgstr "Taruh pin di sini"
+
+#: gnui
+msgid "Your location"
+msgstr "Lokasi Anda"
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr "Akurat hingga {metres} m"
+
+#: gnui
+msgid "Dropped pin"
+msgstr "Pin"
+
+#: gnui
+msgid "Use your location"
+msgstr "Gunakan lokasi Anda"
+
+#: gnui
+msgid "No places found."
+msgstr "Tidak ada tempat ditemukan."

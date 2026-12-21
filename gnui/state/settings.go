@@ -190,7 +190,15 @@ type Settings struct {
 	DarkWallpaper     Wallpaper
 	WallpaperImage    []byte // a path, "" for none; kept for the file, like the colours
 	ShowShortcutHints bool
-	Transparency      bool     // the system material behind the main window (shell.Config), as Rex's
+	Transparency      bool // the system material behind the main window (shell.Config), as Rex's
+	// ViewerGallery shows the chat's media beside the media viewer's picture,
+	// grouped by ViewerGroup (ui/viewer gallery.go).
+	ViewerGallery bool
+	ViewerGroup   GalleryGroup
+	// ShowMaps draws a map in location cards with the system's maps, which
+	// asks Apple's servers for the spot's tiles (ui/conversation/kinds
+	// mapimg.go); off, a card shows the sender's preview only.
+	ShowMaps          bool
 	RecentEmoji       [][]byte // newest first
 	GiphyKey          []byte   // the user's; empty: the built-in one, if any
 	KeepRunning       bool     // keep running in the background (the status item)
@@ -242,7 +250,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Version: SettingsVersion, Theme: ThemeDark, Font: FontSystem, Zoom: 1,
 		SearchPaneWidth: 380, InfoPaneWidth: 380,
-		EnterSends: true, ShowWallpaper: true, Transparency: true,
+		EnterSends: true, ShowWallpaper: true, Transparency: true, ShowMaps: true,
 		KeepRunning: true, Notifications: true, NotificationText: true,
 		MessageSound: SoundChoice{Sound: SoundReceive}, MentionSound: SoundChoice{Sound: SoundAlert},
 		GroupSounds: true, KeepChatsArchived: true, CheckForUpdates: true,
@@ -383,3 +391,14 @@ func (a *Account) SettingsChanged() {
 	a.settingsGen++
 	a.st.gen++
 }
+
+// GalleryGroup is how the media viewer's gallery groups the chat's media:
+// by month (the zero value, as WhatsApp's and Photos' media lists), day or
+// year.
+type GalleryGroup uint8
+
+const (
+	GroupMonth GalleryGroup = iota
+	GroupDay
+	GroupYear
+)

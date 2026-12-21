@@ -572,7 +572,7 @@ func TestARefusedLocationIsBackInItsDialog(t *testing.T) {
 		e.SendRefused.Unsent.Location.Latitude, e.SendRefused.Unsent.Location.Longitude = 40.7128, -74.006
 	}))
 	r.Frames(4)
-	n, ok := r.Find(ui.RoleTextField, "Paste a map link or coordinates")
+	n, ok := r.Find(ui.RoleTextField, "Search for a place or paste a map link")
 	if !ok {
 		t.Fatalf("no location dialog: %v", r.s.Dialog.Kind)
 	}

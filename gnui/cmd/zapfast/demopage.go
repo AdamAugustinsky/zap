@@ -56,7 +56,7 @@ var demoParts = []string{
 	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
-	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
+	"typers", "typing", "live", "preview", "preview-gallery", "location-card", "map-view", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
 	"calls", "call-entries", "call", "call-video-incoming", "call-group", "starred", "archived",
 	"account-menu", "accounts", "app-lock",
 	// on the demo core's data
@@ -74,7 +74,7 @@ func demoChatOf(part string) string {
 	case "group-info", "unread-divider", "typers", "private-reply", "call-group", "leave-group",
 		"message-info", "message-info-partial":
 		return demoGroup
-	case "poll", "poll-voted", "poll-results", "shared-contact", "reactions", "edited":
+	case "poll", "poll-voted", "poll-results", "shared-contact", "reactions", "edited", "location-card", "map-view":
 		return demoMargaret
 	case "message-info-unknown":
 		return demoFamily // sent before receipts were recorded
@@ -407,7 +407,7 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 			s.Lock.Locked = true
 		case "share-contact", "share-contact-confirm", "ai-reply", "reply", "private-reply", "edit", "message-info", "forward", "select-delete", "delete-selection", "delete-message", "preview", "staged",
 			"message-info-partial", "message-info-unknown", "message-info-direct", "video", "photos",
-			"poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message", "sticker-pack-view":
+			"poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message", "sticker-pack-view", "location-card", "map-view":
 			// on the history: applyLate
 		default:
 			slog.Warn("zapfast: this demo page is not in the Go UI yet", "part", part)
@@ -431,7 +431,7 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 	}
 	// The newest incoming message, the newest from a member with a chat of
 	// their own (a private reply's), our newest text, the newest picture.
-	var in, own, pic, video, poll, reacted, pack, member, memberChat []byte
+	var in, own, pic, video, poll, reacted, pack, member, memberChat, place []byte
 	chatID := a.Model.Chats.At(a.Open).ID()
 	for i := v.Len() - 1; i >= 0; i-- {
 		m := v.At(i)
@@ -449,6 +449,9 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 		}
 		if poll == nil && m.Kind() == abi.ContentTagPoll {
 			poll = m.ID()
+		}
+		if place == nil && m.Kind() == abi.ContentTagLocation {
+			place = m.ID()
 		}
 		if pack == nil && m.Kind() == abi.ContentTagStickerPack {
 			pack = m.ID()
@@ -541,8 +544,10 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 			if own != nil {
 				s.OpenDialog(state.Dialog{Kind: state.DialogConfirmDeleteMessage, Chat: a.Open, IDs: ids(own), ForEveryone: true})
 			}
-		case "preview":
+		case "preview", "preview-gallery":
 			if pic != nil {
+				// with the gallery beside the picture (Settings.ViewerGallery)
+				s.Settings.ViewerGallery = part == "preview-gallery"
 				s.OpenViewer(a.Open, pic, 0)
 			}
 		case "sticker-pack-view":
@@ -562,10 +567,15 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 				sizes := [...]int64{385024, 2415275}
 				s.Staged = append(s.Staged, state.Staged{ID: 0x5d_0000 + uint64(i), Kind: state.StagedDocument, Path: []byte("/tmp/" + name), Name: name, Size: sizes[i], Ready: true})
 			}
-		case "photos", "video", "poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message":
+		case "map-view":
+			// the location's map over the window (ui/mapview)
+			if place != nil {
+				s.OpenMap(a.Open, place)
+			}
+		case "photos", "video", "poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message", "location-card":
 			// the chat at the message the page is about (the demo's
 			// pictures and clip are days back)
-			id := map[string][]byte{"photos": pic, "video": video, "poll": poll, "poll-voted": poll, "poll-results": poll, "reactions": reacted, "sticker-pack-message": pack}[part]
+			id := map[string][]byte{"photos": pic, "video": video, "poll": poll, "poll-voted": poll, "poll-results": poll, "reactions": reacted, "sticker-pack-message": pack, "location-card": place}[part]
 			if id != nil {
 				a.OpenMessage(chatID, id)
 			}

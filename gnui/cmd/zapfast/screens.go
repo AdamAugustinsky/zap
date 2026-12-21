@@ -17,6 +17,7 @@ import (
 	"zapfast/ui/info"
 	"zapfast/ui/lock"
 	"zapfast/ui/login"
+	"zapfast/ui/mapview"
 	"zapfast/ui/msginfo"
 	"zapfast/ui/peek"
 	"zapfast/ui/picker"
@@ -71,7 +72,10 @@ func screens(demo bool) *screen.Set {
 
 		Settings: st,
 		Viewer:   viewer.New(),
-		Call:     calls.NewWindow(),
+		// the viewer over the main window, as it opens unless asked apart
+		ViewerInline: viewer.NewInline(),
+		MapView:      mapview.New(),
+		Call:         calls.NewWindow(),
 
 		Theme:  th,
 		System: newSys(ls),

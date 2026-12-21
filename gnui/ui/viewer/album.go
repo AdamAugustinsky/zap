@@ -2,6 +2,8 @@ package viewer
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 	"sync"
 
 	"gonativeui/img"
@@ -18,6 +20,7 @@ type item struct {
 	card    uint64
 	hasCard bool
 	video   bool
+	ts      int64  // when the message was sent (Unix seconds): the gallery's groups
 	path    string // "" until downloaded
 	// thumb is the stored thumbnail (a small JPEG), read from its blob on a
 	// worker; thumbHash names it in the image cache. Nil until it arrives.
@@ -148,30 +151,72 @@ func (s *Screen) Event(a *state.Account, e *abi.Event) {
 
 // askAlbum asks the core for the album around the item on screen
 // (Command::LoadChatMedia).
-func (s *Screen) askAlbum(a *state.Account) {
+func (s *Screen) askAlbum(a *state.Account) { s.askAround(a, s.cur.id) }
+
+// askAround asks the core for a page of the album around message id (the
+// core's store.GalleryPage of them).
+func (s *Screen) askAround(a *state.Account, id []byte) {
 	if a.Conn == nil || len(s.chatID) == 0 {
 		return
 	}
 	cmd := a.Cmd(abi.CommandTagLoadChatMedia)
 	cmd.LoadChatMedia.Chat = s.chatID
-	cmd.LoadChatMedia.Around, cmd.LoadChatMedia.HasAround = s.cur.id, len(s.cur.id) > 0
+	cmd.LoadChatMedia.Around, cmd.LoadChatMedia.HasAround = id, len(id) > 0
 	a.Send(cmd)
 }
 
-// onAlbum takes a record of the album. The records of one batch (chunked
-// above 1024 items) share its number: a new number starts the album over.
+// onAlbum takes a record of the album. Its items join the ones held, in the
+// order they were sent: a page asked for at one end of the gallery
+// (askMore) adds to it, and an answer that brings nothing past that end
+// says there is no more there. Another chat starts the album over
+// (restartAlbum, from adopt).
 func (s *Screen) onAlbum(a *state.Account, m *abi.EventChatMedia) {
 	if !bytes.Equal(m.Chat, s.chatID) {
 		return
 	}
 	if !s.hasBatch || m.Batch != s.batch {
-		s.restartAlbum()
 		s.batch, s.hasBatch = m.Batch, true
 	}
-	first := len(s.album)
-	for i := range m.Items {
-		mi := &m.Items[i]
-		it := item{id: bytes.Clone(mi.ID), card: mi.Card, hasCard: mi.HasCard, video: mi.Video}
+	older, newer := s.merge(m.Items)
+	if m.Last && s.more.asked != 0 {
+		if s.more.asked < 0 && older == 0 {
+			s.more.oldest = true
+		}
+		if s.more.asked > 0 && newer == 0 {
+			s.more.newest = true
+		}
+		s.more.asked = 0
+	}
+	if older+newer == 0 && len(m.Items) == 0 {
+		return
+	}
+	s.dirty = true
+	s.loadThumbs(a.Conn, 0)
+}
+
+// merge adds the items the album does not hold, keeping it in the order the
+// messages were sent, and brings the ones it holds up to date. It reports
+// how many it added before the first and after the last it held.
+func (s *Screen) merge(items []abi.MediaItem) (older, newer int) {
+	had := len(s.album)
+	var first, last int64
+	if had > 0 {
+		first, last = s.album[0].ts, s.album[had-1].ts
+	}
+	added := false
+	for i := range items {
+		mi := &items[i]
+		if j := s.find(mi.ID, mi.Card, mi.HasCard); j >= 0 {
+			it := &s.album[j]
+			if mi.HasPath && it.path == "" {
+				it.path = string(mi.Path)
+			}
+			if mi.HasThumbnail && it.thumb == nil && !it.hasBlob {
+				it.blob, it.hasBlob = mi.Thumbnail, true
+			}
+			continue
+		}
+		it := item{id: bytes.Clone(mi.ID), card: mi.Card, hasCard: mi.HasCard, video: mi.Video, ts: mi.Timestamp}
 		if mi.HasPath {
 			it.path = string(mi.Path)
 		}
@@ -179,12 +224,28 @@ func (s *Screen) onAlbum(a *state.Account, m *abi.EventChatMedia) {
 			it.blob, it.hasBlob = mi.Thumbnail, true
 		}
 		s.album = append(s.album, it)
+		added = true
+		if had > 0 && mi.Timestamp < first {
+			older++
+		}
+		if had > 0 && mi.Timestamp > last {
+			newer++
+		}
 	}
-	s.dirty = true
-	if first == len(s.album) {
-		return
+	if added && had > 0 {
+		slices.SortStableFunc(s.album, func(a, b item) int { return cmp.Compare(a.ts, b.ts) })
 	}
-	s.loadThumbs(a.Conn, first)
+	return older, newer
+}
+
+// find is where an item sits in the album, -1 if it does not.
+func (s *Screen) find(id []byte, card uint64, hasCard bool) int {
+	for i := range s.album {
+		if s.album[i].is(id, card, hasCard) {
+			return i
+		}
+	}
+	return -1
 }
 
 // loadThumbs reads the thumbnails of album[from:] on a worker: the blobs are
@@ -229,6 +290,7 @@ func (s *Screen) loadThumbs(conn core.Conn, from int) {
 func (s *Screen) restartAlbum() {
 	clear(s.album)
 	s.album, s.hasBatch = s.album[:0], false
+	s.more = paging{}
 	s.resetGen++
 	s.th.expect(s.resetGen, s.live)
 }

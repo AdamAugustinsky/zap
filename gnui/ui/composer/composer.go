@@ -114,11 +114,10 @@ type Screen struct {
 	lastFrame uint32
 	focused   bool // the text had the keyboard in the last frame
 
-	tools      bool // the drawn plus menu is open
-	toolsKey   ui.Key
-	plusRect   [4]float32
-	plusID     ui.ID // the plus button, which the drawn tools menu hangs on
-	toolLabels [len(toolNames)]string
+	tools    bool // the drawn plus menu is open
+	toolsKey ui.Key
+	plusRect [4]float32
+	plusID   ui.ID // the plus button, which the drawn tools menu hangs on
 
 	pendingPicks []pick
 	out          sendBufs
@@ -453,20 +452,25 @@ func (s *Screen) field(e *screen.Env, a *state.Account, ch model.Chat) {
 		plus := toolButton(k.Kit, i18n.T("Attach"), s.ic.plus, s.tools)
 		e.TabStop(screen.StopAttach, plus.ID)
 		s.plusRect, s.plusID = c.RectOf(c.KeyOf(plus.ID)), plus.ID
-		toolLabels(&s.toolLabels)
+		open := false
 		if plus.Clicked {
 			if e.S.Panes.Picker != state.PickerNone {
 				e.S.Panes.Picker = state.PickerNone
 			}
-			if c.NativeMenus() {
-				c.RequestMenu(ui.MenuRequest{Kind: ui.MenuList, Owner: c.KeyOf(plus.ID), Options: s.toolLabels[:], Selected: -1, Rect: s.plusRect})
-			} else {
-				s.tools = !s.tools
-			}
+			open = true
 			e.S.Touch()
 		}
-		if i, ok := c.MenuChoice(plus.ID, s.toolLabels[:]); ok {
-			s.tool(e, a, ch, i)
+		if open || s.tools {
+			// Zap's own drawn menu, in the app's look, never the system's:
+			// native menus are off while it builds
+			native := c.NativeMenus()
+			c.SetNativeMenus(false)
+			item, ok, closed := rexui.MenuAt(k.Kit, plus.ID, open, s.plusRect[0], s.plusRect[1], toolItems)
+			c.SetNativeMenus(native)
+			s.tools = !closed
+			if ok {
+				s.tool(e, a, ch, item)
+			}
 		}
 		c.NextSemState(semOn(e.S.Panes.Picker != state.PickerNone))
 		smile := toolButton(k.Kit, i18n.T("Emoji, GIFs, and stickers"), s.ic.smile, e.S.Panes.Picker != state.PickerNone)
@@ -488,9 +492,6 @@ func (s *Screen) field(e *screen.Env, a *state.Account, ch model.Chat) {
 	}
 	s.composer(e, a, ch)
 	k.EndRow()
-	if s.tools {
-		s.toolsMenu(e, a, ch)
-	}
 }
 
 // placeholder fits the hint in the actual editor, which excludes the

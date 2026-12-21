@@ -144,9 +144,11 @@ func width(k state.DialogKind, window float32) float32 {
 		return shortcutsWidth(window)
 	case state.DialogLabels:
 		return 460
+	case state.DialogSendLocation:
+		return min(480, max(window-64, 320)) // room for the map
 	case state.DialogNewChat, state.DialogNewContact, state.DialogCreatePoll, state.DialogShareContact:
 		return min(420, window-32)
-	case state.DialogForward, state.DialogSendLocation, state.DialogStickerPack:
+	case state.DialogForward, state.DialogStickerPack:
 		return 420
 	case state.DialogPollResults, state.DialogInteractiveList:
 		return min(420, max(window-64, 180))
@@ -252,7 +254,7 @@ func (s *Screen) reset(e *screen.Env, a *state.Account) {
 		s.poll.reset(a, d)
 		s.title = i18n.T("Create poll")
 	case state.DialogSendLocation:
-		s.loc.text.SetBytes(d.Text) // a spot that was refused comes back with the dialog
+		s.resetLocation(e, d.Text) // a spot that was refused comes back with the dialog
 		s.title = i18n.T("Send location")
 	case state.DialogLabels:
 		s.lab.reset()

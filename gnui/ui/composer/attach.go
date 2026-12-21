@@ -277,14 +277,17 @@ func (s *Screen) pictureRead(p picture) {
 	}
 }
 
-// The plus menu (zf:src/ui/conversation.rs:2009).
-var toolNames = [...]string{"Send files", "Send as document", "Send location", "Create poll", "Share contact"}
-
-// toolLabels are the plus menu's items in the interface language.
-func toolLabels(dst *[len(toolNames)]string) {
-	for i, n := range toolNames {
-		dst[i] = i18n.T(n)
-	}
+// The plus menu (zf:src/ui/conversation.rs:2009): what to send, each
+// with its symbol, the files apart from the rest.
+func toolItems(items *[]ui.MenuItem) {
+	*items = append(*items,
+		ui.MenuItem{ID: 0, Title: i18n.T("Send files"), Symbol: "paperclip", Icon: "paperclip"},
+		ui.MenuItem{ID: 1, Title: i18n.T("Send as document"), Symbol: "doc", Icon: "file"},
+		ui.MenuSeparator,
+		ui.MenuItem{ID: 2, Title: i18n.T("Send location"), Symbol: "mappin.and.ellipse", Icon: "map-pin"},
+		ui.MenuItem{ID: 3, Title: i18n.T("Create poll"), Symbol: "chart.bar", Icon: "chart-no-axes-column"},
+		ui.MenuItem{ID: 4, Title: i18n.T("Share contact"), Symbol: "person.crop.circle", Icon: "contact"},
+	)
 }
 
 // tool runs item i of the plus menu.
@@ -303,29 +306,6 @@ func (s *Screen) tool(e *screen.Env, a *state.Account, ch model.Chat, i int) {
 		e.S.OpenDialog(state.Dialog{Kind: state.DialogShareContact, Chat: ch.Ref(), Account: a.Index})
 	}
 	e.S.Touch()
-}
-
-// toolsMenu is the drawn plus menu, where the window has no native menus
-// (offscreen): a popover of the items above the plus.
-func (s *Screen) toolsMenu(e *screen.Env, a *state.Account, ch model.Chat) {
-	k := e.K
-	toolLabels(&s.toolLabels)
-	pop := rexui.BeginPopoverOn(k.Kit, i18n.T("Attach")+"###composer tools", s.plusID, rexui.PopoverOpts{Edge: rexui.PopoverAbove, Width: 190, Label: i18n.T("Attach")})
-	pick := -1
-	for i, n := range s.toolLabels {
-		k.NextWidth(ui.Pct(1))
-		if rexui.Button(k.Kit, n, rexui.ButtonOpts{Variant: rexui.ButtonPlain}).Clicked {
-			pick = i
-		}
-	}
-	rexui.EndPopover(k.Kit, &pop)
-	if pop.Dismissed {
-		s.tools = false
-		e.S.Touch()
-	}
-	if pick >= 0 {
-		s.tool(e, a, ch, pick)
-	}
 }
 
 // dropState is the drop target over the conversation: files and pictures
