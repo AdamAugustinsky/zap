@@ -157,6 +157,8 @@ type Account struct {
 
 	st  *State
 	cmd abi.Command
+	// derivedText is the text read out of its media (derived.go).
+	derivedText derivedStore
 	// What SetHistoryPrefetch last told the core.
 	prefetchSent, prefetchOn bool
 	prefetchChat             model.ChatRef
@@ -638,6 +640,14 @@ type Requests struct {
 	FindInChat    bool // ⌘F with a chat open: ui/conversation opens the search pane
 	FindSettings  bool // ⌘F in the Settings window: ui/settings
 	ShowUpdates   bool // the titlebar requested Settings → Updates
+	// SettingsQuery, when set, becomes the Settings window's search (a
+	// menu's "Edit in Settings…"): ui/settings
+	SettingsQuery string
+	// QuietChanged: quiet hours were edited; package logic looks at them
+	// again (state/quiet.go).
+	QuietChanged bool
+	// ViewerText opens the media viewer's text panel (the demo).
+	ViewerText bool
 
 	JumpToBottom bool // ⌘End: ui/conversation scrolls to the newest message
 	SpaceColour  bool // View → Space colour…: the shell opens the theme creator on the space on screen

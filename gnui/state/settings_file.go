@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"zapfast/agent"
 )
@@ -44,10 +45,12 @@ type settingsFile struct {
 	WallpaperImage        *string         `json:"wallpaper_image"`
 	LastChat              *string         `json:"last_chat"`
 	ShowShortcutHints     bool            `json:"show_shortcut_hints"`
-	Transparency          *bool           `json:"transparency,omitempty"`   // the Go port's; absent: on
-	ViewerGallery         bool            `json:"viewer_gallery,omitempty"` // the Go port's
-	ViewerGroup           string          `json:"viewer_group,omitempty"`   // "day" or "year"; absent: month
-	ShowMaps              *bool           `json:"show_maps,omitempty"`      // the Go port's; absent: on
+	Transparency          *bool           `json:"transparency,omitempty"`    // the Go port's; absent: on
+	ViewerGallery         bool            `json:"viewer_gallery,omitempty"`  // the Go port's
+	ViewerGroup           string          `json:"viewer_group,omitempty"`    // "day" or "year"; absent: month
+	ShowMaps              *bool           `json:"show_maps,omitempty"`       // the Go port's; absent: on
+	AutoTranscribe        bool            `json:"auto_transcribe,omitempty"` // the Go port's
+	ReadImageText         *bool           `json:"read_image_text,omitempty"` // the Go port's; absent: on
 	RecentEmoji           []string        `json:"recent_emoji"`
 	ReactionEmoji         []reactionCount `json:"reaction_emoji"`
 	GiphyKey              string          `json:"giphy_key"`
@@ -108,6 +111,19 @@ type accountFile struct {
 	ChatBoosts          map[string]boostFile `json:"chat_boosts,omitempty"`
 	// AIAccess are the chats AI agents may use (ai.go), by JID.
 	AIAccess map[string]agent.Grant `json:"ai_access,omitempty"`
+	// QuietHours are the folders' and chats' quiet hours (quiet.go).
+	QuietHours []quietFile `json:"quiet_hours,omitempty"`
+}
+
+// quietFile is a QuietHours in the account's settings file: days by name
+// ("fri"), times as "18:00".
+type quietFile struct {
+	Folder      string `json:"folder,omitempty"`
+	Chat        string `json:"chat,omitempty"`
+	Days        string `json:"days"` // "daily", or "fri-mon"
+	From        string `json:"from"`
+	To          string `json:"to"`
+	MuteOnPhone bool   `json:"mute_on_phone,omitempty"`
 }
 
 // boostFile is a ChatBoost in the account's settings file.
@@ -578,6 +594,10 @@ func (st *Settings) toFile() settingsFile {
 		f.Transparency = &st.Transparency
 	}
 	f.ViewerGallery = st.ViewerGallery
+	f.AutoTranscribe = st.AutoTranscribe
+	if !st.ReadImageText { // on, the default, is left out
+		f.ReadImageText = &st.ReadImageText
+	}
 	if !st.ShowMaps { // on, the default, is left out
 		f.ShowMaps = &st.ShowMaps
 	}
@@ -640,6 +660,11 @@ func (f *settingsFile) settings() (Settings, bool) {
 	}
 	st.ViewerGallery = f.ViewerGallery
 	st.ShowMaps = d.ShowMaps
+	st.AutoTranscribe = f.AutoTranscribe
+	st.ReadImageText = d.ReadImageText
+	if f.ReadImageText != nil {
+		st.ReadImageText = *f.ReadImageText
+	}
 	if f.ShowMaps != nil {
 		st.ShowMaps = *f.ShowMaps
 	}
@@ -718,7 +743,7 @@ func (a *AccountSettings) toFile() accountFile {
 		Folders: foldersToFile(a.Folders), SpaceTint: a.SpaceTint,
 		SpaceTintMix: a.SpaceTintMix, SpaceTintLevel: a.SpaceTintLevel, SpaceTintColors: dotsToFile(a.SpaceTintDots), SpaceTintMode: a.SpaceTintMode, SpaceTintGrain: a.SpaceTintGrain,
 		SpaceTintLock: lockToFile(a.SpaceTintLock, a.SpaceTintMix), ChatBoosts: boostsToFile(a.Boosts),
-		AIAccess: grantsToFile(a.AI),
+		AIAccess: grantsToFile(a.AI), QuietHours: quietToFile(a.Quiet),
 	}
 }
 
@@ -732,7 +757,7 @@ func (f *accountFile) settings() AccountSettings {
 		Folders: foldersFromFile(f.Folders), SpaceTint: f.SpaceTint,
 		SpaceTintMix: f.SpaceTintMix, SpaceTintLevel: f.SpaceTintLevel, SpaceTintDots: dotsFromFile(f.SpaceTintColors), SpaceTintMode: f.SpaceTintMode, SpaceTintGrain: f.SpaceTintGrain,
 		SpaceTintLock: lockFromFile(f.SpaceTintLock, f.SpaceTintMix), Boosts: boostsFromFile(f.ChatBoosts),
-		AI: grantsFromFile(f.AIAccess),
+		AI: grantsFromFile(f.AIAccess), Quiet: quietFromFile(f.QuietHours),
 	}
 	if f.AutoDownloadImages != nil {
 		a.AutoDownload = *f.AutoDownloadImages
@@ -743,4 +768,77 @@ func (f *accountFile) settings() AccountSettings {
 func defaultAccountFile() accountFile {
 	d := DefaultAccountSettings()
 	return d.toFile()
+}
+
+var dayNames = [7]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
+
+func clockToFile(m uint16) string {
+	return fmt.Sprintf("%02d:%02d", m/60%24, m%60)
+}
+
+// clockFromFile reads "HH:MM"; ok is false for anything else.
+func clockFromFile(s string) (uint16, bool) {
+	var h, m int
+	if n, err := fmt.Sscanf(s, "%d:%d", &h, &m); err != nil || n != 2 || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return uint16(h*60 + m), true
+}
+
+func dayFromFile(s string) (time.Weekday, bool) {
+	for i, n := range dayNames {
+		if n == s {
+			return time.Weekday(i), true
+		}
+	}
+	return 0, false
+}
+
+// quietToFile are the quiet hours as the file keeps them; nil for none.
+func quietToFile(qs []QuietHours) []quietFile {
+	if len(qs) == 0 {
+		return nil
+	}
+	out := make([]quietFile, len(qs))
+	for i, q := range qs {
+		days := "daily"
+		if !q.Daily {
+			days = dayNames[q.FromDay%7] + "-" + dayNames[q.ToDay%7]
+		}
+		out[i] = quietFile{Folder: q.Folder, Chat: string(q.Chat), Days: days, From: clockToFile(q.From), To: clockToFile(q.To), MuteOnPhone: q.MuteOnPhone}
+	}
+	return out
+}
+
+// quietFromFile reads quietToFile's periods back, dropping what it cannot
+// read and periods with no target.
+func quietFromFile(fs []quietFile) []QuietHours {
+	var out []QuietHours
+	for _, f := range fs {
+		q := QuietHours{Folder: f.Folder, MuteOnPhone: f.MuteOnPhone}
+		if f.Chat != "" {
+			q.Chat, q.Folder = []byte(f.Chat), ""
+		} else if f.Folder == "" {
+			continue
+		}
+		var ok1, ok2 bool
+		q.From, ok1 = clockFromFile(f.From)
+		q.To, ok2 = clockFromFile(f.To)
+		if !ok1 || !ok2 {
+			continue
+		}
+		if f.Days == "daily" {
+			q.Daily = true
+		} else {
+			from, to, cut := strings.Cut(f.Days, "-")
+			d1, ok1 := dayFromFile(from)
+			d2, ok2 := dayFromFile(to)
+			if !cut || !ok1 || !ok2 {
+				continue
+			}
+			q.FromDay, q.ToDay = d1, d2
+		}
+		out = append(out, q)
+	}
+	return out
 }

@@ -5710,3 +5710,139 @@ msgstr "Использовать вашу геопозицию"
 #: gnui
 msgid "No places found."
 msgstr "Места не найдены."
+
+#: gnui
+msgid "Every day"
+msgstr "Каждый день"
+
+#: gnui
+msgid "Weekends"
+msgstr "Выходные"
+
+#: gnui
+msgid "Nights"
+msgstr "Ночи"
+
+#: gnui
+msgid "Mute on WhatsApp too"
+msgstr "Отключать звук и в WhatsApp"
+
+#: gnui
+msgid "Edit in Settings…"
+msgstr "Изменить в настройках…"
+
+#: gnui
+msgid "No quiet hours"
+msgstr "Без тихих часов"
+
+#: gnui
+msgid "Quiet hours"
+msgstr "Тихие часы"
+
+#: gnui
+msgid "Notifications from a folder or chat hold back during its quiet hours, every week. Set them from its menu in the chat list."
+msgstr "Уведомления папки или чата задерживаются в её тихие часы каждую неделю. Задайте их в её меню в списке чатов."
+
+#: gnui
+msgid "From"
+msgstr "С"
+
+#: gnui
+msgid "Until"
+msgstr "До"
+
+#: gnui
+msgid "Starts on"
+msgstr "Начало, день"
+
+#: gnui
+msgid "Starts at"
+msgstr "Начало, время"
+
+#: gnui
+msgid "Ends on"
+msgstr "Конец, день"
+
+#: gnui
+msgid "Ends at"
+msgstr "Конец, время"
+
+#: gnui
+msgid "Your phone stays quiet as well. Zap must be running when the hours start; WhatsApp lifts the mute when they end."
+msgstr "Телефон тоже не будет звонить. Zap должен работать, когда тихие часы начинаются; WhatsApp снимет отключение звука, когда они закончатся."
+
+#: gnui
+msgid "Zap may not use speech recognition. Allow it in System Settings → Privacy & Security."
+msgstr "Zap не может использовать распознавание речи. Разрешите его в Системных настройках → Конфиденциальность и безопасность."
+
+#: gnui
+msgid "This Mac cannot transcribe your system's language on the device."
+msgstr "Этот Mac не может расшифровать язык вашей системы на устройстве."
+
+#: gnui
+msgid "Speech recognition is not available."
+msgstr "Распознавание речи недоступно."
+
+#: gnui
+msgid "Could not transcribe this message."
+msgstr "Не удалось расшифровать это сообщение."
+
+#: gnui
+msgid "Transcribing…"
+msgstr "Расшифровка…"
+
+#: gnui
+msgid "No speech recognized"
+msgstr "Речь не распознана"
+
+#: gnui
+msgid "Transcribe"
+msgstr "Расшифровать"
+
+#: gnui
+msgid "Copy transcript"
+msgstr "Скопировать расшифровку"
+
+#: gnui
+msgid "Transcribe voice messages automatically"
+msgstr "Расшифровывать голосовые сообщения автоматически"
+
+#: gnui
+msgid "On this Mac, with the system's speech recognition: nothing leaves the computer. Off, each voice message has a Transcribe button."
+msgstr "На этом Mac, системным распознаванием речи: ничего не покидает компьютер. Если выключено, у каждого голосового сообщения есть кнопка «Расшифровать»."
+
+#: gnui
+msgid "Read text in pictures"
+msgstr "Распознавать текст на изображениях"
+
+#: gnui
+msgid "On this Mac, as pictures download, so that ⌘K finds them by their text and the viewer can copy it. Nothing leaves the computer."
+msgstr "На этом Mac, по мере загрузки изображений, чтобы ⌘K находил их по тексту, а просмотр мог его копировать. Ничего не покидает компьютер."
+
+#: gnui
+msgid "Show Text"
+msgstr "Показать текст"
+
+#: gnui
+msgid "Hide Text"
+msgstr "Скрыть текст"
+
+#: gnui
+msgid "Copied text"
+msgstr "Текст скопирован"
+
+#: gnui
+msgid "Text in the photo"
+msgstr "Текст на фото"
+
+#: gnui
+msgid "Copy All"
+msgstr "Скопировать всё"
+
+#: gnui
+msgid "Click a line to copy it."
+msgstr "Нажмите на строку, чтобы скопировать её."
+
+#: gnui
+msgid "Transcribe again"
+msgstr "Расшифровать заново"

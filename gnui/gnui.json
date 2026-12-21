@@ -20,6 +20,7 @@
 		"NSMicrophoneUsageDescription": "Zap uses the microphone for calls and for the voice messages you choose to send.",
 		"NSCameraUsageDescription": "Zap uses the camera for the video calls you make and answer.",
 		"NSLocationUsageDescription": "Zap uses your location only when you send it in a chat, to show the map where you are.",
+		"NSSpeechRecognitionUsageDescription": "Zap transcribes the voice messages you choose on this Mac. The audio never leaves the computer.",
 		"NSLocationWhenInUseUsageDescription": "Zap uses your location only when you send it in a chat, to show the map where you are."
 	},
 	"entitlements": {

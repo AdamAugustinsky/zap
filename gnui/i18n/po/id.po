@@ -5681,3 +5681,139 @@ msgstr "Gunakan lokasi Anda"
 #: gnui
 msgid "No places found."
 msgstr "Tidak ada tempat ditemukan."
+
+#: gnui
+msgid "Every day"
+msgstr "Setiap hari"
+
+#: gnui
+msgid "Weekends"
+msgstr "Akhir pekan"
+
+#: gnui
+msgid "Nights"
+msgstr "Malam"
+
+#: gnui
+msgid "Mute on WhatsApp too"
+msgstr "Bisukan juga di WhatsApp"
+
+#: gnui
+msgid "Edit in Settings…"
+msgstr "Edit di Pengaturan…"
+
+#: gnui
+msgid "No quiet hours"
+msgstr "Tanpa jam tenang"
+
+#: gnui
+msgid "Quiet hours"
+msgstr "Jam tenang"
+
+#: gnui
+msgid "Notifications from a folder or chat hold back during its quiet hours, every week. Set them from its menu in the chat list."
+msgstr "Notifikasi dari folder atau chat ditahan selama jam tenangnya, setiap minggu. Atur dari menunya di daftar chat."
+
+#: gnui
+msgid "From"
+msgstr "Dari"
+
+#: gnui
+msgid "Until"
+msgstr "Sampai"
+
+#: gnui
+msgid "Starts on"
+msgstr "Mulai hari"
+
+#: gnui
+msgid "Starts at"
+msgstr "Mulai pukul"
+
+#: gnui
+msgid "Ends on"
+msgstr "Selesai hari"
+
+#: gnui
+msgid "Ends at"
+msgstr "Selesai pukul"
+
+#: gnui
+msgid "Your phone stays quiet as well. Zap must be running when the hours start; WhatsApp lifts the mute when they end."
+msgstr "Ponsel Anda juga tetap tenang. Zap harus berjalan saat jam tenang dimulai; WhatsApp mencabut bisu saat berakhir."
+
+#: gnui
+msgid "Zap may not use speech recognition. Allow it in System Settings → Privacy & Security."
+msgstr "Zap tidak diizinkan memakai pengenalan ucapan. Izinkan di Pengaturan Sistem → Privasi & Keamanan."
+
+#: gnui
+msgid "This Mac cannot transcribe your system's language on the device."
+msgstr "Mac ini tidak dapat mentranskripsikan bahasa sistem Anda di perangkat."
+
+#: gnui
+msgid "Speech recognition is not available."
+msgstr "Pengenalan ucapan tidak tersedia."
+
+#: gnui
+msgid "Could not transcribe this message."
+msgstr "Pesan ini tidak dapat ditranskripsikan."
+
+#: gnui
+msgid "Transcribing…"
+msgstr "Mentranskripsikan…"
+
+#: gnui
+msgid "No speech recognized"
+msgstr "Tidak ada ucapan yang dikenali"
+
+#: gnui
+msgid "Transcribe"
+msgstr "Transkripsikan"
+
+#: gnui
+msgid "Copy transcript"
+msgstr "Salin transkrip"
+
+#: gnui
+msgid "Transcribe voice messages automatically"
+msgstr "Transkripsikan pesan suara secara otomatis"
+
+#: gnui
+msgid "On this Mac, with the system's speech recognition: nothing leaves the computer. Off, each voice message has a Transcribe button."
+msgstr "Di Mac ini, dengan pengenalan ucapan sistem: tidak ada yang keluar dari komputer. Jika mati, setiap pesan suara punya tombol Transkripsikan."
+
+#: gnui
+msgid "Read text in pictures"
+msgstr "Baca teks dalam gambar"
+
+#: gnui
+msgid "On this Mac, as pictures download, so that ⌘K finds them by their text and the viewer can copy it. Nothing leaves the computer."
+msgstr "Di Mac ini, saat gambar diunduh, agar ⌘K menemukannya lewat teksnya dan penampil dapat menyalinnya. Tidak ada yang keluar dari komputer."
+
+#: gnui
+msgid "Show Text"
+msgstr "Tampilkan teks"
+
+#: gnui
+msgid "Hide Text"
+msgstr "Sembunyikan teks"
+
+#: gnui
+msgid "Copied text"
+msgstr "Teks disalin"
+
+#: gnui
+msgid "Text in the photo"
+msgstr "Teks di foto"
+
+#: gnui
+msgid "Copy All"
+msgstr "Salin semua"
+
+#: gnui
+msgid "Click a line to copy it."
+msgstr "Klik satu baris untuk menyalinnya."
+
+#: gnui
+msgid "Transcribe again"
+msgstr "Transkripsikan lagi"

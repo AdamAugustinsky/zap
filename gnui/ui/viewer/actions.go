@@ -72,6 +72,7 @@ func (s *Screen) toolbar(e *screen.Env, ch model.Chat) {
 		tb.Space(8)
 	}
 	s.motionItem(e, &tb)
+	s.textItem(e, &tb)
 	if hasFile && !video {
 		name := c.Fmt().Str(i18n.T("Copy image")).Str(" (⌘C)").String()
 		if tb.Item(s.ic.copy, name).Clicked {

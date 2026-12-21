@@ -5725,3 +5725,139 @@ msgstr "Deinen Standort verwenden"
 #: gnui
 msgid "No places found."
 msgstr "Keine Orte gefunden."
+
+#: gnui
+msgid "Every day"
+msgstr "Jeden Tag"
+
+#: gnui
+msgid "Weekends"
+msgstr "Wochenenden"
+
+#: gnui
+msgid "Nights"
+msgstr "Nächte"
+
+#: gnui
+msgid "Mute on WhatsApp too"
+msgstr "Auch in WhatsApp stummschalten"
+
+#: gnui
+msgid "Edit in Settings…"
+msgstr "In den Einstellungen bearbeiten…"
+
+#: gnui
+msgid "No quiet hours"
+msgstr "Keine Ruhezeiten"
+
+#: gnui
+msgid "Quiet hours"
+msgstr "Ruhezeiten"
+
+#: gnui
+msgid "Notifications from a folder or chat hold back during its quiet hours, every week. Set them from its menu in the chat list."
+msgstr "Mitteilungen eines Ordners oder Chats werden während seiner Ruhezeiten zurückgehalten, jede Woche. Lege sie über sein Menü in der Chatliste fest."
+
+#: gnui
+msgid "From"
+msgstr "Von"
+
+#: gnui
+msgid "Until"
+msgstr "Bis"
+
+#: gnui
+msgid "Starts on"
+msgstr "Beginnt am"
+
+#: gnui
+msgid "Starts at"
+msgstr "Beginnt um"
+
+#: gnui
+msgid "Ends on"
+msgstr "Endet am"
+
+#: gnui
+msgid "Ends at"
+msgstr "Endet um"
+
+#: gnui
+msgid "Your phone stays quiet as well. Zap must be running when the hours start; WhatsApp lifts the mute when they end."
+msgstr "Auch dein Telefon bleibt still. Zap muss laufen, wenn die Ruhezeit beginnt; WhatsApp hebt die Stummschaltung auf, wenn sie endet."
+
+#: gnui
+msgid "Zap may not use speech recognition. Allow it in System Settings → Privacy & Security."
+msgstr "Zap darf die Spracherkennung nicht verwenden. Erlaube es in Systemeinstellungen → Datenschutz & Sicherheit."
+
+#: gnui
+msgid "This Mac cannot transcribe your system's language on the device."
+msgstr "Dieser Mac kann die Sprache deines Systems nicht auf dem Gerät transkribieren."
+
+#: gnui
+msgid "Speech recognition is not available."
+msgstr "Spracherkennung ist nicht verfügbar."
+
+#: gnui
+msgid "Could not transcribe this message."
+msgstr "Diese Nachricht konnte nicht transkribiert werden."
+
+#: gnui
+msgid "Transcribing…"
+msgstr "Wird transkribiert…"
+
+#: gnui
+msgid "No speech recognized"
+msgstr "Keine Sprache erkannt"
+
+#: gnui
+msgid "Transcribe"
+msgstr "Transkribieren"
+
+#: gnui
+msgid "Copy transcript"
+msgstr "Transkript kopieren"
+
+#: gnui
+msgid "Transcribe voice messages automatically"
+msgstr "Sprachnachrichten automatisch transkribieren"
+
+#: gnui
+msgid "On this Mac, with the system's speech recognition: nothing leaves the computer. Off, each voice message has a Transcribe button."
+msgstr "Auf diesem Mac, mit der Spracherkennung des Systems: Nichts verlässt den Computer. Aus hat jede Sprachnachricht eine Taste Transkribieren."
+
+#: gnui
+msgid "Read text in pictures"
+msgstr "Text in Bildern lesen"
+
+#: gnui
+msgid "On this Mac, as pictures download, so that ⌘K finds them by their text and the viewer can copy it. Nothing leaves the computer."
+msgstr "Auf diesem Mac, während Bilder geladen werden, damit ⌘K sie über ihren Text findet und die Vorschau ihn kopieren kann. Nichts verlässt den Computer."
+
+#: gnui
+msgid "Show Text"
+msgstr "Text zeigen"
+
+#: gnui
+msgid "Hide Text"
+msgstr "Text ausblenden"
+
+#: gnui
+msgid "Copied text"
+msgstr "Text kopiert"
+
+#: gnui
+msgid "Text in the photo"
+msgstr "Text im Foto"
+
+#: gnui
+msgid "Copy All"
+msgstr "Alles kopieren"
+
+#: gnui
+msgid "Click a line to copy it."
+msgstr "Klicke auf eine Zeile, um sie zu kopieren."
+
+#: gnui
+msgid "Transcribe again"
+msgstr "Erneut transkribieren"

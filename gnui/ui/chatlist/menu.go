@@ -59,12 +59,16 @@ const (
 	miSplit             // open it beside the open chat (the split view)
 	miFloat             // keep it floating over other apps
 	miAI                // open the chat in the AI access tab
+	miQuietPhone        // quiet hours: mute on WhatsApp too
+	miQuietEdit         // quiet hours: edit in Settings
+	miQuietOff          // quiet hours: none
 	miSound      = 100  // + the choice
 	miFilter     = 500  // + the filter
 	miLabel      = 1000 // + the label's index
 	miFolder     = 2000 // + the folder's index
 	miFolderIcon = 3000 // + the symbol's index in state.FolderIcons
 	miFolderTint = 4000 // + 1 + the colour's index in state.SpaceTints (0: none)
+	miQuiet      = 5000 // + the preset's index in state.QuietPresets
 )
 
 // items describes the menu of kind (the chat ref, or the starred row i).
@@ -187,6 +191,7 @@ func (s *Screen) chatMenu(items *[]ui.MenuItem, e *screen.Env, a *state.Account,
 			{ID: miMuteForever, Title: i18n.T("Mute indefinitely")},
 		}})
 	}
+	add(quietMenuItem(a, "", id))
 	add(ui.MenuItem{Title: i18n.T("Notification sound"), Symbol: "speaker.wave.2", Icon: "volume-2", Sub: s.soundItems(ch)})
 	add(ui.MenuItem{Title: i18n.T("Folder"), Symbol: "folder", Icon: "folder", Sub: s.folderItems(a, ch)})
 	add(ui.MenuItem{Title: i18n.T("Labels"), Symbol: "tag", Icon: "tag", Sub: s.labelItems(a, ch)})
@@ -229,6 +234,9 @@ func (s *Screen) chatAct(e *screen.Env, a *state.Account, ref model.ChatRef, ite
 		a.Send(cmd)
 	}
 	if s.chatFolderAct(a, ch, item) {
+		return
+	}
+	if quietAct(e, a, "", id, item) {
 		return
 	}
 	switch {

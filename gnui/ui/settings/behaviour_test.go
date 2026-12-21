@@ -638,6 +638,17 @@ func TestSteadyFramesAllocateNothing(t *testing.T) {
 		filled(r)
 		steady(t, r)
 	})
+	t.Run("quiet hours", func(t *testing.T) {
+		r := newRig(t, 760, 900, func(s *state.State, _ *fake.Core, _ *Screen) {
+			a := s.Accounts[0]
+			a.SetQuiet(a.NewFolder("Work", ""), nil, state.QuietPresets[0])
+			a.SetQuiet("", []byte("1@s.whatsapp.net"), state.QuietPresets[1])
+		})
+		filled(r)
+		r.Play(widgettest.Click(ui.RoleSearchField, "Search settings"), widgettest.Type("quiet"), widgettest.Idle(2))
+		r.Play(widgettest.Pause(700)) // the settings the setup changed save first (saveDelay)
+		steady(t, r)
+	})
 	t.Run("search", func(t *testing.T) {
 		r := newRig(t, 760, 900, nil)
 		filled(r)

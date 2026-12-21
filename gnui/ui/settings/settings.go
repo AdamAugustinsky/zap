@@ -53,6 +53,7 @@ type Screen struct {
 	// The text fields that are not the search; the locked chats code is
 	// masked.
 	proxy, giphy ui.TextBuffer
+	quiet        quietOpts
 	chatLock     ui.TextBuffer
 	search       struct { // the search hint, measured
 		loc   i18n.Locale
@@ -242,11 +243,16 @@ func (s *Screen) Closed(e *screen.Env) {
 // refresh readies what depends on the language and the search.
 func (s *Screen) refresh(e *screen.Env, hasSidebar bool) {
 	s.tx.ensure(i18n.Current())
+	s.quiet.ensure()
 	s.retitle()
 	if !s.seeded {
 		s.seeded = true
 		s.proxy.SetBytes(e.S.Settings.Proxy)
 		s.giphy.SetBytes(e.S.Settings.GiphyKey)
+	}
+	if q := e.S.Req.SettingsQuery; q != "" {
+		e.S.Req.SettingsQuery = ""
+		s.query.SetString(q)
 	}
 	if e.S.Req.FindSettings {
 		e.S.Req.FindSettings = false

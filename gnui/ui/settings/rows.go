@@ -61,6 +61,8 @@ const (
 	rHistory
 	rKeepArchived
 	rChatLock
+	rTranscribe
+	rImageText
 
 	rNotify
 	rShowContent
@@ -68,6 +70,7 @@ const (
 	rLimit
 	rGroupSounds
 	rMentionSound
+	rQuiet
 
 	rReceipts
 	rTyping
@@ -153,6 +156,8 @@ var rowDefs = func() []rowDef {
 		{id: rAutoDownload, sec: secChats, title: m("Download files automatically"), desc: m("Files up to 64 MiB download as they come into view."), ctrl: 54},
 		{id: rHistory, sec: secChats, title: m("Fetch older history"), desc: m("Asks your phone in the background for older messages in the open, pinned and ten most recent chats."), ctrl: 54},
 		{id: rKeepArchived, sec: secChats, title: m("Keep chats archived"), desc: m("When off, a new message brings an archived chat back to the list."), ctrl: 54},
+		{id: rTranscribe, sec: secChats, title: m("Transcribe voice messages automatically"), desc: m("On this Mac, with the system's speech recognition: nothing leaves the computer. Off, each voice message has a Transcribe button."), ctrl: 54},
+		{id: rImageText, sec: secChats, title: m("Read text in pictures"), desc: m("On this Mac, as pictures download, so that ⌘K finds them by their text and the viewer can copy it. Nothing leaves the computer."), ctrl: 54},
 		{id: rChatLock, sec: secChats, title: m("Locked chats code"), desc: m("Opens the Locked tab on this computer. It hides chats, it does not encrypt them."), ctrl: 260},
 
 		{id: rNotify, sec: secNotifications, title: m("Desktop notifications"), desc: m("For chats you are not looking at. Muted chats stay quiet."), ctrl: 54},
@@ -161,6 +166,7 @@ var rowDefs = func() []rowDef {
 		{id: rLimit, sec: secNotifications, title: m("Limit repeat notifications"), desc: m("After one notification, a chat stays quiet for 10 minutes. Opening the chat resets this. In groups, mentions and replies to you still notify."), ctrl: 230},
 		{id: rGroupSounds, sec: secNotifications, title: m("Play sounds for group messages"), desc: m("When off, only mentions and replies to you make a sound."), ctrl: 54},
 		{id: rMentionSound, sec: secNotifications, title: m("Mention sound"), desc: m("When a group mentions you or replies to you."), ctrl: 230},
+		{id: rQuiet, sec: secNotifications, kw: []tx{m("Quiet hours"), m("Mute on WhatsApp too"), m("Weekends"), m("Nights")}},
 
 		{id: rReceipts, sec: secPrivacy, title: m("Send read receipts"), desc: m("Let people see when you read their messages."), ctrl: 54},
 		{id: rTyping, sec: secPrivacy, title: m("Show when you are typing"), ctrl: 54},

@@ -182,6 +182,7 @@ func (s *Screen) folderMenu(items *[]ui.MenuItem, a *state.Account, fi int) {
 		}
 	}
 	add(ui.MenuItem{Title: i18n.T("Colour"), Symbol: "paintpalette", Icon: "palette", Sub: tints})
+	add(quietMenuItem(a, fd.ID, nil))
 	if fd.Space {
 		add(ui.MenuItem{ID: miFolderSpace, Title: i18n.T("Stop showing it as a space"), Symbol: "square.stack", Icon: "layers"})
 	} else {
@@ -194,6 +195,9 @@ func (s *Screen) folderMenu(items *[]ui.MenuItem, a *state.Account, fi int) {
 // folderAct does what a folder's menu chose.
 func (s *Screen) folderAct(e *screen.Env, a *state.Account, fi, item int) {
 	if fi >= len(a.Settings.Folders) {
+		return
+	}
+	if quietAct(e, a, a.Settings.Folders[fi].ID, nil, item) {
 		return
 	}
 	switch {
