@@ -9,6 +9,7 @@ package shell
 
 import (
 	"bytes"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -142,6 +143,7 @@ type Shell struct {
 	guard   screen.Guard          // the Lock slot's timer, when it has one
 	selBar  screen.SelectionBar   // the Conversation slot's selection bar
 	selBars []screen.SelectionBar // and the split view's other panes' (MorePanes)
+	paneOK  []bool                // which of MorePanes are initialised (initPane)
 	callsTB screen.ToolbarPart    // the CallsPage slot's toolbar items
 	compact compactList           // the ChatList slot's avatars in the rail
 	updates screen.UpdateNotice   // the Updates slot's newer version
@@ -198,6 +200,7 @@ func New(s *state.State, set *screen.Set) (*Shell, error) {
 	sh.selBar, _ = set.Conversation.(screen.SelectionBar)
 	sh.chatTB = make([]rexui.Toolbar, 1+len(set.MorePanes))
 	sh.chatLabel = make([]string, 1+len(set.MorePanes))
+	sh.paneOK = make([]bool, len(set.MorePanes))
 	sh.chatLabel[0] = "Chat header"
 	for i, p := range set.MorePanes {
 		bar, _ := p.Conversation.(screen.SelectionBar)
@@ -317,15 +320,29 @@ func (sh *Shell) Init(a *app.App) error {
 			}
 		}
 	}
-	for _, p := range sh.Set.MorePanes {
-		for _, x := range [...]screen.Initer{p.Conversation, p.Composer} {
-			if !nilSlot(x) {
-				if err := x.Init(e); err != nil {
-					return err
-				}
+	for i, ok := range sh.paneOK {
+		if ok { // of the last main window: they are this one's now
+			if err := sh.initPane(i); err != nil {
+				return err
 			}
 		}
 	}
+	return nil
+}
+
+// initPane readies the split view's pane i of MorePanes. A pane waits for
+// the first split that shows it: its composer alone holds 0.5 MB for its
+// text and undo history, and there are five.
+func (sh *Shell) initPane(i int) error {
+	p := sh.Set.MorePanes[i]
+	for _, x := range [...]screen.Initer{p.Conversation, p.Composer} {
+		if !nilSlot(x) {
+			if err := x.Init(&sh.env); err != nil {
+				return err
+			}
+		}
+	}
+	sh.paneOK[i] = true
 	return nil
 }
 
@@ -782,6 +799,12 @@ func (sh *Shell) chatIn(a *state.Account, r [4]float32, open bool, i int) {
 	s, e := sh.S, &sh.env
 	conv, comp, bar := sh.Set.Conversation, sh.Set.Composer, sh.selBar
 	if i > 0 && i <= len(sh.Set.MorePanes) {
+		if !sh.paneOK[i-1] {
+			if err := sh.initPane(i - 1); err != nil {
+				slog.Error("zapfast: a split pane", "err", err)
+				return
+			}
+		}
 		p := sh.Set.MorePanes[i-1]
 		conv, comp, bar = p.Conversation, p.Composer, sh.selBars[i-1]
 	}

@@ -74,6 +74,7 @@ type Page struct {
 	// focusFind: the new-call list just opened, and its search takes the
 	// keyboard as soon as it is built.
 	focusFind bool
+	ready     bool // the fields and selections have their memory
 	needle    []byte
 	buf, buf2 []byte
 	key       []byte
@@ -104,10 +105,6 @@ type pageIcons struct {
 func NewPage() *Page {
 	p := &Page{}
 	p.search.Max, p.find.Max = 256, 256
-	p.search.Reserve(256)
-	p.find.Reserve(256)
-	p.hist.Sel.Reserve(1024)
-	p.people.Sel.Reserve(4096)
 	return p
 }
 
@@ -137,6 +134,13 @@ func (p *Page) Build(e *screen.Env, r screen.Rect) {
 	a := e.Acct()
 	if a == nil || p.h == nil {
 		return
+	}
+	if !p.ready { // the page's first frame, not the app's
+		p.ready = true
+		p.search.Reserve(256)
+		p.find.Reserve(256)
+		p.hist.Sel.Reserve(1024)
+		p.people.Sel.Reserve(4096)
 	}
 	h, c, k := p.h, e.C(), e.K
 	now := e.S.Now()

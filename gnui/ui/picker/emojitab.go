@@ -80,12 +80,12 @@ type emojiState struct {
 
 func (em *emojiState) init() {
 	em.query.Max = 128
-	em.query.Reserve(128)
 	em.jump = -1
 }
 
 // reset is the tab opening (zf:src/app.rs, Action::TogglePicker).
 func (em *emojiState) reset() {
+	em.query.Reserve(128)
 	em.query.Reset()
 	em.selected, em.jump, em.focus, em.top = 0, -1, true, true
 	em.g.query = "\x00" // rebuild

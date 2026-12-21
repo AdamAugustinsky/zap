@@ -67,13 +67,14 @@ type stickerState struct {
 
 func (st *stickerState) init() {
 	st.search.Max, st.link.Max, st.packName.Max = 256, 4096, 256
-	st.search.Reserve(256)
-	st.link.Reserve(512)
-	st.packName.Reserve(256)
 	st.lib.emojis = map[string][]string{}
 }
 
+// reset is the tab opening; its fields are made ready then (70 KB each).
 func (st *stickerState) reset() {
+	st.search.Reserve(256)
+	st.link.Reserve(512)
+	st.packName.Reserve(256)
 	st.search.Reset()
 }
 

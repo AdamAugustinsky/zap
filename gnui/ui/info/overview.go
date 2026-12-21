@@ -280,6 +280,7 @@ func (s *Screen) nameWithPencil(e *screen.Env, f text.FontKey, col uint32) {
 	e.TabStop(screen.StopInfoControl+pencilStop, pencil.ID)
 	if pencil.Clicked {
 		s.rename.on, s.rename.focus = true, true
+		s.rename.name.Reserve(maxName * 4)
 		if len(strings.TrimSpace(string(s.v.subject))) == 0 || (string(s.v.subject) == "Group" && !s.v.subjectKnown) {
 			s.rename.name.Reset()
 		} else {
@@ -499,6 +500,8 @@ func (s *Screen) act(e *screen.Env, a *state.Account, label string) {
 	case i18n.T("Rename"), i18n.T("Add to contacts"):
 		name := strings.TrimPrefix(string(s.v.name), "~")
 		f, l := editorNames(name, string(s.v.first))
+		s.contact.first.Reserve(256)
+		s.contact.last.Reserve(256)
 		s.contact.first.SetString(f)
 		s.contact.last.SetString(l)
 		s.contact.on, s.contact.focus = true, true

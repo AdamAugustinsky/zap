@@ -125,10 +125,7 @@ func (s *Screen) Init(e *screen.Env) error {
 	ic.closeX, ic.back = k.AddIcon(ztheme.ToolIcon("x")), k.AddIcon(ztheme.ToolIcon("chevron-left"))
 	e.S.Listen(s, abi.EventTagChatShared, abi.EventTagChatSharedChanged, abi.EventTagGroupSaving, abi.EventTagChatUpdated, abi.EventTagChats)
 	s.contact.first.Max, s.contact.last.Max = 256, 256
-	s.contact.first.Reserve(256)
-	s.contact.last.Reserve(256)
 	s.rename.name.Max = maxName * 4
-	s.rename.name.Reserve(maxName * 4)
 	return nil
 }
 

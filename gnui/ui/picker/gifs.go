@@ -41,12 +41,12 @@ type gifState struct {
 
 func (g *gifState) init() {
 	g.query.Max, g.key.Max = 256, 256
-	g.query.Reserve(256)
-	g.key.Reserve(256)
 }
 
 // reset is the tab opening: the search clears, the results stay.
 func (g *gifState) reset() {
+	g.query.Reserve(256)
+	g.key.Reserve(256)
 	g.query.Reset()
 	g.focus, g.editing = true, false
 }

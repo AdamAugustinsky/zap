@@ -58,7 +58,6 @@ func New() *Screen { return &Screen{} }
 // Init readies it for a window.
 func (s *Screen) Init(e *screen.Env) error {
 	s.st = e.S
-	s.emojis.Reserve(256)
 	e.S.Listen((*listener)(s), abi.EventTagStickerPicture)
 	return nil
 }
@@ -106,6 +105,7 @@ func (s *Screen) Build(e *screen.Env) {
 	}
 	if !s.shown {
 		s.shown, s.open = true, true
+		s.emojis.Reserve(256)
 	}
 	k := e.K
 	winW, _ := winPt(e)

@@ -84,19 +84,6 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.poll.removeIc = e.K.AddIcon(ztheme.SmallIcon("x"))
 	s.lab.iconEdit = e.K.AddIcon(icon.Lucide("pencil").Size(13))
 	s.lab.iconTrash = e.K.AddIcon(icon.Lucide("trash-2").Size(13))
-	s.fwd.search.Reserve(256)
-	s.chat.search.Reserve(256)
-	s.contact.phone.Reserve(64)
-	s.contact.first.Reserve(256)
-	s.contact.last.Reserve(256)
-	s.pair.phone.Reserve(64)
-	s.poll.question.Reserve(1024)
-	for i := range s.poll.options {
-		s.poll.options[i].Reserve(512)
-	}
-	s.loc.text.Reserve(2048)
-	s.lab.name.Reserve(256)
-	s.lab.rename.Reserve(256)
 	e.S.Listen((*listener)(s),
 		abi.EventTagChats, abi.EventTagChatUpdated, abi.EventTagLink, abi.EventTagAccountRemoved,
 		abi.EventTagPollCreated, abi.EventTagInvitePreview, abi.EventTagInviteJoined,
@@ -225,29 +212,44 @@ func (s *Screen) reset(e *screen.Env, a *state.Account) {
 	d := &e.S.Dialog
 	s.title, s.paras, s.verb = "", [3]string{}, ""
 	s.scroll = widget.ScrollState{}
+	// A dialog's fields are made ready as it opens: each keeps some 70 KB
+	// for its undo history, and all of them together 1.5 MB.
 	switch d.Kind {
 	case state.DialogForward:
+		s.fwd.search.Reserve(256)
 		s.fwd.reset()
 		s.title = forwardTitle(d.IDs.Len())
 	case state.DialogNewChat:
+		s.chat.search.Reserve(256)
 		s.chat.reset()
 		s.title = i18n.T("New chat")
 	case state.DialogNewContact:
+		s.contact.phone.Reserve(64)
+		s.contact.first.Reserve(256)
+		s.contact.last.Reserve(256)
 		s.contact.reset(e)
 		s.title = i18n.T("New contact")
 	case state.DialogPairWithPhone:
+		s.pair.phone.Reserve(64)
 		s.pair.phone.Reset()
 		s.title = i18n.T("Link with a phone number")
 	case state.DialogUnlockLockedChats:
 		s.unlock.reset(e)
 		s.title = s.unlockTitle()
 	case state.DialogCreatePoll:
+		s.poll.question.Reserve(1024)
+		for i := range s.poll.options {
+			s.poll.options[i].Reserve(512)
+		}
 		s.poll.reset(a, d)
 		s.title = i18n.T("Create poll")
 	case state.DialogSendLocation:
+		s.loc.text.Reserve(2048)
 		s.loc.text.SetBytes(d.Text) // a spot that was refused comes back with the dialog
 		s.title = i18n.T("Send location")
 	case state.DialogLabels:
+		s.lab.name.Reserve(256)
+		s.lab.rename.Reserve(256)
 		s.lab.reset()
 		s.title = i18n.T("Labels")
 	case state.DialogJoinGroup:

@@ -207,21 +207,22 @@ func New() *Screen { return newScreen("conversation", false) }
 func NewPane(name string) *Screen { return newScreen("conversation"+name, true) }
 
 func newScreen(root string, own bool) *Screen {
-	s := &Screen{root: root, selRoot: root + " selection", own: own}
-	s.t.reserve(256)
-	s.spans = make([]markup.Span, 0, 256)
-	s.body = make([]byte, 0, 4096)
-	s.rich = make([]ui.Span, 0, 256)
-	s.ments = make([]markup.Mention, 0, 16)
-	s.mentID = make([][]byte, 0, 16)
-	s.buf = make([]byte, 0, 512)
-	s.quickBuf = make([][]byte, 0, len(quickReactions)+1)
-	return s
+	return &Screen{root: root, selRoot: root + " selection", own: own}
 }
 
 // Init readies the conversation for a window: its icons and the events it
 // keeps.
 func (s *Screen) Init(e *screen.Env) error {
+	if s.spans == nil { // here, not in New: five of the panes may never show
+		s.t.reserve(256)
+		s.spans = make([]markup.Span, 0, 256)
+		s.body = make([]byte, 0, 4096)
+		s.rich = make([]ui.Span, 0, 256)
+		s.ments = make([]markup.Mention, 0, 16)
+		s.mentID = make([][]byte, 0, 16)
+		s.buf = make([]byte, 0, 512)
+		s.quickBuf = make([][]byte, 0, len(quickReactions)+1)
+	}
 	if s.h == nil || s.h.s != e.S {
 		s.h = hubOf(e.S)
 		if s.own {
