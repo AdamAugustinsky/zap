@@ -161,7 +161,9 @@ func List[U any](o *Out, items []U, record func(batch uint32, last bool, chunk [
 // Out::chunked does. convert turns each item into the list's element (it
 // may make event blobs with r); record builds the record of one chunk with
 // the batch id, whether it is the last, and its elements, and is called
-// with no elements to learn the record's tag and size. Chunks splits the
+// with no elements to learn the record's tag and size. It must not look into
+// the elements or copy them: Chunks changes them under the record it uses to
+// measure one element. Chunks splits the
 // list at the Limits of that tag: an element that does not encode alone,
 // or is over the byte bound alone, is dropped by itself (EventDropped) and
 // its blobs freed. The last record, empty when items is, carries last; a
@@ -187,10 +189,13 @@ func Chunks[T, U any](o *Out, items []T, convert func(r *Record, item T) U, reco
 	base := len(scratch)
 
 	r := o.Record()
-	var chunk []U
+	chunk := make([]U, 0, min(len(items), lim.Count))
 	var chunkMade []uint64 // the blobs of the elements in chunk
 	size := 0
+	// The record of one element, made once: an Event is 9 KB, and record
+	// only wraps the slice it is given.
 	one := make([]U, 1)
+	alone := record(batch, true, one)
 	for _, item := range items {
 		el := convert(r, item)
 		elMade := r.made
@@ -198,7 +203,7 @@ func Chunks[T, U any](o *Out, items []T, convert func(r *Record, item T) U, reco
 		// Encoded alone first, so a field over its bound costs this
 		// element and not the chunk around it.
 		one[0] = el
-		enc, err := record(batch, true, one).Encode(scratch[:0])
+		enc, err := alone.Encode(scratch[:0])
 		scratch = enc
 		n := len(enc) - base
 		if err == nil && n > lim.Bytes {
