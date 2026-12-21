@@ -22,7 +22,10 @@ type rusageInfo struct {
 	residentSize   uint64
 	physFootprint  uint64
 	procStartAbs   uint64
-	rest           [80]uint64 // the remaining v4 fields, with room to spare
+	skipped        [20]uint64 // up to ri_lifetime_max_phys_footprint
+	instructions   uint64
+	cycles         uint64
+	rest           [58]uint64 // the remaining v4 fields, with room to spare
 }
 
 var (
@@ -88,5 +91,6 @@ func Read() (u Usage, ok bool) {
 		Footprint: info.physFootprint, Resident: info.residentSize,
 		CPUNs:       abs(info.userTime) + abs(info.systemTime),
 		IdleWakeups: info.pkgIdleWkups, Wakeups: info.interruptWkups,
+		Instructions: info.instructions, Cycles: info.cycles,
 	}, true
 }

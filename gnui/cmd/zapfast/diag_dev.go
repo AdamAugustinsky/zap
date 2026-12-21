@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"runtime"
 	"time"
 
 	"gonativeui/app"
@@ -28,6 +29,7 @@ import (
 	"zapfast/state"
 	"zapfast/sys"
 	"zapfast/ui/playground"
+	"zapfast/ui/screen"
 	"zapfast/ui/shell"
 )
 
@@ -44,7 +46,8 @@ type options struct {
 	tour       tourOptions // -demo-tour (tour.go)
 	args       []string    // the positional arguments: a number or link to open, or quit, reload-themes
 
-	budget budgetOptions // the measurement modes (budgets.go)
+	budget    budgetOptions    // the measurement modes (budgets.go)
+	synthetic syntheticOptions // -synthetic (synthetic.go)
 }
 
 // parseOptions parses args (without the program name) with package flag's
@@ -61,6 +64,7 @@ func parseOptions(args []string) (options, error) {
 	o.tour.register(fs)
 	fs.Bool("start-hidden", false, "start without a window (the login item)")
 	o.budget.register(fs)
+	o.synthetic.register(fs)
 	err := fs.Parse(args)
 	o.args = fs.Args()
 	if *shot != "" {
@@ -86,10 +90,13 @@ func main() {
 	if err != nil {
 		os.Exit(2) // flag has printed why
 	}
+	if o.synthetic.profiles != "" {
+		runtime.MemProfileRate = 4096 // the heap after each phase, in detail
+	}
 	if o.out == "" {
 		// One linked copy: a second launch hands its arguments to the first and
 		// exits. Notifications opt in here, before app.Main (package sys).
-		if code, done := sys.Launch(sys.LaunchOptions{AppID: AppID, Args: o.args, Demo: o.demo}); done {
+		if code, done := sys.Launch(sys.LaunchOptions{AppID: AppID, Args: o.args, Demo: o.demo || o.synthetic.dir != ""}); done {
 			os.Exit(code)
 		}
 	}
@@ -97,7 +104,15 @@ func main() {
 	// the demo keeps its settings in memory.
 	var lg *sys.Log
 	var loading settingsReader
-	if !o.demo {
+	var synthetic *syntheticAccount
+	if o.synthetic.dir != "" {
+		if synthetic, err = openSynthetic(&o.synthetic); err != nil {
+			fmt.Fprintln(os.Stderr, "zapfast:", err)
+			os.Exit(1)
+		}
+	}
+	real := !o.demo && synthetic == nil
+	if real {
 		if p, err := state.AppPaths(AppID); err == nil {
 			// The folders are the user's alone, or ZapFast does not start;
 			// the log of this run replaces the last one's.
@@ -114,12 +129,15 @@ func main() {
 			loading = state.LoadSettings(p)
 		}
 	}
-	s := startState(loading, o.tour.on || o.budget.on(), showSettingsStartup)
+	s := startState(loading, o.tour.on || o.budget.on() || o.synthetic.session, showSettingsStartup)
 	if s == nil {
 		return
 	}
 	s.Demo = o.demo
-	set := screens(o.demo)
+	set := screens(!real)
+	if synthetic != nil { // nothing of the installed app's: no updater
+		set.Updates, set.Tickers = nil, []screen.Ticker{&avTicker{}}
+	}
 	page := newDemoPage(o.page)
 	if page != nil {
 		set.Tickers = append(set.Tickers, page)
@@ -158,12 +176,16 @@ func main() {
 	// Each account's core loads and opens on its own goroutine, so the
 	// window never waits for SQLCipher, the Keychain or a migration.
 	cores := &coreOpener{demo: o.demo, wake: h.Wake}
+	if synthetic != nil {
+		cores = synthetic.opener(h.Wake)
+		s.Settings.CheckForUpdates = false
+	}
 	s.OpenCore = cores.open
-	if !o.demo {
+	if real {
 		s.ArchiveKeys = secret.Open(core.KeyringService) // a removed account's key goes with its archive
 	}
 	roster := s.Roster()
-	if o.demo {
+	if !real {
 		roster = state.DefaultRoster()
 	}
 	for i, id := range roster.Order {
@@ -179,6 +201,14 @@ func main() {
 		seedDemoFolders(s.Acct()) // folders and a space to try
 	}
 
+	if o.synthetic.session {
+		if err := runSyntheticSession(&o.synthetic, synthetic, s, sh); err != nil {
+			fmt.Fprintln(os.Stderr, "zapfast:", err)
+			closeCores(s)
+			os.Exit(1)
+		}
+		return
+	}
 	if o.tour.on {
 		if err := runTour(&o.tour, s, sh); err != nil {
 			fmt.Fprintln(os.Stderr, "zapfast:", err)

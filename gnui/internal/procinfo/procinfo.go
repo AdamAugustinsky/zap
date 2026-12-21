@@ -15,6 +15,8 @@ type Usage struct {
 	// (Activity Monitor's "Idle Wake Ups"); Wakeups counts every interrupt
 	// wakeup of the process's threads.
 	IdleWakeups, Wakeups uint64
+	// Instructions and Cycles are what its threads retired.
+	Instructions, Cycles uint64
 }
 
 // ExecTime returns when the process was created, on the monotonic clock of
