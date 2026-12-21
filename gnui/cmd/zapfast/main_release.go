@@ -35,6 +35,7 @@ func main() {
 	// Keep the updater helper ahead of flags, logging and the instance lock.
 	selfupdate.Configure(selfupdate.Options{})
 	selfupdate.RunHelperIfAsked()
+	tuneHeap()
 	o, err := parseOptions(os.Args[1:])
 	if err != nil {
 		os.Exit(2)

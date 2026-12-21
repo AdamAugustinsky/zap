@@ -86,6 +86,7 @@ func main() {
 	// lock) and never returns.
 	selfupdate.Configure(selfupdate.Options{})
 	selfupdate.RunHelperIfAsked()
+	tuneHeap()
 	o, err := parseOptions(os.Args[1:])
 	if err != nil {
 		os.Exit(2) // flag has printed why
