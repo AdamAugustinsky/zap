@@ -172,7 +172,7 @@ func (s *Archive) UnreadMention(chat string, unread int, ours []string) (string,
 		return "", nil
 	}
 	cond := "mm.jid=?"
-	args := []any{chat, unread, MentionAll}
+	args := []any{MentionAll}
 	for _, id := range ours {
 		user, _, _ := strings.Cut(id, "@")
 		cond += " OR mm.jid=? OR mm.user=?"
@@ -180,11 +180,17 @@ func (s *Archive) UnreadMention(chat string, unread int, ours []string) (string,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Most chats have no such mention at all, which takes no walk of their
+	// unread messages to know (every message that arrives asks).
+	some, err := queryStrings(s.db, "SELECT mm.id FROM message_mentions mm WHERE mm.chat=? AND ("+cond+") LIMIT 1", append([]any{chat}, args...)...)
+	if err != nil || len(some) == 0 {
+		return "", err
+	}
 	ids, err := queryStrings(s.db, `SELECT r.id FROM (
 SELECT m.chat,m.id,m.ts,m.ord FROM messages m JOIN message_flags f ON f.chat=m.chat AND f.id=m.id
 WHERE m.chat=? AND f.from_me=0 ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT ?) r
 WHERE EXISTS(SELECT 1 FROM message_mentions mm WHERE mm.chat=r.chat AND mm.id=r.id AND (`+cond+`))
-ORDER BY r.ts,r.ord,r.id LIMIT 1`, args...)
+ORDER BY r.ts,r.ord,r.id LIMIT 1`, append([]any{chat, unread}, args...)...)
 	if err != nil || len(ids) == 0 {
 		return "", err
 	}
