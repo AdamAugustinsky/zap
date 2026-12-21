@@ -35,14 +35,18 @@ func NewImages(a *app.App, k *widget.Kit, tune func(o *img.Options)) *img.Cache 
 	if a == nil || a.R == nil {
 		return nil
 	}
-	// The CPU budget is the decoded pixels kept after their upload, to
-	// upload again after a GPU eviction (pixels waiting for their upload,
-	// and an animation in view, are kept whatever it is). They are C memory,
-	// in the footprint whole, while the GPU copies are not: at 32 MiB the
-	// tier held 28 MiB of photos the GPU already had after the 10k-message
-	// session; 8 MiB leaves the footprint 16 MiB lower
-	// (docs/measurements/zapfast-macmini.md, round 4).
-	o := img.Options{Renderer: a.R, GPUBytes: 128 << 20, CPUBytes: 8 << 20, Entries: 4096}
+	// Both budgets are memory the process answers for: textures count in the
+	// footprint whole on Apple silicon, as decoded pixels do.
+	//
+	// GPUBytes holds about two windowfuls of pixels at 2×: photos some eight
+	// screens back are still there, and what is in view stays whatever the
+	// budget. Opening chat after chat filled 128 MiB with pictures of chats
+	// no longer shown (peak 380 MB against 285 at 32 MiB); smaller saves
+	// little more, and every size below 64 MiB decodes about as often.
+	//
+	// CPUBytes is the pixels waiting for their upload, and what animations
+	// keep (docs/measurements/zapfast-macmini.md, round 4).
+	o := img.Options{Renderer: a.R, GPUBytes: 32 << 20, CPUBytes: 8 << 20, Entries: 4096}
 	if w := a.Window(); w != nil {
 		o.Wake = w.Wake
 	}
