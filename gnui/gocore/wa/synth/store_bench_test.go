@@ -42,12 +42,30 @@ func openBench(b *testing.B) (*store.Archive, Shape) {
 func BenchmarkPage(b *testing.B) {
 	a, _ := openBench(b)
 	id := Chat(0).String()
-	b.ReportAllocs()
-	for b.Loop() {
-		if m, _, err := a.Messages(id, "", 60); err != nil || len(m) != 60 {
-			b.Fatal(len(m), err)
+	page := func(b *testing.B, before string) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if m, _, err := a.Messages(id, before, 60); err != nil || len(m) != 60 {
+				b.Fatal(len(m), err)
+			}
 		}
 	}
+	b.Run("newest", func(b *testing.B) { page(b, "") })
+	b.Run("oldest", func(b *testing.B) {
+		// The page before the chat's last full one.
+		var before, last string
+		for more := true; more; {
+			var m []store.Message
+			var err error
+			if m, more, err = a.Messages(id, last, 60); err != nil {
+				b.Fatal(err)
+			}
+			if more {
+				before, last = last, m[0].ID
+			}
+		}
+		page(b, before)
+	})
 }
 
 // BenchmarkNewest reads the newest message of each chat, as listing the

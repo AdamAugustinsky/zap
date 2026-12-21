@@ -126,8 +126,8 @@ WHERE m.chat=? AND m.id=? AND f.kind IN ('`+KindImage+`','`+KindVideo+`')`, chat
 	behindQuery := media + " ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT ?"
 	behindArgs := []any{chat, limit - ahead}
 	if anchored {
-		behindQuery = media + " AND (m.ts<? OR (m.ts=? AND m.ord<?) OR (m.ts=? AND m.ord=? AND m.id<=?)) ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT ?"
-		behindArgs = []any{chat, ts, ts, ord, ts, ord, around, limit - ahead}
+		behindQuery = media + " AND (m.ts,m.ord,m.id)<=(?,?,?) ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT ?"
+		behindArgs = []any{chat, ts, ord, around, limit - ahead}
 	}
 	list, err := s.messages(behindQuery, behindArgs...)
 	if err != nil {
@@ -137,8 +137,8 @@ WHERE m.chat=? AND m.id=? AND f.kind IN ('`+KindImage+`','`+KindVideo+`')`, chat
 		list[i], list[j] = list[j], list[i]
 	}
 	if ahead > 0 {
-		newer, err := s.messages(media+" AND (m.ts>? OR (m.ts=? AND m.ord>?) OR (m.ts=? AND m.ord=? AND m.id>?)) ORDER BY m.ts,m.ord,m.id LIMIT ?",
-			chat, ts, ts, ord, ts, ord, around, ahead)
+		newer, err := s.messages(media+" AND (m.ts,m.ord,m.id)>(?,?,?) ORDER BY m.ts,m.ord,m.id LIMIT ?",
+			chat, ts, ord, around, ahead)
 		if err != nil {
 			return nil, err
 		}

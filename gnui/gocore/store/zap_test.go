@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -495,5 +497,57 @@ func TestStickersAndClear(t *testing.T) {
 	}
 	if n := count(t, s, "PRAGMA user_version"); n != SchemaVersion {
 		t.Fatalf("schema %d", n)
+	}
+}
+
+// The queries that start from a message agree with the archive's order (time,
+// then history order, then id) wherever they start, ties included.
+func TestQueriesFromAMessageAgreeWithTheOrder(t *testing.T) {
+	s, _, _ := testStore(t)
+	chat := "fixture@group"
+	var msgs []Message
+	for i := range 36 {
+		m := Message{ID: fmt.Sprintf("id%02d", (i*7)%36), ChatID: chat, Timestamp: int64(100 + i/9), Order: int64(i / 3 % 3), Text: "synthetic", FromMe: i%5 == 0}
+		if i%2 == 0 {
+			m.Kind = KindImage
+		}
+		msgs = append(msgs, m)
+	}
+	if err := s.SaveMessages(msgs); err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(msgs, func(a, b Message) int {
+		return cmp.Or(cmp.Compare(a.Timestamp, b.Timestamp), cmp.Compare(a.Order, b.Order), cmp.Compare(a.ID, b.ID))
+	})
+	var media []Message
+	for _, m := range msgs {
+		if m.Kind == KindImage {
+			media = append(media, m)
+		}
+	}
+	for i, m := range msgs {
+		page, more, err := s.Messages(chat, m.ID, 5)
+		if want := ids(msgs[max(0, i-5):i]); err != nil || more != (i > 5) || !slices.Equal(ids(page), want) {
+			t.Fatalf("before %s: %v %t %v, want %v", m.ID, ids(page), more, err, want)
+		}
+		unread := 0
+		for _, x := range msgs[i+1:] {
+			if !x.FromMe {
+				unread++
+			}
+		}
+		if n, err := s.UnreadAfter(chat, m); err != nil || n != unread {
+			t.Fatalf("unread after %s: %d %v, want %d", m.ID, n, err, unread)
+		}
+		next, err := s.PollAnchor(chat, m.ID)
+		if err != nil || i+1 < len(msgs) && next.ID != msgs[i+1].ID || i+1 == len(msgs) && next.ID != "" {
+			t.Fatalf("after %s: %q %v", m.ID, next.ID, err)
+		}
+	}
+	for i, m := range media {
+		album, err := s.ChatMedia(chat, m.ID, 6)
+		if want := ids(media[max(0, i-2):min(len(media), i+4)]); err != nil || !slices.Equal(ids(album), want) {
+			t.Fatalf("album around %s: %v %v, want %v", m.ID, ids(album), err, want)
+		}
 	}
 }

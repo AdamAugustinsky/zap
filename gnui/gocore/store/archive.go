@@ -429,8 +429,11 @@ func (s *Archive) Messages(chat, before string, limit int) ([]Message, bool, err
 		if err := s.db.QueryRow("SELECT ts,ord FROM messages WHERE chat=? AND id=?", chat, before).Scan(&ts, &ord); err != nil {
 			return nil, false, err
 		}
-		query += " AND (ts<? OR (ts=? AND ord<?) OR (ts=? AND ord=? AND id<?))"
-		args = append(args, ts, ts, ord, ts, ord, before)
+		// A row value, not its OR of three terms: only the row value bounds
+		// the walk of messages_page. The OR reads every newer message of
+		// the chat first, 15 ms a page 50,000 back against 0.2.
+		query += " AND (ts,ord,id)<(?,?,?)"
+		args = append(args, ts, ord, before)
 	}
 	query += " ORDER BY ts DESC,ord DESC,id DESC LIMIT ?"
 	args = append(args, limit+1)
@@ -1160,7 +1163,7 @@ func (s *Archive) PollAnchor(chat, id string) (Message, error) {
 	if err != nil {
 		return m, err
 	}
-	next, err := scanMessage(s.db.QueryRow("SELECT payload,raw FROM messages WHERE chat=? AND (ts>? OR (ts=? AND ord>?) OR (ts=? AND ord=? AND id>?)) ORDER BY ts,ord,id LIMIT 1", chat, m.Timestamp, m.Timestamp, m.Order, m.Timestamp, m.Order, m.ID))
+	next, err := scanMessage(s.db.QueryRow("SELECT payload,raw FROM messages WHERE chat=? AND (ts,ord,id)>(?,?,?) ORDER BY ts,ord,id LIMIT 1", chat, m.Timestamp, m.Order, m.ID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{ChatID: chat, Timestamp: m.Timestamp + 1}, nil
 	}
@@ -1250,7 +1253,7 @@ func (s *Archive) UnreadAfter(chat string, boundary Message) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var count int
-	err := s.db.QueryRow("SELECT count(*) FROM messages m JOIN message_flags f ON f.chat=m.chat AND f.id=m.id WHERE m.chat=? AND f.from_me=0 AND (m.ts>? OR (m.ts=? AND m.ord>?) OR (m.ts=? AND m.ord=? AND m.id>?))", chat, boundary.Timestamp, boundary.Timestamp, boundary.Order, boundary.Timestamp, boundary.Order, boundary.ID).Scan(&count)
+	err := s.db.QueryRow("SELECT count(*) FROM messages m JOIN message_flags f ON f.chat=m.chat AND f.id=m.id WHERE m.chat=? AND f.from_me=0 AND (m.ts,m.ord,m.id)>(?,?,?)", chat, boundary.Timestamp, boundary.Order, boundary.ID).Scan(&count)
 	return count, err
 }
 
