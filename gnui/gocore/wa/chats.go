@@ -299,8 +299,9 @@ func (e *Engine) setFavorite(chat string, favorite bool) {
 	e.tellPhone(appstate.PatchInfo{Type: appstate.WAPatchRegularHigh, Mutations: []appstate.MutationInfo{{Index: []string{appstate.IndexFavorites}, Version: 1, Value: &waSyncAction.SyncActionValue{FavoritesAction: action}}}})
 }
 
-// markRead reads a chat here and on the phone, and sends read receipts
-// for its unread messages when receipts is set.
+// markRead reads a chat here and on the phone, and sends receipts for its
+// unread messages: read receipts when receipts is set, otherwise read-self
+// receipts, which only our own devices get and which clear the chat there.
 func (e *Engine) markRead(chat string, receipts bool) {
 	c, err := e.arch.Chat(chat)
 	if err != nil {
@@ -310,8 +311,12 @@ func (e *Engine) markRead(chat string, receipts bool) {
 	if !ok {
 		return
 	}
+	kind := types.ReceiptTypeReadSelf
+	if receipts {
+		kind = types.ReceiptTypeRead
+	}
 	var unread []store.Message
-	if receipts && c.Unread > 0 {
+	if c.Unread > 0 {
 		page, _, err := e.arch.Messages(chat, "", min(c.Unread*4+8, 500))
 		for i := len(page) - 1; err == nil && i >= 0 && len(unread) < c.Unread; i-- {
 			if !page[i].FromMe && !page[i].Deleted {
@@ -347,7 +352,7 @@ func (e *Engine) markRead(chat string, receipts bool) {
 	cli := e.cli
 	e.job(func(ctx context.Context) func() {
 		for sender, ids := range bySender {
-			if err := cli.MarkRead(ctx, ids, time.Now(), j, sender, types.ReceiptTypeRead); err != nil {
+			if err := cli.MarkRead(ctx, ids, time.Now(), j, sender, kind); err != nil {
 				slog.Debug("zapfast wa: read receipt not sent", "err", err)
 			}
 		}

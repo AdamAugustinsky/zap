@@ -161,7 +161,7 @@ func (e *Engine) pumpPrefetch() {
 		if n, err := e.arch.MessageCount(id); err != nil || n >= prefetchFill {
 			continue
 		}
-		e.fetchOlder(id, false)
+		e.fetchOlder(id)
 		if r := e.older[id]; r != nil {
 			r.background = true
 		}

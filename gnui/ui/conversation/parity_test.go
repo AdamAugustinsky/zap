@@ -120,6 +120,38 @@ func TestNewMessageIsAnnounced(t *testing.T) {
 	heard()
 }
 
+// A message that arrives at the end of the open chat comes in (fades and
+// rises into place) and settles; the chat's first page and a delete that
+// leaves an older message the newest do not.
+func TestNewMessageComesIn(t *testing.T) {
+	r := newRig(t)
+	r.open(ada, msg(ada, "a1", base0, false, "old news"))
+	if r.scr.entering || r.scr.arrived != 0 {
+		t.Fatal("the first page came in")
+	}
+	r.f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(ada), Batch: 9, Last: true, Messages: []abi.Message{msg(ada, "a2", base0+60, false, "fresh")}}
+	}))
+	r.Frame()
+	if !r.scr.entering || r.scr.arrived == 0 {
+		t.Fatal("the new message did not come in")
+	}
+	for i := 0; i < 120 && r.scr.entering; i++ {
+		r.Frame()
+	}
+	if r.scr.entering {
+		t.Fatal("the new message never settled")
+	}
+	arrived := r.scr.arrived
+	r.f.Emit(ev(abi.EventTagMessageDeleted, func(e *abi.Event) {
+		e.MessageDeleted = abi.EventMessageDeleted{Chat: []byte(ada), ID: []byte("a2")}
+	}))
+	r.Frames(2)
+	if r.scr.entering || r.scr.arrived != arrived {
+		t.Fatal("the message left newest by a delete came in")
+	}
+}
+
 // A group's subtitle lists its members by first name, sorted, then You
 // (CV-001).
 func TestGroupSubtitleNamesMembers(t *testing.T) {

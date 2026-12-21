@@ -442,7 +442,7 @@ func (e *Engine) command(cmd *gocore.Command) {
 		c := &cmd.LoadUntil
 		e.loadUntil(string(c.Chat), string(c.ID), c.Before)
 	case abi.CommandTagFetchOlder:
-		e.fetchOlder(string(cmd.FetchOlder.Chat), cmd.FetchOlder.Explicit)
+		e.fetchOlder(string(cmd.FetchOlder.Chat))
 	case abi.CommandTagWatchHistory:
 		e.historyWindows = make(map[string]int64, len(cmd.WatchHistory.Windows))
 		for _, w := range cmd.WatchHistory.Windows {

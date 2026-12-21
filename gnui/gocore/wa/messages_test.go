@@ -577,10 +577,10 @@ func TestFetchOlder(t *testing.T) {
 		t.Fatalf("fetched: %+v", f)
 	}
 
-	// Unanswered: OlderFetched, and an Error for a request the reader made.
+	// Unanswered: OlderFetched, and no Error; the transcript offers Retry.
 	h.send(fetch)
 	evs = h.wait(80 * time.Millisecond)
-	expectTags(t, evs, "OlderFetched Error")
+	expectTags(t, evs, "OlderFetched")
 	if !evs[0].OlderFetched.More {
 		t.Fatal("more")
 	}
@@ -614,6 +614,8 @@ func TestFetchOlder(t *testing.T) {
 	if len(h.f.peer) != 3 || h.f.peer[2].GetProtocolMessage().GetPeerDataOperationRequestMessage().GetHistorySyncOnDemandRequest().GetOldestMsgID() != "N1" {
 		t.Fatal("reload")
 	}
+	// A reload the phone leaves unanswered is reported.
+	expectTags(t, h.wait(80*time.Millisecond), "OlderFetched Error")
 }
 
 func TestReceiptsAndWatching(t *testing.T) {
@@ -669,6 +671,20 @@ func TestReceiptsAndWatching(t *testing.T) {
 	h.inject(&events.Receipt{MessageSource: types.MessageSource{Chat: peer, Sender: me, IsFromMe: true}, MessageIDs: []string{"U1"}, Type: types.ReceiptTypeReadSelf})
 	if c := one(t, h.take(), abi.EventTagChatUpdated).ChatUpdated.Chat; c.Unread != 0 {
 		t.Fatalf("read elsewhere: %+v", c)
+	}
+	// With our read receipts on, the phone's read reaches us as a plain
+	// read from us, in a direct chat and in a group.
+	h.inject(message(peer, peer, "U2", t0.Add(2*time.Hour), text("unread")))
+	h.take()
+	h.inject(&events.Receipt{MessageSource: types.MessageSource{Chat: peer, Sender: me, IsFromMe: true}, MessageIDs: []string{"U2"}, Type: types.ReceiptTypeRead})
+	if c := one(t, h.take(), abi.EventTagChatUpdated).ChatUpdated.Chat; c.Unread != 0 {
+		t.Fatalf("read on the phone: %+v", c)
+	}
+	h.inject(message(group, peer, "G1", t0.Add(3*time.Hour), text("unread")))
+	h.take()
+	h.inject(&events.Receipt{MessageSource: types.MessageSource{Chat: group, Sender: me, IsFromMe: true, IsGroup: true}, MessageIDs: []string{"G1"}, Type: types.ReceiptTypeRead})
+	if c := one(t, h.take(), abi.EventTagChatUpdated).ChatUpdated.Chat; c.Unread != 0 {
+		t.Fatalf("group read on the phone: %+v", c)
 	}
 }
 

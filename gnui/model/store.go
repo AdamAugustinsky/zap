@@ -193,6 +193,7 @@ func (s *Store) Event(e *abi.Event) {
 		s.message(m, true)
 	case abi.EventTagIncoming:
 		s.message(&e.Incoming.Message, false)
+		s.typed(&e.Incoming.Message)
 	case abi.EventTagMessageDeleted:
 		d := &e.MessageDeleted
 		if v := s.Conversation(d.Chat); v != nil {
@@ -714,6 +715,25 @@ func (s *Store) setTyping(t *abi.EventTyping) {
 	// Typing is read directly by visible rows, tabs and conversations.
 	// It doesn't change a stored chat or its position in a filtered list.
 	s.tgen++
+}
+
+// typed ends the typing of whoever sent m, as their message lands: the
+// "paused" that should follow it comes late or not at all. In a direct chat
+// that is anyone typing there.
+func (s *Store) typed(m *abi.Message) {
+	ref := s.Chats.Find(m.Chat)
+	if ref == 0 || m.FromMe {
+		return
+	}
+	c, ok := s.Chats.Get(ref)
+	group := ok && c.Group()
+	for i := range s.typing {
+		r := &s.typing[i]
+		if r.chat == ref && (!group || bytes.Equal(r.sender[:r.n], m.Sender)) {
+			r.chat = 0
+			s.tgen++
+		}
+	}
 }
 
 // Typing reports who is typing in the chat: the first of them (Typers'

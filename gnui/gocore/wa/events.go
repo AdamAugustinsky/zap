@@ -409,6 +409,11 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 	default:
 		return nil
 	}
+	// Our own read on another device is a plain read (or played) when our
+	// read receipts are on; read-self is only sent when they are off.
+	if evt.IsFromMe && status >= 2 {
+		return e.readElsewhere(evt)
+	}
 	chat := e.canonical(evt.Chat)
 	sender := chat
 	if !evt.Sender.IsEmpty() && evt.IsGroup {

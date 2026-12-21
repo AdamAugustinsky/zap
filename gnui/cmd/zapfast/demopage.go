@@ -388,10 +388,15 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				s.Req.Restore = state.Prefill{Acct: a.Serial, Chat: append([]byte(nil), c.ID()...), Text: []byte("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9")}
 			}
 		case "live":
-			// Messages arriving in the open chat while it is read.
+			// Messages arriving in the open chat while it is read, each
+			// typed first.
 			for i, text := range []string{"Are you coming tonight?", "Bring the notes.", "And the punch cards 🙂"} {
-				cmd := a.Cmd(abi.CommandTagDemoIncoming)
-				cmd.DemoIncoming = abi.CommandDemoIncoming{DelayMS: uint32(1500 * (i + 1)), Chat: []byte(demoAda), Sender: []byte(demoAda), Text: []byte(text)}
+				at := uint32(2500 * (i + 1))
+				cmd := a.Cmd(abi.CommandTagDemoTyping)
+				cmd.DemoTyping = abi.CommandDemoTyping{DelayMS: at - 1800, Chat: []byte(demoAda), Sender: []byte(demoAda), Composing: true}
+				a.Send(cmd)
+				cmd = a.Cmd(abi.CommandTagDemoIncoming)
+				cmd.DemoIncoming = abi.CommandDemoIncoming{DelayMS: at, Chat: []byte(demoAda), Sender: []byte(demoAda), Text: []byte(text)}
 				a.Send(cmd)
 			}
 		case "starred":

@@ -75,14 +75,20 @@ type Screen struct {
 		msg     model.IDList
 		anchor  [4]float32
 	}
-	one      model.IDList // one message's id, for the reducers that take a list
-	quickBuf [][]byte     // the menu's quick reactions
-	more     bool         // the header's More menu
-	delMenu  bool         // selection mode's Delete… menu
-	delOpen  bool         // it opens this frame (MenuAt)
-	delAt    [4]float32   // where a right click on a selected message opened it
-	narrow   bool         // the conversation has the window's whole width
-	lastNew  uint64       // the newest message's item, as announce last saw it
+	one       model.IDList // one message's id, for the reducers that take a list
+	quickBuf  [][]byte     // the menu's quick reactions
+	more      bool         // the header's More menu
+	delMenu   bool         // selection mode's Delete… menu
+	delOpen   bool         // it opens this frame (MenuAt)
+	delAt     [4]float32   // where a right click on a selected message opened it
+	narrow    bool         // the conversation has the window's whole width
+	lastNew   uint64       // the newest message's item, as announce last saw it
+	lastNewAt int64        // and its time
+	// the message that arrived live at the end of the open chat (announce),
+	// whose row comes in (arrive): arriving the frame it came, entering
+	// while its row moves in, built when its row was built this frame
+	arrived                   uint64
+	arriving, entering, built bool
 	// a number's menu, opened from a message's text
 	phone struct {
 		open, opening   bool // opening: the frame after the click, MenuAt opens it
@@ -708,14 +714,27 @@ func (s *Screen) list(e *screen.Env, a *state.Account, ch model.Chat, v *model.C
 	if !picking {
 		sig = c.BeginSelection(&s.sc, ui.ScopeOpts{Items: &s.t.st, View: vl.Outer})
 	}
+	s.built = false
 	for i := vl.First; i < vl.Last; i++ {
 		id := vl.Item(i)
 		mi := s.t.index(id)
 		if mi < 0 {
 			continue
 		}
+		if id != s.arrived || !s.arriving && !s.entering {
+			s.message(e, a, ch, v, mi, id)
+			continue
+		}
+		t := s.arrive(e, id)
+		c.PushOpacity(t)
+		c.NextOffset(0, (1-t)*e.Pt(arrivePt))
 		s.message(e, a, ch, v, mi, id)
+		c.PopOpacity()
 	}
+	// a message that came out of view (scrolled up) does not come in
+	// later; one that left mid-way stops
+	s.entering = s.entering && s.built
+	s.arriving = false
 	if !picking {
 		c.EndSelection()
 	}
@@ -728,6 +747,27 @@ func (s *Screen) list(e *screen.Env, a *state.Account, ch model.Chat, v *model.C
 	if !vl.AtEnd && vl.Len > 0 {
 		s.newest(e, ch, w, h)
 	}
+}
+
+// arrivePt is how far below its place a message that just arrived starts.
+const arrivePt = 10
+
+// arrive is how far the row of message item id, which just arrived, has
+// come in, 0 to 1: it fades in and rises arrivePt into place over the
+// theme's Standard duration, easing out; in place at once under Reduce
+// Motion and in still renders.
+func (s *Screen) arrive(e *screen.Env, id uint64) float32 {
+	k := e.K.Kit
+	s.built = true
+	var rate float32 = theme.Instant
+	if !k.ReduceMotion {
+		rate = k.Theme().Enter(k.Theme().Motion.Standard)
+	}
+	t := e.C().AnimateValueFrom(ui.KeyN(0xA221_7E, id), 0, 1, rate)
+	if s.entering = t < 0.995; !s.entering {
+		return 1
+	}
+	return t
 }
 
 // announce has VoiceOver read a message that arrives from someone else at
@@ -744,9 +784,16 @@ func (s *Screen) announce(e *screen.Env, a *state.Account, ch model.Chat, v *mod
 	// What came while the transcript was not built (the lock screen, the
 	// login, the Calls page) is not news once it is again.
 	known := s.lastNew != 0 && !s.h.hist.first && !s.gap
-	s.lastNew = newest
 	m := v.At(v.Len() - 1)
-	if syncing, _, _ := a.Model.Syncing(); syncing || !known || m.FromMe() || s.hidden(e, m) {
+	// a delete makes an older message the newest; that is not an arrival
+	later := m.Time() >= s.lastNewAt
+	s.lastNew, s.lastNewAt = newest, m.Time()
+	syncing, _, _ := a.Model.Syncing()
+	if syncing || !known || !later || s.hidden(e, m) {
+		return
+	}
+	s.arrived, s.arriving = newest, true
+	if m.FromMe() {
 		return
 	}
 	f := e.C().Fmt().Str(s.senderStr(a, m)).Str(": ")

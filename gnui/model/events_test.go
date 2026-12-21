@@ -471,8 +471,10 @@ func TestTypersListsEveryone(t *testing.T) {
 	s := model.New()
 	clock := time.Unix(1_800_000_000, 0)
 	s.Now = func() time.Time { return clock }
+	team := chat(group, "Team", 5)
+	team.Kind = abi.ChatKindGroup
 	s.Event(ev(abi.EventTagChats, func(e *abi.Event) {
-		e.Chats = abi.EventChats{Batch: 1, Last: true, Chats: []abi.Chat{chat(group, "Team", 5)}}
+		e.Chats = abi.EventChats{Batch: 1, Last: true, Chats: []abi.Chat{team}}
 	}))
 	ref := s.Chats.Find([]byte(group))
 	typing := func(who string, on bool) {
@@ -511,6 +513,13 @@ func TestTypersListsEveryone(t *testing.T) {
 	buf := make([][]byte, 0, 8)
 	if n := testing.AllocsPerRun(200, func() { buf = s.Typers(ref, buf[:0]) }); n != 0 || len(buf) != 2 {
 		t.Errorf("%.1f allocations, %d typers", n, len(buf))
+	}
+	// A typer's message ends their typing, before any "paused".
+	s.Event(ev(abi.EventTagIncoming, func(e *abi.Event) {
+		e.Incoming = abi.EventIncoming{Chat: []byte(group), Message: abi.Message{Chat: []byte(group), ID: []byte("M1"), Sender: []byte("a"), Timestamp: clock.Unix()}}
+	}))
+	if g := got(); g != "[c]" {
+		t.Errorf("typers after a's message %s, want [c]", g)
 	}
 }
 

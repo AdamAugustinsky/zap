@@ -245,6 +245,13 @@ func (s *Screen) typing(e *screen.Env, a *state.Account, ch model.Chat) {
 	}
 	c, k := e.C(), e.K.Kit
 	name := s.typingLine(c.Fmt(), a, ch).String()
+	// it fades in as someone starts, over the theme's Short duration
+	var rate float32 = theme.Instant
+	if !k.ReduceMotion {
+		rate = k.Theme().Enter(k.Theme().Motion.Short)
+	}
+	c.PushOpacity(c.AnimateValueFrom(ui.KeyN(c.ParentKey(), 0x7E9), 0, 1, rate))
+	defer c.PopOpacity()
 	c.NextSize(ui.Pct(1), ui.Children(1))
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossEnd)

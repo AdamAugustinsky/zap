@@ -33,8 +33,8 @@ const (
 // olderRequest is a history request waiting for the phone's answer.
 type olderRequest struct {
 	before     string // the oldest archived message when asked; "" for none
-	explicit   bool
-	background bool // prefetch only, until a transcript asks for the same page
+	reload     bool   // a reader's reload around a message: a miss is reported
+	background bool   // prefetch only, until a transcript asks for the same page
 	serial     uint64
 	timer      *time.Timer
 }
@@ -404,11 +404,11 @@ func (e *Engine) emitOlderFetched(chat string, more, silent bool) {
 	e.out.Emit(&ev)
 }
 
-// fetchOlder asks the phone for messages before the archive's oldest.
-func (e *Engine) fetchOlder(chat string, explicit bool) {
+// fetchOlder asks the phone for messages before the archive's oldest. A
+// miss raises no error: the transcript's top offers Retry instead.
+func (e *Engine) fetchOlder(chat string) {
 	if r := e.older[chat]; r != nil {
 		r.background = false
-		r.explicit = r.explicit || explicit
 		return
 	}
 	if c, err := e.arch.Chat(chat); err == nil && c.HistoryStart {
@@ -424,7 +424,7 @@ func (e *Engine) fetchOlder(chat string, explicit bool) {
 		e.olderFetched(chat, true, false)
 		return
 	}
-	e.requestHistory(chat, anchor, explicit)
+	e.requestHistory(chat, anchor, false)
 }
 
 // reloadHistory asks the phone again for what precedes a message, to fill
@@ -442,7 +442,7 @@ func (e *Engine) reloadHistory(chat, id string) {
 	e.requestHistory(chat, anchor, true)
 }
 
-func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool) {
+func (e *Engine) requestHistory(chat string, anchor store.Message, reload bool) {
 	j, ok := jidOf(chat)
 	if !ok || !e.cli.IsConnected() {
 		// Offline: the banner shows the state, and the reader asks again.
@@ -451,7 +451,7 @@ func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool
 	}
 	e.olderNext++
 	serial := e.olderNext
-	r := &olderRequest{before: anchor.ID, explicit: explicit, serial: serial}
+	r := &olderRequest{before: anchor.ID, reload: reload, serial: serial}
 	r.timer = time.AfterFunc(e.olderPatience, func() { e.post(func() { e.olderExpired(chat, serial) }) })
 	e.older[chat] = r
 	msg := historyRequest(e.messageKey(j, anchor), anchor.Timestamp, phoneBatch)
@@ -483,7 +483,7 @@ func (e *Engine) olderFailed(chat string, serial uint64, reason string) {
 		return
 	}
 	e.olderFetched(chat, true, false)
-	if r.explicit {
+	if r.reload {
 		e.emitError(reason)
 	}
 }
