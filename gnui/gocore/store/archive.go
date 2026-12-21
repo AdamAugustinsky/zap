@@ -382,11 +382,16 @@ func (s *Archive) Message(chat, id string) (Message, error) {
 }
 
 // OfKind returns the messages of a kind sent since a time (Unix seconds),
-// with their protobufs, for a newer parser or the phone to look at again.
+// oldest first, with their protobufs, for a newer parser or the phone to
+// look at again. It reads the index of kinds, where a GIF is not the
+// picture or the video it is stored as (indexedKind). Every session asks as
+// it connects: reading each message's payload for it took 0.6 s of an
+// archive of 200,000 (17 s from a cold disk), three times over.
 func (s *Archive) OfKind(kind string, since int64) ([]Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT payload,raw FROM messages WHERE ts>=? AND payload LIKE ? ORDER BY ts,ord`, since, `%"kind":"`+kind+`"%`)
+	rows, err := s.db.Query(`SELECT m.payload,m.raw FROM message_flags f JOIN messages m ON m.chat=f.chat AND m.id=f.id
+WHERE f.kind=? AND m.ts>=? ORDER BY m.ts,m.ord,m.id`, kind, since)
 	if err != nil {
 		return nil, err
 	}
