@@ -613,11 +613,7 @@ func (e *Engine) emitError(text string) {
 
 // chatRow is a chat as a record, with its newest message and its oldest
 // unread mention of the account.
-func (e *Engine) chatRow(c store.Chat) abi.Chat {
-	var last *store.Message
-	if page, _, err := e.arch.Messages(c.ID, "", 1); err == nil && len(page) == 1 {
-		last = &page[0]
-	}
+func (e *Engine) chatRow(c store.Chat, last *store.Message) abi.Chat {
 	mention := ""
 	if c.Unread > 0 && chatKind(c.Kind, c.ID) == abi.ChatKindGroup {
 		pn, lid := e.cli.OwnID()
@@ -632,6 +628,24 @@ func (e *Engine) chatRow(c store.Chat) abi.Chat {
 	return e.conv().chat(c, last, mention)
 }
 
+// newest is the newest message of each chat, nil for none.
+func (e *Engine) newest(chats []store.Chat) []*store.Message {
+	ids := make([]string, len(chats))
+	for i := range chats {
+		ids[i] = chats[i].ID
+	}
+	list, err := e.arch.Newest(ids)
+	if err != nil {
+		slog.Warn("zapfast wa: the chats' newest messages", "err", err)
+		return make([]*store.Message, len(chats))
+	}
+	return list
+}
+
+// firstChats is how many chats the first record of a list holds: more than a
+// tall window shows.
+const firstChats = 32
+
 // emitChats sends the whole chat list, newest first, then the labels and
 // every draft, as upstream's emit_chats does.
 func (e *Engine) emitChats() {
@@ -640,14 +654,33 @@ func (e *Engine) emitChats() {
 		slog.Warn("zapfast wa: listing chats", "err", err)
 		return
 	}
-	out.Chunks(e.out, chats, func(_ *out.Record, c store.Chat) abi.Chat { return e.chatRow(c) },
+	// The rows a window shows go first, by themselves; the newest messages
+	// are read some rows ahead, in one statement each time.
+	var newest []*store.Message // of the next chats
+	done := 0
+	out.ChunksLed(e.out, firstChats, chats, func(_ *out.Record, c store.Chat) abi.Chat {
+		if len(newest) == 0 {
+			ahead := 256
+			if done == 0 {
+				ahead = firstChats
+			}
+			newest = e.newest(chats[done:min(done+ahead, len(chats))])
+		}
+		last := newest[0]
+		newest, done = newest[1:], done+1
+		return e.chatRow(c, last)
+	},
 		func(batch uint32, last bool, chunk []abi.Chat) *abi.Event {
 			return &abi.Event{Tag: abi.EventTagChats, Chats: abi.EventChats{Batch: batch, Last: last, Chats: chunk}}
 		})
 	e.emitLabels()
 	var drafts []abi.Draft
+	texts, err := e.arch.Drafts()
+	if err != nil {
+		slog.Warn("zapfast wa: listing drafts", "err", err)
+	}
 	for _, c := range chats {
-		if text, err := e.arch.Draft(c.ID); err == nil && text != "" {
+		if text := texts[c.ID]; text != "" {
 			drafts = append(drafts, abi.Draft{Chat: b(c.ID), Text: b(text)})
 		}
 	}
@@ -662,7 +695,7 @@ func (e *Engine) emitChat(id string) {
 		return
 	}
 	ev := abi.Event{Tag: abi.EventTagChatUpdated}
-	ev.ChatUpdated.Chat = e.chatRow(c)
+	ev.ChatUpdated.Chat = e.chatRow(c, e.newest([]store.Chat{c})[0])
 	e.out.Emit(&ev)
 }
 

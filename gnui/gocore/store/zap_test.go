@@ -544,6 +544,14 @@ func TestQueriesFromAMessageAgreeWithTheOrder(t *testing.T) {
 			t.Fatalf("after %s: %q %v", m.ID, next.ID, err)
 		}
 	}
+	// Newest is the last of each, whatever the order they are asked in.
+	if err := s.SaveMessages([]Message{{ID: "other", ChatID: "other", Timestamp: 5, Text: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	newest, err := s.Newest([]string{"other", "no such chat", chat, "other"})
+	if err != nil || len(newest) != 4 || newest[0].ID != "other" || newest[1] != nil || newest[2].ID != msgs[len(msgs)-1].ID || newest[3].ID != "other" {
+		t.Fatalf("newest: %v %v", newest, err)
+	}
 	for i, m := range media {
 		album, err := s.ChatMedia(chat, m.ID, 6)
 		if want := ids(media[max(0, i-2):min(len(media), i+4)]); err != nil || !slices.Equal(ids(album), want) {

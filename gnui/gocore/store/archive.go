@@ -478,6 +478,41 @@ func (s *Archive) Messages(chat, before string, limit int) ([]Message, bool, err
 	}
 	return result, hasOlder, nil
 }
+
+// Newest is the newest message of each of chats, nil for a chat without
+// one: Messages(chat, "", 1) of each, in one statement.
+func (s *Archive) Newest(chats []string) ([]*Message, error) {
+	list, err := json.Marshal(chats)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT (SELECT m.payload FROM messages m WHERE m.chat=c.value ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT 1),c.key
+FROM json_each(?) c`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	newest := make([]*Message, len(chats))
+	for rows.Next() {
+		var i int
+		b, err := scanPayload(rows, &i)
+		if err != nil {
+			return nil, err
+		}
+		if b == nil {
+			continue
+		}
+		m := new(Message)
+		if err := json.Unmarshal(b, m); err != nil {
+			return nil, err
+		}
+		newest[i] = m
+	}
+	return newest, rows.Err()
+}
+
 func (s *Archive) Search(query, chat string, limit int) ([]SearchHit, error) {
 	hits, _, err := s.SearchRange(query, chat, 0, 0, false, limit)
 	return hits, err
@@ -621,6 +656,27 @@ func (s *Archive) DeleteChat(chat string, through int64) error {
 	}
 	return tx.Commit()
 }
+
+// Drafts are the chats' unsent texts, by chat.
+func (s *Archive) Drafts() (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query("SELECT chat,text FROM drafts")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	drafts := map[string]string{}
+	for rows.Next() {
+		var chat, text string
+		if err := rows.Scan(&chat, &text); err != nil {
+			return nil, err
+		}
+		drafts[chat] = text
+	}
+	return drafts, rows.Err()
+}
+
 func (s *Archive) Draft(chat string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

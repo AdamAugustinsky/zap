@@ -114,6 +114,27 @@ func TestAThousandChatsGoInChunksOf256UnderOneBatch(t *testing.T) {
 	}
 }
 
+func TestAShortFirstChunkLeadsTheBatch(t *testing.T) {
+	o, s, _ := newOut()
+	chats := make([]abi.Chat, 600)
+	for i := range chats {
+		chats[i] = chat(i, "Chat")
+	}
+	for _, c := range []struct {
+		n    int
+		want string
+	}{{600, "[32 256 256 56]"}, {32, "[32]"}, {5, "[5]"}, {0, "[0]"}} {
+		s.recs = nil
+		ChunksLed(o, 32, chats[:c.n], func(_ *Record, c abi.Chat) abi.Chat { return c }, chatsRecord)
+		sizes := checkBatch(t, s.events(t), abi.EventTagChats, func(e *abi.Event) (uint32, bool, int) {
+			return e.Chats.Batch, e.Chats.Last, len(e.Chats.Chats)
+		})
+		if fmt.Sprint(sizes) != c.want {
+			t.Errorf("%d chats in chunks %v, want %s", c.n, sizes, c.want)
+		}
+	}
+}
+
 func TestLongChatsSplitAtTheByteBudget(t *testing.T) {
 	o, s, _ := newOut()
 	name := strings.Repeat("n", 1000)

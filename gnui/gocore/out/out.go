@@ -173,6 +173,13 @@ func List[U any](o *Out, items []U, record func(batch uint32, last bool, chunk [
 //
 // It panics when the record has no chunked list: a mistake in the engine.
 func Chunks[T, U any](o *Out, items []T, convert func(r *Record, item T) U, record func(batch uint32, last bool, chunk []U) *abi.Event) {
+	ChunksLed(o, 0, items, convert, record)
+}
+
+// ChunksLed is Chunks with at most lead elements in the first record (0: as
+// many as fit), so that what a screen shows first does not wait for more to
+// be read and converted than it shows.
+func ChunksLed[T, U any](o *Out, lead int, items []T, convert func(r *Record, item T) U, record func(batch uint32, last bool, chunk []U) *abi.Event) {
 	batch := o.Batch()
 	probe := record(batch, true, nil)
 	lim, ok := Limits(probe.Tag)
@@ -187,6 +194,10 @@ func Chunks[T, U any](o *Out, items []T, convert func(r *Record, item T) U, reco
 		return
 	}
 	base := len(scratch)
+	most := lim.Count
+	if lead > 0 {
+		most = min(lead, most)
+	}
 
 	r := o.Record()
 	chunk := make([]U, 0, min(len(items), lim.Count))
@@ -214,9 +225,9 @@ func Chunks[T, U any](o *Out, items []T, convert func(r *Record, item T) U, reco
 			o.dropped(probe.Tag, n, err)
 			continue
 		}
-		if len(chunk) > 0 && (len(chunk) == lim.Count || size+n > lim.Bytes) {
+		if len(chunk) > 0 && (len(chunk) == most || size+n > lim.Bytes) {
 			o.send(record(batch, false, chunk), chunkMade)
-			chunk, chunkMade, size = chunk[:0], chunkMade[:0], 0
+			chunk, chunkMade, size, most = chunk[:0], chunkMade[:0], 0, lim.Count
 		}
 		size += n
 		chunk = append(chunk, el)
