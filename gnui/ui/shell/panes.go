@@ -140,25 +140,23 @@ func (sh *Shell) chatFill() uint32 {
 	return fill
 }
 
-// bandCap carries the chat's colour over the rail's top, under the window's
-// buttons, while the chat's title row shares the band (lifted): the band
-// reads as one bar, and the rail starts below it. x is the chat pane's edge.
-func (sh *Shell) bandCap(x float32) {
-	c := sh.env.C()
-	theme.At(c, 0, 0, x, sh.headerH())
-	if g := &sh.glide.list; g.moving {
-		c.NextOpacity(1 - ease(g.phase)) // the labelled rail's top comes back as the list slides in
-	}
-	c.NextBG(sh.chatFill())
-	c.Box(base.Floating|ui.DrawBackground, "band cap")
-}
-
 func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 	k := sh.env.K
 	c, th := k.Context(), k.Theme()
 	fill := th.Colors[theme.Pane]
 	if p == paneChat {
 		fill = sh.chatFill()
+	}
+	drag := sh.headerH()
+	if p == paneChat && sh.lifted {
+		// The lifted title row sits on the titlebar band, the same chrome
+		// as the rail and the tab bar; the chat's surface starts below it,
+		// and grows back up as the list slides in.
+		top := drag
+		if g := &sh.glide.list; g.moving {
+			top = theme.Snap(theme.Lerp(drag, r[1], ease((g.phase-0.45)/0.55)))
+		}
+		r[1], drag = max(r[1], top), 0
 	}
 	theme.At(c, r[0], r[1], r[2]-r[0], r[3]-r[1])
 	// The inspector is a full-height split-view material. Keep both
@@ -172,7 +170,7 @@ func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 	c.NextOpacity(op)
 	c.NextFlags(base.Floating)
 	k.NextSize(ui.Px(r[2]-r[0]), ui.Px(r[3]-r[1]))
-	flat := rexui.FlatPane{Fill: rexui.OfRGBA(fill), Drag: sh.headerH() / k.Scale()}
+	flat := rexui.FlatPane{Fill: rexui.OfRGBA(fill), Drag: drag / k.Scale()}
 	pc := rexui.BeginPaneCard(k.Kit, rexui.PaneCardOpts{Key: sh.panes.PaneKey(p), Flat: &flat})
 	rexui.EndPaneCard(k.Kit, &pc)
 	if p == paneSide && th.Backdrop {

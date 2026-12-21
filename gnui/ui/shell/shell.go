@@ -703,9 +703,6 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	if railW > 0 {
 		sh.rail(a, dx, railW, H, tbH)
 	}
-	if sh.lifted && up(paneChat) {
-		sh.bandCap(rect(paneChat)[0])
-	}
 	for _, id := range panes {
 		if up(id) && !(split && id == paneChat) {
 			op := showing[id]
