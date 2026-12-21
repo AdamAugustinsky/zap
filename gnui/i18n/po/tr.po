@@ -5572,3 +5572,107 @@ msgstr "Şuna gönder: {chat}"
 
 msgid "Could not load chat history"
 msgstr "Sohbet geçmişi yüklenemedi"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr "Ayrı pencerede aç"
+
+#: gnui
+msgid "Media viewer"
+msgstr "Medya görüntüleyici"
+
+#: gnui
+msgid "Gallery"
+msgstr "Galeri"
+
+#: gnui
+msgid "Day"
+msgstr "Gün"
+
+#: gnui
+msgid "Month"
+msgstr "Ay"
+
+#: gnui
+msgid "Year"
+msgstr "Yıl"
+
+#: gnui
+msgid "Group the gallery by"
+msgstr "Galeriyi grupla"
+
+#: gnui
+msgid "Show Gallery"
+msgstr "Galeriyi göster"
+
+#: gnui
+msgid "Hide Gallery"
+msgstr "Galeriyi gizle"
+
+#: gnui
+msgid "Open in Maps"
+msgstr "Haritalar'da aç"
+
+#: gnui
+msgid "Show maps in locations"
+msgstr "Konumlarda harita göster"
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr "Konum kartında bir harita çizer. Çizmek için konum Apple'ın harita sunucularına gider; kapalıyken kart yalnızca gönderenin yolladığı resmi gösterir."
+
+#: gnui
+msgid "Show the map"
+msgstr "Haritayı göster"
+
+#: gnui
+msgid "Map"
+msgstr "Harita"
+
+#: gnui
+msgid "Close (Esc)"
+msgstr "Kapat (Esc)"
+
+#: gnui
+msgid "Could not load the map"
+msgstr "Harita yüklenemedi"
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr "Bir yer ara ya da harita bağlantısı yapıştır"
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr "Bir yer ara ya da bir harita bağlantısı veya koordinat yapıştır."
+
+#: gnui
+msgid "Finding where you are…"
+msgstr "Nerede olduğun bulunuyor…"
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr "Zap konumunu kullanamıyor. Sistem Ayarları, Gizlilik ve Güvenlik, Konum Servisleri'nden izin ver ya da bir yer ara."
+
+#: gnui
+msgid "Put the pin here"
+msgstr "İğneyi buraya koy"
+
+#: gnui
+msgid "Your location"
+msgstr "Konumun"
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr "{metres} m doğrulukla"
+
+#: gnui
+msgid "Dropped pin"
+msgstr "Bırakılan iğne"
+
+#: gnui
+msgid "Use your location"
+msgstr "Konumunu kullan"
+
+#: gnui
+msgid "No places found."
+msgstr "Yer bulunamadı."

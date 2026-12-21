@@ -197,7 +197,7 @@ func TestAnotherPanelsAnswerIsLeftAlone(t *testing.T) {
 func TestLocationComesBackWithItsSpot(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: r.ref("1@s.whatsapp.net"), Text: []byte("40.71280, -74.00600")})
-	if got := r.value("Paste a map link or coordinates"); got != "40.71280, -74.00600" {
+	if got := r.value("Search for a place or paste a map link"); got != "40.71280, -74.00600" {
 		t.Fatalf("field %q", got)
 	}
 	if !r.has(ui.RoleButton, "Send") {

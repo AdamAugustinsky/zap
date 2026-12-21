@@ -183,8 +183,26 @@ func (s *State) OpenViewer(chat model.ChatRef, msg []byte, card int) {
 	w.ViewerMsg.Reset()
 	w.ViewerMsg.Add(msg)
 	w.ViewerCard, w.ViewerHasCard = max(card, 0), card >= 0
-	w.ViewerPlay, w.ViewerAt = false, 0
+	w.ViewerPlay, w.ViewerAt, w.ViewerFrom = false, 0, [4]float32{}
 	s.OpenWindow(WinViewer)
+}
+
+// OpenViewerFrom is OpenViewer from rectangle from (the picture in its
+// bubble, window pixels), in a window of its own when apart.
+func (s *State) OpenViewerFrom(chat model.ChatRef, msg []byte, card int, from [4]float32, apart bool) {
+	s.OpenViewer(chat, msg, card)
+	s.Win.ViewerFrom = from
+	if apart {
+		s.Win.ViewerApart = true
+	}
+}
+
+// DetachViewer moves the viewer from over the main window into a window of
+// its own, showing what it shows.
+func (s *State) DetachViewer() {
+	s.Win.ViewerApart = true
+	s.gen++
+	s.Wake()
 }
 
 // OpenViewerPlaying opens the viewer on a video of chat, playing at once
@@ -537,4 +555,29 @@ func (s *State) QuoteHidden(a *Account) bool {
 		return true
 	}
 	return c.Locked() && a.Mode != ListLocked
+}
+
+// MapView is a location's map over the window: its message, which a live
+// location's updates keep moving (ui/mapview reads the spot from it).
+type MapView struct {
+	Chat model.ChatRef
+	Msg  model.IDList
+}
+
+// Open reports whether a map shows.
+func (m *MapView) Open() bool { return m.Msg.Len() > 0 }
+
+// OpenMap shows the map of location message msg of chat over the window.
+func (s *State) OpenMap(chat model.ChatRef, msg []byte) {
+	s.Panes.Map.Chat = chat
+	s.Panes.Map.Msg.Reset()
+	s.Panes.Map.Msg.Add(msg)
+	s.Touch()
+}
+
+// CloseMap closes the map over the window.
+func (s *State) CloseMap() {
+	s.Panes.Map.Chat = 0
+	s.Panes.Map.Msg.Reset()
+	s.Touch()
 }

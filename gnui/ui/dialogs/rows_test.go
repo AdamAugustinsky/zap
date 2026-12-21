@@ -608,13 +608,13 @@ func TestLocationInputs(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	ada := r.ref("1@s.whatsapp.net")
 	r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: ada})
-	r.typeInto("Paste a map link or coordinates", "https://maps.app.goo.gl/abc")
+	r.typeInto("Search for a place or paste a map link", "https://maps.app.goo.gl/abc")
 	if !r.has(ui.RoleLabel, "Short links only open online. Paste the full map link or the coordinates.") {
 		t.Fatalf("\n%s", widgettest.Dump(r.Tree()))
 	}
-	r.Play(widgettest.Click(ui.RoleTextField, "Paste a map link or coordinates"), widgettest.Key('A', ui.ModSuper), widgettest.Type("40,7128 -74,0060"))
+	r.Play(widgettest.Click(ui.RoleTextField, "Search for a place or paste a map link"), widgettest.Key('A', ui.ModSuper), widgettest.Type("40,7128 -74,0060"))
 	r.Frames(2)
-	if !r.has(ui.RoleLabel, "40.71280, -74.00600") || !r.has(ui.RoleLink, "Open in a map") {
+	if !r.has(ui.RoleLabel, "40.71280, -74.00600") || !r.has(ui.RoleLink, "Open in Maps") {
 		t.Fatalf("\n%s", widgettest.Dump(r.Tree()))
 	}
 	r.click(ui.RoleButton, "Send")

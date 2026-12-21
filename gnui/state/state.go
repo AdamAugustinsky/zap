@@ -556,6 +556,9 @@ type Panes struct {
 	PickerAnchor Rect
 	// ReactTarget is the message the reaction picker is open for.
 	ReactTarget ReactTarget
+	// Map is the location whose map shows over the window (ui/mapview), a
+	// message of a chat; none while Msg is empty.
+	Map MapView
 	// Covering: a narrow window gives the side pane the whole window (the
 	// shell sets it each frame): the pane shows Back, and an item that goes
 	// to a message closes it so the message can be seen.
@@ -599,6 +602,14 @@ type Windows struct {
 	// with TakeViewerPlay once it shows the item.
 	ViewerPlay bool
 	ViewerAt   time.Duration
+	// ViewerFrom is the window rectangle (pixels) the viewer's picture grows
+	// from when it opens over the main window: the picture in its bubble.
+	// Zero: it grows from the stage's middle.
+	ViewerFrom [4]float32
+	// ViewerApart: the viewer shows in a window of its own (an Option-click,
+	// or its "Open in Separate Window"), not over the main window. Its
+	// closing clears it.
+	ViewerApart bool
 }
 
 // Lock is the app lock (zf:src/app_lock.rs): the window shows only the lock

@@ -18,11 +18,14 @@
 	"loginAgents": [{"name": "autostart", "arguments": ["--start-hidden"]}],
 	"usage": {
 		"NSMicrophoneUsageDescription": "Zap uses the microphone for calls and for the voice messages you choose to send.",
-		"NSCameraUsageDescription": "Zap uses the camera for the video calls you make and answer."
+		"NSCameraUsageDescription": "Zap uses the camera for the video calls you make and answer.",
+		"NSLocationUsageDescription": "Zap uses your location only when you send it in a chat, to show the map where you are.",
+		"NSLocationWhenInUseUsageDescription": "Zap uses your location only when you send it in a chat, to show the map where you are."
 	},
 	"entitlements": {
 		"com.apple.security.device.audio-input": true,
-		"com.apple.security.device.camera": true
+		"com.apple.security.device.camera": true,
+		"com.apple.security.personal-information.location": true
 	},
 	"extraPlist": {
 		"NSHumanReadableCopyright": "© 2026 A3 Direct Solutions LLP. Based on ZapFast, © 2026 Carmine Paolino (MIT). Not affiliated with WhatsApp or Meta."

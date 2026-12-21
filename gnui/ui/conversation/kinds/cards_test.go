@@ -114,9 +114,13 @@ func TestLocationCardOpensAMap(t *testing.T) {
 	if s := r.p.sized["l"]; s[0] != 300 {
 		t.Errorf("location card %v", s)
 	}
-	r.Play(widgettest.Click(ui.RoleLink, "Open in a map").Nth(0))
-	if got := <-urls; got != "https://www.openstreetmap.org/?mlat=-23.5505&mlon=-46.6333#map=16/-23.5505/-46.6333" {
+	r.Play(widgettest.Click(ui.RoleLink, "Open in Maps").Nth(0))
+	if got := <-urls; got != "https://maps.apple.com/?ll=-23.5505,-46.6333&q=Location" {
 		t.Errorf("map url %q", got)
+	}
+	r.Play(widgettest.Click(ui.RoleLink, "Open in Maps").Nth(1))
+	if got := <-urls; got != "https://maps.apple.com/?ll=1.5,2&q=Caf%C3%A9+Central" {
+		t.Errorf("a named place's map url %q", got)
 	}
 	for _, name := range []string{"Café Central", "Rua A, 12", "Location", "-23.55050, -46.63330"} {
 		if !hasText(r, name) {

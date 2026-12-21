@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gonativeui/img"
+	"gonativeui/ui"
 
 	"zapfast/abi"
 	"zapfast/i18n"
@@ -125,8 +126,10 @@ func opener(s *state.State, fn func(string) error) func(string) error {
 	return func(string) error { return errors.ErrUnsupported }
 }
 
-// openViewer shows the message's media in the viewer window: card is a
-// carousel card's index, model.PartMain for the message's own picture.
+// openViewer shows the message's media in the viewer: card is a carousel
+// card's index, model.PartMain for the message's own picture. It opens over
+// the main window, growing from the picture clicked (viewFrom); with Option
+// held, in a window of its own.
 func (b *blk) openViewer(card int) {
 	if b.a == nil {
 		return
@@ -135,7 +138,8 @@ func (b *blk) openViewer(card int) {
 	if ref := b.a.Model.Chats.Find(b.decoded().Chat); ref != 0 {
 		chat = ref
 	}
-	b.e.S.OpenViewer(chat, b.m.ID(), card)
+	apart := b.e.C().Input().Mods&ui.ModAlt != 0
+	b.e.S.OpenViewerFrom(chat, b.m.ID(), card, b.viewFrom, apart)
 }
 
 // viewable is open_target's can_view: the formats the viewer shows (a GIF

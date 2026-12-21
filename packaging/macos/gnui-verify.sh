@@ -83,7 +83,7 @@ check(info.get("LSMinimumSystemVersion", "") >= "14", f"LSMinimumSystemVersion {
 check("Not affiliated with WhatsApp or Meta" in info.get("NSHumanReadableCopyright", ""), "Info.plist has no copyright line")
 for key, text in config["usage"].items():
     check(info.get(key) == text, f"Info.plist {key} is {info.get(key)!r}")
-for key in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription"):
+for key in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription", "NSLocationUsageDescription"):
     check(info.get(key, "").strip() != "", f"Info.plist is missing {key}")
 schemes = [s for t in info.get("CFBundleURLTypes", []) for s in t.get("CFBundleURLSchemes", [])]
 check(schemes == ["whatsapp", "wa"], f"URL schemes {schemes}, want whatsapp and wa")

@@ -30,7 +30,10 @@ type blk struct {
 	flush bool
 	key   ui.Key
 	dm    *abi.Message // the decoded message, nil until decoded
-	nic   uint64       // icons drawn so far, to key them apart
+	// viewFrom is the picture clicked this frame (window pixels): the viewer
+	// grows from it (openViewer)
+	viewFrom [4]float32
+	nic      uint64 // icons drawn so far, to key them apart
 	// span is the bubble's settled width (SizeIn), 0 for none: a card
 	// spans it.
 	span float32

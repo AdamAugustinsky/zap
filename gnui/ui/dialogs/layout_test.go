@@ -81,7 +81,7 @@ func TestEveryDialogFitsInTheLongestLanguages(t *testing.T) {
 		{"location", func(r *rig) { r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: r.ref("1@s.whatsapp.net")}) }},
 		{"location, short link", func(r *rig) {
 			r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: r.ref("1@s.whatsapp.net")})
-			r.typeInto(i18n.T("Paste a map link or coordinates"), "https://maps.app.goo.gl/abc")
+			r.typeInto(i18n.T("Search for a place or paste a map link"), "https://maps.app.goo.gl/abc")
 		}},
 		{"location, a spot", func(r *rig) {
 			r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: r.ref("1@s.whatsapp.net"), Text: []byte("40.71280, -74.00600")})

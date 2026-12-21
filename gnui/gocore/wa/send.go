@@ -329,7 +329,14 @@ func (e *Engine) sendLocation(c *abi.CommandSendLocation) {
 	if !ok {
 		return
 	}
-	p := &waE2E.Message{LocationMessage: &waE2E.LocationMessage{DegreesLatitude: proto.Float64(c.Latitude), DegreesLongitude: proto.Float64(c.Longitude)}}
+	loc := &waE2E.LocationMessage{DegreesLatitude: proto.Float64(c.Latitude), DegreesLongitude: proto.Float64(c.Longitude)}
+	if c.HasName && len(c.Name) > 0 {
+		loc.Name = proto.String(string(c.Name)) // a place chosen by name: the card shows it
+	}
+	if c.HasAddress && len(c.Address) > 0 {
+		loc.Address = proto.String(string(c.Address))
+	}
+	p := &waE2E.Message{LocationMessage: loc}
 	withContext(p, ctx, nil)
 	e.outgoing(string(c.Chat), j, p, nil)
 }

@@ -76,7 +76,11 @@ var sweepPages = []sweepPage{
 	{name: "toasts", parts: "toasts"},
 	{name: "offline", parts: "disconnected"},
 	{name: "syncing", parts: "syncing"},
-	{name: "viewer", parts: "preview", french: true, window: "viewer"},
+	{name: "viewer", parts: "preview", french: true},                          // over the main window
+	{name: "viewer-window", parts: "preview", french: true, window: "viewer"}, // in a window of its own
+	{name: "viewer-gallery", parts: "preview-gallery", french: true},          // the gallery beside the picture
+	{name: "location-card", parts: "location-card", french: true},             // a location's card
+	{name: "map-view", parts: "map-view", french: true},                       // its map over the window
 	{name: "calls", parts: "calls", french: true},
 	{name: "call-ringing", parts: "call", french: true, window: "call"},
 	{name: "call-active", parts: "call", french: true, window: "call-active"},
@@ -206,6 +210,9 @@ func sweepWindow(t *testing.T, r *rig, which string, small bool) *widgettest.Rig
 	win, scr := state.WinViewer, r.sh.Set.Viewer
 	if which != "viewer" {
 		win, scr = state.WinCall, r.sh.Set.Call
+	} else {
+		// it opens over the main window: asked apart, it asks for its own
+		r.s.DetachViewer()
 	}
 	for i := 0; i < 200 && !r.s.Win.Want[win]; i++ {
 		time.Sleep(5 * time.Millisecond)

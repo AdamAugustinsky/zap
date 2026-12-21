@@ -193,10 +193,29 @@ func (s *Screen) still(e *screen.Env, r screen.Rect, sig ui.Signal) {
 	x := theme.Snap(mid[0] + v.pan[0] - dw/2)
 	y := theme.Snap(mid[1] + v.pan[1] - dh/2)
 	s.mediaRect = [4]float32{x, y, x + dw, y + dh}
+	x, y, dw, dh = s.flight(e, x, y, dw, dh)
 	c.NextPos(x-r.X, y-r.Y)
 	k.NextSize(ui.Px(dw), ui.Px(dh))
 	c.NextFlags(base.Floating)
 	k.Image(1, shown, ui.FitContain, 0, i18n.T("Photo"))
+}
+
+// flight is where the picture is drawn while it grows from its bubble
+// (s.from) to its place x, y, w, h: over the main window, the first
+// picture, from its first frame on screen; elsewhere its place.
+func (s *Screen) flight(e *screen.Env, x, y, w, h float32) (float32, float32, float32, float32) {
+	f := s.from
+	if !s.inline || f[2] <= f[0] || f[3] <= f[1] {
+		return x, y, w, h
+	}
+	rs := e.K.Theme()
+	t := e.C().AnimateValueFrom(ui.HashString(uint64(s.opened), "viewer flight"), 0, 1, rs.Enter(rs.Motion.Standard))
+	if t > 0.995 {
+		s.from = [4]float32{} // there: the next pictures do not fly
+		return x, y, w, h
+	}
+	fw, fh := f[2]-f[0], f[3]-f[1]
+	return f[0] + (x-f[0])*t, f[1] + (y-f[1])*t, fw + (w-fw)*t, fh + (h-fh)*t
 }
 
 // inMedia reports whether the point is on the picture (or poster) drawn the

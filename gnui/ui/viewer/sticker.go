@@ -203,7 +203,7 @@ func (s *Screen) stickerWindow(e *screen.Env, ch model.Chat) {
 	tbH := theme.Snap(r.Window.Toolbars[theme.ToolbarRex].Height)
 	s.refreshFavorite()
 
-	c.NextBG(r.Colors[theme.Field])
+	c.NextBG(s.field(r))
 	theme.At(c, 0, 0, W, H)
 	c.Push(c.Box(base.Floating|ui.DrawBackground, "viewer"))
 	if !c.ModalOpen() && c.TakeKey(ui.KeyEscape, 0) {

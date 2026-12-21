@@ -1261,6 +1261,10 @@ command SendLocation = 3 {
   latitude: f64
   longitude: f64
   quoting: opt ReplyTarget
+  # A place chosen by name (the location picker's search): its name and
+  # address, which the card shows, as the phone sends them.
+  name: opt str(256)
+  address: opt str(1024)
 }
 
 command Composing = 4 {

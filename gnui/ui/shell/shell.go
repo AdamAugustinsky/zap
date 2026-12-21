@@ -86,8 +86,11 @@ type Shell struct {
 	}
 	wins [state.NumWindows]*app.Win
 	wbs  [state.NumWindows]*screen.Window
-	imgs *img.Cache // the main window's (screen.NewImages)
-	me   myAvatar   // our picture on the account button
+	// viewerIn: the media viewer shows over the main window (Set.ViewerInline)
+	// and holds Win.Open[WinViewer] with no window of its own.
+	viewerIn bool
+	imgs     *img.Cache // the main window's (screen.NewImages)
+	me       myAvatar   // our picture on the account button
 
 	builds    int
 	composerH float32
@@ -311,7 +314,7 @@ func (sh *Shell) Init(a *app.App) error {
 	sh.split.init(e)
 	for _, p := range [...]screen.Initer{sh.Set.Login, sh.Set.Lock, sh.Set.Accounts, sh.Set.ChatList, sh.Set.Conversation,
 		sh.Set.Search, sh.Set.Composer, sh.Set.Info, sh.Set.MessageInfo, sh.Set.AIPage, sh.Set.CallsPage,
-		sh.Set.Picker, sh.Set.Dialogs, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.CallsContent, sh.Set.CallBar, sh.Set.Spotlight, sh.Set.Peek} {
+		sh.Set.Picker, sh.Set.Dialogs, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.CallsContent, sh.Set.CallBar, sh.Set.Spotlight, sh.Set.Peek, sh.Set.MapView} {
 		if !nilSlot(p) {
 			if err := p.Init(e); err != nil {
 				return err
@@ -822,10 +825,14 @@ func (sh *Shell) closeAI() {
 }
 
 func (sh *Shell) overlays() {
-	for _, o := range [...]screen.Overlay{sh.Set.Picker, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.Dialogs, sh.Set.Peek, sh.Set.Spotlight} {
+	for _, o := range [...]screen.Overlay{sh.Set.Picker, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.Dialogs, sh.Set.Peek, sh.Set.Spotlight, sh.Set.MapView} {
 		if o != nil {
 			o.Build(&sh.env)
 		}
+	}
+	if sh.viewerIn {
+		// the media viewer over everything, a modal (ui/viewer.NewInline)
+		sh.Set.ViewerInline.Build(&sh.env)
 	}
 }
 
@@ -1981,7 +1988,11 @@ type opener interface {
 
 func (sh *Shell) manage(op opener, alone bool) (pending bool) {
 	s := sh.S
+	sh.viewerOver(alone)
 	for w := state.Window(0); w < state.NumWindows; w++ {
+		if w == state.WinViewer && sh.viewerIn {
+			continue // over the main window (viewerOver)
+		}
 		if h := sh.wins[w]; h != nil {
 			switch {
 			case h.Err() != nil:
@@ -2048,6 +2059,54 @@ func (sh *Shell) manage(op opener, alone bool) (pending bool) {
 	return pending
 }
 
+// viewerOver opens, moves and retires the media viewer over the main
+// window: it opens there unless asked apart (Win.ViewerApart), only with the
+// main window open, and a Detach moves it into a window of its own, which
+// the window loop then opens.
+func (sh *Shell) viewerOver(alone bool) {
+	s, v := sh.S, sh.Set.ViewerInline
+	w := state.WinViewer
+	if nilSlot(v) {
+		return
+	}
+	if sh.viewerIn {
+		switch {
+		case s.Win.Shut[w]:
+			sh.retireViewerOver()
+			sh.closed(w)
+		case s.Win.ViewerApart:
+			// to a window of its own, on what it shows
+			sh.retireViewerOver()
+			s.Win.Open[w], s.Win.Want[w] = false, true
+		default:
+			s.Win.Want[w] = false // asked again: the screen moves to it
+		}
+		return
+	}
+	if alone || !s.Win.Want[w] || s.Win.ViewerApart || sh.wins[w] != nil {
+		return
+	}
+	s.Win.Want[w], s.Win.Alone[w] = false, false
+	if err := v.Init(&sh.env); err != nil {
+		s.Toast([]byte(err.Error()), true)
+		return
+	}
+	sh.viewerIn, s.Win.Open[w] = true, true
+	s.Touch()
+}
+
+// retireViewerOver ends the viewer over the main window.
+func (sh *Shell) retireViewerOver() {
+	if !sh.viewerIn {
+		return
+	}
+	sh.viewerIn = false
+	if c, ok := sh.Set.ViewerInline.(screen.WindowCloser); ok {
+		c.Closed(&sh.env)
+	}
+	sh.S.Win.Shut[state.WinViewer] = false
+}
+
 // WindowClosed retires the window with id, which has closed whichever way
 // (app.EvWindowClosed): a window of the screens' has its state cleared,
 // its screen's Closed run and its image cache freed. It reports whether the
@@ -2079,6 +2138,11 @@ func (sh *Shell) mainClosed() {
 		a.CloseLockedFolder()
 	}
 	sh.S.Focused = false
+	if sh.viewerIn {
+		// the viewer over the main window goes with it
+		sh.retireViewerOver()
+		sh.closed(state.WinViewer)
+	}
 	sh.S.Touch()
 	if sh.imgs != nil {
 		sh.imgs.Close(0)
@@ -2097,6 +2161,7 @@ func (sh *Shell) closed(w state.Window) {
 	s.Win.Open[w], s.Win.Want[w], s.Win.Shut[w] = false, false, false
 	if w == state.WinViewer {
 		s.Win.ViewerHasCard, s.Win.ViewerPlay, s.Win.ViewerAt = false, false, 0
+		s.Win.ViewerFrom, s.Win.ViewerApart = [4]float32{}, false
 	}
 	s.Touch()
 }

@@ -5429,3 +5429,107 @@ msgstr "傳送給{chat}"
 
 msgid "Could not load chat history"
 msgstr "無法載入聊天記錄"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr "在獨立視窗中開啟"
+
+#: gnui
+msgid "Media viewer"
+msgstr "媒體檢視器"
+
+#: gnui
+msgid "Gallery"
+msgstr "圖庫"
+
+#: gnui
+msgid "Day"
+msgstr "日"
+
+#: gnui
+msgid "Month"
+msgstr "月"
+
+#: gnui
+msgid "Year"
+msgstr "年"
+
+#: gnui
+msgid "Group the gallery by"
+msgstr "圖庫分組方式"
+
+#: gnui
+msgid "Show Gallery"
+msgstr "顯示圖庫"
+
+#: gnui
+msgid "Hide Gallery"
+msgstr "隱藏圖庫"
+
+#: gnui
+msgid "Open in Maps"
+msgstr "在「地圖」中打開"
+
+#: gnui
+msgid "Show maps in locations"
+msgstr "在位置中顯示地圖"
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr "在位置卡片中繪製地圖。繪製時，該地點會傳送到 Apple 的地圖伺服器；關閉後，卡片只顯示傳送者傳來的圖片。"
+
+#: gnui
+msgid "Show the map"
+msgstr "顯示地圖"
+
+#: gnui
+msgid "Map"
+msgstr "地圖"
+
+#: gnui
+msgid "Close (Esc)"
+msgstr "關閉 (Esc)"
+
+#: gnui
+msgid "Could not load the map"
+msgstr "無法載入地圖"
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr "搜尋地點或貼上地圖連結"
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr "搜尋地點，或貼上地圖連結或座標。"
+
+#: gnui
+msgid "Finding where you are…"
+msgstr "正在確定你的位置…"
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr "Zap 無法使用你的位置。請在「系統設定」的「隱私權與安全性」、「定位服務」中允許，或搜尋地點。"
+
+#: gnui
+msgid "Put the pin here"
+msgstr "把大頭針放在這裡"
+
+#: gnui
+msgid "Your location"
+msgstr "你的位置"
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr "精確到 {metres} 公尺"
+
+#: gnui
+msgid "Dropped pin"
+msgstr "已放置的大頭針"
+
+#: gnui
+msgid "Use your location"
+msgstr "使用你的位置"
+
+#: gnui
+msgid "No places found."
+msgstr "找不到地點。"

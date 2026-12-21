@@ -5592,3 +5592,107 @@ msgstr "Enviar para {chat}"
 
 msgid "Could not load chat history"
 msgstr "Não foi possível carregar o histórico da conversa"
+
+#: gnui
+msgid "Open in Separate Window"
+msgstr "Abrir em janela separada"
+
+#: gnui
+msgid "Media viewer"
+msgstr "Visualizador de mídia"
+
+#: gnui
+msgid "Gallery"
+msgstr "Galeria"
+
+#: gnui
+msgid "Day"
+msgstr "Dia"
+
+#: gnui
+msgid "Month"
+msgstr "Mês"
+
+#: gnui
+msgid "Year"
+msgstr "Ano"
+
+#: gnui
+msgid "Group the gallery by"
+msgstr "Agrupar a galeria por"
+
+#: gnui
+msgid "Show Gallery"
+msgstr "Mostrar galeria"
+
+#: gnui
+msgid "Hide Gallery"
+msgstr "Ocultar galeria"
+
+#: gnui
+msgid "Open in Maps"
+msgstr "Abrir no Mapas"
+
+#: gnui
+msgid "Show maps in locations"
+msgstr "Mostrar mapas nas localizações"
+
+#: gnui
+msgid "Draws a map in a location's card. To draw it, the spot goes to Apple's map servers; off, a card shows only the picture its sender sent."
+msgstr "Desenha um mapa no card de uma localização. Para desenhá-lo, o local é enviado aos servidores de mapas da Apple; desligado, o card mostra só a imagem que o remetente enviou."
+
+#: gnui
+msgid "Show the map"
+msgstr "Mostrar o mapa"
+
+#: gnui
+msgid "Map"
+msgstr "Mapa"
+
+#: gnui
+msgid "Close (Esc)"
+msgstr "Fechar (Esc)"
+
+#: gnui
+msgid "Could not load the map"
+msgstr "Não foi possível carregar o mapa"
+
+#: gnui
+msgid "Search for a place or paste a map link"
+msgstr "Buscar um lugar ou colar um link de mapa"
+
+#: gnui
+msgid "Search for a place, or paste a map link or coordinates."
+msgstr "Busque um lugar, ou cole um link de mapa ou coordenadas."
+
+#: gnui
+msgid "Finding where you are…"
+msgstr "Procurando onde você está…"
+
+#: gnui
+msgid "Zap may not use your location. Allow it in System Settings, Privacy & Security, Location Services, or search for a place."
+msgstr "O Zap não pode usar sua localização. Permita em Ajustes do Sistema, Privacidade e Segurança, Serviços de Localização, ou busque um lugar."
+
+#: gnui
+msgid "Put the pin here"
+msgstr "Colocar o pino aqui"
+
+#: gnui
+msgid "Your location"
+msgstr "Sua localização"
+
+#: gnui
+msgid "Accurate to {metres} m"
+msgstr "Precisão de {metres} m"
+
+#: gnui
+msgid "Dropped pin"
+msgstr "Pino no mapa"
+
+#: gnui
+msgid "Use your location"
+msgstr "Usar sua localização"
+
+#: gnui
+msgid "No places found."
+msgstr "Nenhum lugar encontrado."

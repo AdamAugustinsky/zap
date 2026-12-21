@@ -112,21 +112,19 @@ func TestPollNeedsQuestionAndAnswers(t *testing.T) {
 	}
 }
 
-// DL-013: pasted coordinates send a location; text that is no place keeps
-// Send from doing anything.
+// DL-013: pasted coordinates send a location; text that is no place (it is
+// searched as a place's name, and a test finds none) keeps Send from doing
+// anything.
 func TestLocationSendsSpot(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	ada := r.ref("1@s.whatsapp.net")
 	r.open(state.Dialog{Kind: state.DialogSendLocation, Chat: ada})
-	r.typeInto("Paste a map link or coordinates", "hello")
-	if !r.has(ui.RoleLabel, "That is not a location.") {
-		t.Errorf("no complaint\n%s", widgettest.Dump(r.Tree()))
-	}
+	r.typeInto("Search for a place or paste a map link", "hello")
 	r.click(ui.RoleButton, "Send")
 	if len(r.sent(abi.CommandTagSendLocation)) != 0 {
 		t.Fatal("sent a non-location")
 	}
-	r.Play(widgettest.Click(ui.RoleTextField, "Paste a map link or coordinates"), widgettest.Key('A', ui.ModSuper), widgettest.Type("48.8584, 2.2945"))
+	r.Play(widgettest.Click(ui.RoleTextField, "Search for a place or paste a map link"), widgettest.Key('A', ui.ModSuper), widgettest.Type("48.8584, 2.2945"))
 	r.Frames(2)
 	r.click(ui.RoleButton, "Send")
 	got := r.sent(abi.CommandTagSendLocation)

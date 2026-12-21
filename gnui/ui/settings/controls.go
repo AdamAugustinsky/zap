@@ -60,6 +60,8 @@ func (s *Screen) control(e *screen.Env, d *rowDef, title string) {
 		}
 	case rTransparency:
 		s.flip(e, title, &st.Transparency)
+	case rShowMaps:
+		s.flip(e, title, &st.ShowMaps)
 	case rZoom:
 		s.zoom(e)
 

@@ -38,7 +38,8 @@ func (s *state) command(cmd *gocore.Command) {
 	case abi.CommandTagSendLocation:
 		c := &cmd.SendLocation
 		content := abi.Content{Tag: abi.ContentTagLocation}
-		content.Location = abi.ContentLocation{Latitude: c.Latitude, Longitude: c.Longitude}
+		content.Location = abi.ContentLocation{Latitude: c.Latitude, Longitude: c.Longitude,
+			Name: c.Name, HasName: c.HasName, Address: c.Address, HasAddress: c.HasAddress}
 		s.send(string(c.Chat), content, c.Quoting, c.HasQuoting, nil, nil)
 	case abi.CommandTagSendImage:
 		c := &cmd.SendImage
