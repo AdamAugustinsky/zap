@@ -32,6 +32,7 @@ import (
 	"zapfast/gocore/wa/synth"
 	"zapfast/internal/procinfo"
 	"zapfast/state"
+	"zapfast/ui/screen"
 	"zapfast/ui/shell"
 )
 
@@ -134,8 +135,8 @@ func runSyntheticSession(o *syntheticOptions, y *syntheticAccount, s *state.Stat
 	s.Settings.WindowW, s.Settings.WindowH = 1200, 780
 	x.sample()
 	defer func() { close(x.stop); x.wg.Wait() }()
-	fmt.Printf("%-10s %7s %8s %8s %9s %8s %5s %7s | %7s %7s | %6s %6s %6s %6s\n", "phase", "frames", "wall ms", "cpu ms", "Minstr", "alloc MB", "GCs", "events",
-		"MB now", "MB peak", "live", "heap", "free", "stacks")
+	fmt.Printf("%-10s %7s %8s %8s %9s %8s %5s %7s | %7s %7s | %6s %6s %6s %6s | %6s %7s\n", "phase", "frames", "wall ms", "cpu ms", "Minstr", "alloc MB", "GCs", "events",
+		"MB now", "MB peak", "live", "heap", "free", "stacks", "tex", "decodes")
 	cfg := shell.Config(s)
 	phases := []struct {
 		name string
@@ -218,6 +219,7 @@ func (x *synthSession) phase(name string, f func() error) error {
 	x.peak.Store(u0.Footprint)
 	x.frames = 0
 	ev0 := x.events()
+	_, d0 := screen.ImageStats()
 	stop := startCPUProfile(prof("cpu"))
 	t0 := time.Now()
 	err := f()
@@ -225,10 +227,11 @@ func (x *synthSession) phase(name string, f func() error) error {
 	stop()
 	u1, _ := procinfo.Read()
 	runtime.ReadMemStats(&m1)
+	tex, d1 := screen.ImageStats()
 	mb := func(n uint64) float64 { return float64(n) / (1 << 20) }
-	fmt.Printf("%-10s %7d %8.0f %8.0f %9.0f %8.1f %5d %7d | %7.1f %7.1f | %6.1f %6.1f %6.1f %6.1f\n", name, x.frames, float64(wall)/1e6, float64(u1.CPUNs-u0.CPUNs)/1e6,
+	fmt.Printf("%-10s %7d %8.0f %8.0f %9.0f %8.1f %5d %7d | %7.1f %7.1f | %6.1f %6.1f %6.1f %6.1f | %6.1f %7d\n", name, x.frames, float64(wall)/1e6, float64(u1.CPUNs-u0.CPUNs)/1e6,
 		float64(u1.Instructions-u0.Instructions)/1e6, mb(m1.TotalAlloc-m0.TotalAlloc), m1.NumGC-m0.NumGC, x.events()-ev0,
-		mb(u1.Footprint), mb(max(x.peak.Load(), u1.Footprint)), mb(m1.HeapAlloc), mb(m1.HeapInuse), mb(m1.HeapIdle-m1.HeapReleased), mb(m1.StackInuse))
+		mb(u1.Footprint), mb(max(x.peak.Load(), u1.Footprint)), mb(m1.HeapAlloc), mb(m1.HeapInuse), mb(m1.HeapIdle-m1.HeapReleased), mb(m1.StackInuse), mb(uint64(tex)), d1-d0)
 	if p := prof("heap"); p != "" && err == nil {
 		writeHeapProfile(p)
 	}
@@ -328,11 +331,11 @@ func (x *synthSession) newest() error {
 
 // list scrolls the chat list down and up.
 func (x *synthSession) list() error {
-	if err := x.play(script.Wheel(ui.RoleList, "Chats", -200, 200)); err != nil {
+	if err := x.play(script.Wheel(ui.RoleList, "chats", -200, 200)); err != nil {
 		return err
 	}
 	x.rest(100 * time.Millisecond)
-	return x.play(script.Wheel(ui.RoleList, "Chats", 400, 120))
+	return x.play(script.Wheel(ui.RoleList, "chats", 400, 120))
 }
 
 // switching opens 120 chats one after the other.
@@ -351,7 +354,7 @@ func (x *synthSession) switching() error {
 // search types words in the list's search, a letter at a time.
 func (x *synthSession) search() error {
 	a := x.s.Acct()
-	if err := x.play(script.Click(ui.RoleTextField, "Search")); err != nil {
+	if err := x.play(script.Click(ui.RoleSearchField, "Search")); err != nil {
 		return err
 	}
 	for _, w := range []string{"tomorrow", "document dinner", "a"} {
