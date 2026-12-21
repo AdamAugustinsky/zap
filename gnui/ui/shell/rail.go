@@ -7,6 +7,7 @@ import (
 	"gonativeui/ui"
 	"gonativeui/widget/base"
 
+	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
@@ -158,4 +159,80 @@ func (sh *Shell) railAccount(a *state.Account, w, h float32) bool {
 		sh.S.Touch()
 	}
 	return c.Focused(sig.ID) && c.FocusVisible()
+}
+
+// railDivider is a short hairline across the compact rail, h high: it
+// sets the chats' pictures apart from the destinations above them.
+func (sh *Shell) railDivider(h float32) {
+	e, k := &sh.env, sh.env.K
+	c := k.Context()
+	c.NextSize(ui.Pct(1), ui.Px(h))
+	c.NextCross(ui.CrossCenter)
+	c.NextJustify(ui.JustifyCenter)
+	c.Push(c.Box(0, "divider"))
+	c.NextSize(ui.Px(e.Pt(dividerPt)), ui.Px(max(1, theme.Snap(k.Scale()))))
+	c.NextBG(k.Theme().Colors[theme.Separator])
+	c.Box(ui.DrawBackground, "line")
+	c.Pop()
+}
+
+// compactAccount is the compact rail's account switcher, at its foot as
+// in the labelled rail: our picture on a destination's plate, with the dot
+// of unread chats elsewhere; the tooltip names the account.
+func (sh *Shell) compactAccount(a *state.Account) bool {
+	e, k := &sh.env, sh.env.K
+	c, r := k.Context(), k.Theme()
+	c.NextSize(ui.Pct(1), ui.Px(e.Pt(cellPt)))
+	c.NextCross(ui.CrossCenter)
+	c.NextJustify(ui.JustifyCenter)
+	c.Push(c.Box(0, "profile"))
+	plate := e.Pt(platePt)
+	p := k.PressState(i18n.T("Switch account"), base.HoverOn)
+	sh.railAccountKey = p.Key
+	fill := theme.WithAlpha(r.Colors[theme.Label], 0.06*p.Hot+0.06*p.Down)
+	if sh.S.AccountMenu {
+		c.NextSemState(ui.SemSelected)
+		fill = rexui.ChatRowLook.Selected.RGBA(r)
+	}
+	c.NextBG(fill)
+	c.NextRadius(plate / 2)
+	c.NextCross(ui.CrossCenter)
+	c.NextJustify(ui.JustifyCenter)
+	k.BeginPress(&p, ui.RoleButton, ui.Px(plate), ui.Px(plate), ui.DrawBackground, nil)
+	size := e.Pt(compactMePt)
+	c.NextSize(ui.Px(size), ui.Px(size))
+	c.Push(c.Box(0, "picture"))
+	name := a.Model.Me.Name()
+	if len(name) == 0 {
+		name = a.Model.Me.ID()
+	}
+	rexui.Avatar(k.Kit, model.S(name), rexui.AvatarOpts{Size: compactMePt, Image: sh.myPicture(a, int32(size)), Backdrop: rexui.Of(theme.Field)})
+	sh.elsewhereDot()
+	c.Pop()
+	k.FocusRing(p.ID, p.Visual, plate/2)
+	sig := k.EndPress(&p)
+	rexui.Tooltip(k.Kit, sig.ID, sh.accountTip(a))
+	e.TabStop(screen.StopProfile, sig.ID)
+	c.Pop()
+	if sig.Clicked {
+		sh.S.AccountMenu = !sh.S.AccountMenu
+		sh.S.Touch()
+	}
+	return c.Focused(sig.ID) && c.FocusVisible()
+}
+
+// accountTip names the account the switcher shows: our name and number,
+// as the titlebar's account block does, in the frame's arena.
+func (sh *Shell) accountTip(a *state.Account) string {
+	name := a.Model.Me.Name()
+	phone := model.Phone(a.Model.Me.ID())
+	if len(name) == 0 && len(phone) == 0 {
+		return i18n.T("Switch account")
+	}
+	sh.phone = format.AppendPhone(sh.phone[:0], model.S(phone))
+	f := sh.env.C().Fmt().Str(model.S(name))
+	if len(name) > 0 && len(phone) > 0 {
+		f.Str(" · ")
+	}
+	return f.Str(model.S(sh.phone)).String()
 }

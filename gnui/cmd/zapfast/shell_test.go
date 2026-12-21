@@ -186,8 +186,9 @@ func TestShellOnTheDemoCore(t *testing.T) {
 
 // With the list hidden, the rail shows the chats' pictures in the list's
 // order (pinned first, then the latest), one cell each, under the
-// destinations: the strip's size once went to its first cell, which then
-// filled the rail with a pinned chat's picture in its middle.
+// destinations and their divider: the strip's size once went to its first
+// cell, which then filled the rail with a pinned chat's picture in its
+// middle. The account is at the rail's foot, not in the titlebar.
 func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	f := fake.New(nil)
 	var chats []abi.Chat
@@ -209,8 +210,8 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 		if n.Role != ui.RoleListItem || n.Bounds[0] != 0 || len(tr.Text(n.Name)) == 0 {
 			continue
 		}
-		if h := n.Bounds[3] - n.Bounds[1]; h != 52 {
-			t.Errorf("%s is %v points high, want one cell (52)", tr.Text(n.Name), h)
+		if h := n.Bounds[3] - n.Bounds[1]; h != 48 {
+			t.Errorf("%s is %v points high, want one cell (48), as a destination's", tr.Text(n.Name), h)
 		}
 		if len(got) == 0 {
 			top = n.Bounds[1]
@@ -221,10 +222,13 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	if want := "[Chat A Chat F Chat E Chat D Chat C Chat B]"; fmt.Sprint(got) != want {
 		t.Errorf("the strip shows %v, want %v", got, want)
 	}
-	// Leave exactly the usual icon padding after the last rail action.
+	// the usual icon padding after the last rail action, then the divider
 	last := r.Must(ui.RoleButton, "Search everything").Bounds
-	if dests := last[3] + 6; top != dests {
-		t.Errorf("the strip starts at %v, want under the destinations (%v)", top, dests)
+	if dests := last[3] + 6 + 9; top != dests {
+		t.Errorf("the strip starts at %v, want under the destinations and the divider (%v)", top, dests)
+	}
+	if me := r.Must(ui.RoleButton, "Switch account").Bounds; me[2] > 52 || me[1] <= top {
+		t.Errorf("the account switcher is at %v, want in the rail under the chats", me)
 	}
 }
 

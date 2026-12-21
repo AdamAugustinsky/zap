@@ -7,23 +7,16 @@ import (
 	"gonativeui/widget/base"
 	"gonativeui/widget/workspace"
 
-	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
-	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
 // The list and conversation meet at a thin divider. Wide windows put
 // the account in the navigation sidebar, leaving the list full height.
 
-// accountChipPt is the width of the titlebar's account block: our picture,
-// name and number, as Rex's host block.
-const accountChipPt = 200
-
-// trafficPt is the band's room for the window's buttons, before the account
-// block.
+// trafficPt is the band's room for the window's buttons.
 const trafficPt = 96
 
 // The main window's panes. Their slots in the layout (Slot) are also their
@@ -201,8 +194,8 @@ func (sh *Shell) header(tb *rexui.Toolbar, label, title string, r [4]float32) {
 	})
 }
 
-// titlebar builds the band over the panes: the window's buttons, then the
-// account block (our picture, name and number, which opens the switcher).
+// titlebar builds the band over the panes: the window's buttons and the
+// list's toggle, then the tabs. The account is at the rail's foot.
 func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	s, e := sh.S, &sh.env
 	slide := &sh.glide.list
@@ -216,7 +209,10 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	native := wide && !e.K.Inactive() && e.K.Theme().Backdrop
 	sh.tb = rexui.BeginToolbar(e.K.Kit, "Toolbar", rexui.ToolbarOpts{Style: ToolbarStyle, Traffic: sh.Traffic, Width: width, ContentEdge: !native})
 	tb := &sh.tb
+	// The switcher opens from the rail's account, built before the band;
+	// without a rail this frame (a narrow window's chat alone) it waits.
 	key := sh.railAccountKey
+	sh.railAccountKey = 0
 	// The list's toggle (⌘B) stays beside the traffic lights whether
 	// the list is shown or hidden, so it is where the list went: a narrow
 	// window has no list to hide (its rail and Back lead to the list).
@@ -240,18 +236,6 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 		e.TabStop(screen.StopSidebar, it.ID)
 		if it.Clicked {
 			sh.showList(sh.listHidden())
-		}
-	}
-	if !wide {
-		fade := slide.moving && slide.rail > e.Pt(railPt)
-		if fade {
-			e.C().PushOpacity(ease(1 - slide.phase/0.45))
-		}
-		tb.BeginCustom(i18n.T("Accounts")+"###account", ui.Px(e.Pt(accountChipPt)))
-		key = sh.accountChip(a, tb.Height())
-		tb.EndCustom()
-		if fade {
-			e.C().PopOpacity()
 		}
 	}
 	if wide && (e.Tabbed() || sh.pill.Label != "") {
@@ -280,8 +264,8 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	}
 	sh.updatePill(tb)
 	tb.End()
-	if s.AccountMenu {
-		sh.accounts(sh.anchorOf(key, screen.Rect{X: e.Pt(trafficPt), Y: e.Pt(9), W: e.Pt(accountChipPt), H: e.Pt(28)}))
+	if s.AccountMenu && key != 0 {
+		sh.accounts(sh.anchorOf(key, screen.Rect{}))
 	}
 }
 
@@ -345,52 +329,6 @@ func (sh *Shell) sidebarW() float32 {
 
 // sidebarItemPt is the toggle's toolbar item and the space after it.
 const sidebarItemPt = 36 + 8
-
-// accountChip is the titlebar's account block, h high: one button, our
-// picture with the dot of unread chats elsewhere, our name over our number.
-func (sh *Shell) accountChip(a *state.Account, h float32) ui.Key {
-	s, e, k := sh.S, &sh.env, sh.env.K
-	c := k.Context()
-	p := k.PressState("Accounts", base.HoverOn)
-	p.Name = i18n.T("Switch account") // zf:src/ui/accounts.rs:33
-	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), ui.Px(h), 0, nil)
-	name := a.Model.Me.Name()
-	phone := model.Phone(a.Model.Me.ID())
-	if len(name) == 0 {
-		name = phone
-	}
-	size := e.Pt(26)
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextGap(e.Pt(8))
-	c.NextSize(ui.Pct(1), ui.Pct(1))
-	c.Push(c.Box(0, "chip"))
-	c.NextSize(ui.Px(size), ui.Px(size))
-	c.Push(c.Box(0, "picture"))
-	rexui.Avatar(k.Kit, model.S(name), rexui.AvatarOpts{Size: 26, Image: sh.myPicture(a, int32(size)), Backdrop: rexui.Of(theme.Field)})
-	sh.elsewhereDot()
-	c.Pop()
-	c.NextAxis(ui.AxisY)
-	c.NextSize(ui.Pct(1), ui.Children(0))
-	c.Push(c.Box(0, "names"))
-	k.NextWidth(ui.Pct(1))
-	rexui.LabelBytes(k.Kit, name, rexui.LabelOpts{Style: rexui.TextHeadline})
-	if len(phone) > 0 && len(a.Model.Me.Name()) > 0 {
-		k.NextWidth(ui.Pct(1))
-		sh.phone = format.AppendPhone(sh.phone[:0], model.S(phone))
-		// Rex's host block sets the number in its metadata's face
-		rexui.LabelBytes(k.Kit, sh.phone, rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2), MetaPt: ztheme.T.MetaPt})
-	}
-	c.Pop()
-	c.Pop()
-	sig := k.EndPress(&p)
-	e.TabStop(screen.StopProfile, sig.ID)
-	if c.TitlebarClick(sig.ID) {
-		s.AccountMenu = !s.AccountMenu
-		s.Touch()
-	}
-	return p.Key
-}
 
 // elsewhereDot marks the picture being built when another account has
 // unread chats, ringed in the field's colour so it reads on any picture.

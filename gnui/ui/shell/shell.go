@@ -38,9 +38,11 @@ import (
 
 // Layout, in points (zf:src/ui/rail.rs, zf:src/settings.rs defaults).
 const (
-	railPt  = 52 // the rail's width
-	cellPt  = 48 // a destination's cell
-	platePt = 36 // the lit plate behind a destination's icon
+	railPt      = 52 // the rail's width
+	cellPt      = 48 // a destination's cell
+	platePt     = 36 // the lit plate behind a destination's icon
+	compactMePt = 28 // our picture on the compact rail's account plate
+	dividerPt   = 24 // the compact rail's hairline over the chats' pictures
 	// cornerAvatarPt is the switcher's button on the linking screen.
 	cornerAvatarPt = 30
 	minListPt      = 260 // the narrowest list, and the widest (zf:src/ui/chats.rs:21)
@@ -613,7 +615,8 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	}
 	// whether the tabs are up, for the chat's header, which builds before
 	// them (it leaves the name to the tab)
-	tabX0 := e.Pt(trafficPt+accountChipPt+16) + sh.sidebarW()
+	// the tabs start after the list's toggle (the account is in the rail)
+	tabX0 := e.Pt(trafficPt+8) + sh.sidebarW()
 	if l.Shown(paneChat) {
 		tabX0 = max(tabX0, sh.chatPane[0])
 	}
@@ -1336,6 +1339,7 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	if wide {
 		bottom += cell + e.Pt(40)
 	} else {
+		bottom += cell // the account
 		if archived {
 			bottom += cell
 		}
@@ -1350,6 +1354,10 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 		c.NextSize(ui.Pct(1), ui.Px(max(mid, 0)))
 		c.Box(0, "spacer")
 	} else if !wide && (sh.listHidden() || slide.moving) && sh.Set.ChatList != nil && mid > e.Pt(64) {
+		dh := e.Pt(9)
+		sh.railDivider(dh)
+		at(false, dh)
+		mid -= dh
 		c.NextSize(ui.Pct(1), ui.Px(mid))
 		// (the pictures' list over it has its own empty part, chatlist)
 		sh.toggleOnDoubleClick(c.Box(ui.Clickable, "compact"))
@@ -1383,6 +1391,8 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	at(dest(destSettings, sh.ic.settings, i18n.T("Settings"), settingsTip, s.Win.Open[state.WinSettings]), cell)
 	if wide {
 		at(sh.railAccount(a, railW, e.Pt(40)), e.Pt(40))
+	} else {
+		at(sh.compactAccount(a), cell)
 	}
 	c.NextSize(ui.Pct(1), ui.Px(foot))
 	c.Box(0, "foot")
