@@ -75,7 +75,8 @@ func (s *Archive) migrate() error {
 		return err
 	}
 	if version == SchemaVersion {
-		return nil
+		_, err := s.db.Exec(addedIndexes)
+		return err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -98,6 +99,9 @@ func (s *Archive) migrate() error {
 		return err
 	}
 	if err = reindex(tx); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(addedIndexes); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion)); err != nil {
