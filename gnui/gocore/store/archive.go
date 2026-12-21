@@ -365,6 +365,7 @@ func (s *Archive) SaveMessages(messages []Message) error {
 	}
 	return tx.Commit()
 }
+
 // scanMessage reads a row of a payload and a protobuf.
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
@@ -497,51 +498,29 @@ func (s *Archive) SearchRange(query, chat string, start, end int64, starred bool
 	if len(words) > 16 {
 		return nil, false, errors.New("search supports at most 16 words")
 	}
-	q := "SELECT m.payload,NULL,c.payload FROM messages m LEFT JOIN chats c ON c.id=m.chat LEFT JOIN chat_visibility visibility ON visibility.chat=m.chat LEFT JOIN message_flags flags ON flags.chat=m.chat AND flags.id=m.id WHERE COALESCE(visibility.locked,0)=0"
-	args := []any{}
-	if len(words) > 0 {
-		q = "SELECT m.payload,NULL,c.payload FROM (SELECT DISTINCT chat,id FROM tokens WHERE token>=? AND token<?) candidate JOIN messages m ON m.chat=candidate.chat AND m.id=candidate.id LEFT JOIN chats c ON c.id=m.chat LEFT JOIN chat_visibility visibility ON visibility.chat=m.chat LEFT JOIN message_flags flags ON flags.chat=m.chat AND flags.id=m.id WHERE COALESCE(visibility.locked,0)=0"
-		args = append(args, words[0], words[0]+"\U0010ffff")
-		for _, word := range words[1:] {
-			q += " AND EXISTS(SELECT 1 FROM tokens t WHERE t.token>=? AND t.token<? AND t.chat=m.chat AND t.id=m.id)"
-			args = append(args, word, word+"\U0010ffff")
-		}
-	}
-	if chat != "" {
-		q += " AND m.chat=?"
-		args = append(args, chat)
-	}
-	if start > 0 {
-		q += " AND m.ts>=?"
-		args = append(args, start)
-	}
-	if end > 0 {
-		q += " AND m.ts<?"
-		args = append(args, end)
-	}
-	if starred {
-		q += " AND flags.starred=1"
-	}
-	q += " ORDER BY m.ts DESC,m.ord DESC,m.id DESC LIMIT ?"
 	limit = clamp(limit)
-	args = append(args, limit+1)
-	rows, err := s.db.Query(q, args...)
+	keys, args, err := s.searchKeys(words, chat, start, end, starred, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	// The payloads (thumbnails and all) of the hits alone.
+	rows, err := s.db.Query("SELECT m.payload,c.payload FROM ("+keys+") k CROSS JOIN messages m ON m.rowid=k.r LEFT JOIN chats c ON c.id=m.chat ORDER BY m.ts DESC,m.ord DESC,m.id DESC", args...)
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
 	result := []SearchHit{}
 	for rows.Next() {
-		var b, raw, c []byte
+		var c sql.RawBytes
 		var m Message
 		var name Chat
-		if err = rows.Scan(&b, &raw, &c); err != nil {
+		b, err := scanPayload(rows, &c)
+		if err != nil {
 			return nil, false, err
 		}
 		if err = json.Unmarshal(b, &m); err != nil {
 			return nil, false, err
 		}
-		m.Raw = raw
 		if len(c) > 0 {
 			if err = json.Unmarshal(c, &name); err != nil {
 				return nil, false, err

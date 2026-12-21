@@ -84,7 +84,7 @@ func BenchmarkNewest(b *testing.B) {
 
 func BenchmarkSearch(b *testing.B) {
 	a, _ := openBench(b)
-	for _, q := range []string{"tomorrow", "document dinner", "t"} {
+	for _, q := range []string{"t", "tom", "tomorrow", "document dinner", "nothing"} {
 		b.Run(q, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
