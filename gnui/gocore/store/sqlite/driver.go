@@ -1003,6 +1003,10 @@ type rows struct {
 	done     bool
 	failed   bool
 	stmtGone bool
+	// buf holds the blobs of the row last read, until the next one:
+	// database/sql copies what is scanned into a []byte or an any, and what
+	// is scanned into a RawBytes or a Scanner is the driver's until then.
+	buf []byte
 }
 
 var (
@@ -1050,6 +1054,7 @@ func (r *rows) Next(dest []driver.Value) error {
 		r.done, r.failed = true, true
 		return s.cn.lastError(rc)
 	}
+	r.buf = r.buf[:0]
 	for i := range dest {
 		col := int32(i)
 		switch c.Ptr(s.h).Int32(col).Do(l.columnType).Int32() {
@@ -1081,7 +1086,9 @@ func (r *rows) Next(dest []driver.Value) error {
 			n := int(c.Ptr(s.h).Int32(col).Do(l.columnBytes).Int32())
 			v := []byte{}
 			if p != nil && n > 0 {
-				v = bytes.Clone(unsafe.Slice((*byte)(p), n))
+				start := len(r.buf)
+				r.buf = append(r.buf, unsafe.Slice((*byte)(p), n)...)
+				v = r.buf[start:len(r.buf):len(r.buf)]
 			}
 			dest[i] = v
 		}

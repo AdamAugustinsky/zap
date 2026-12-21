@@ -130,9 +130,9 @@ func (s *Archive) Chats() ([]Chat, error) {
 	defer rows.Close()
 	chats := make([]Chat, 0)
 	for rows.Next() {
-		var b []byte
 		var c Chat
-		if err = rows.Scan(&b); err != nil {
+		b, err := scanPayload(rows)
+		if err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(b, &c); err != nil {
@@ -365,15 +365,30 @@ func (s *Archive) SaveMessages(messages []Message) error {
 	}
 	return tx.Commit()
 }
+// scanMessage reads a row of a payload and a protobuf.
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
-	var b, raw []byte
-	err := row.Scan(&b, &raw)
+	var raw []byte
+	b, err := scanPayload(row, &raw)
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 		m.Raw = raw
 	}
 	return m, err
+}
+
+// scanPayload scans a row whose first column is a payload to decode, valid
+// until the next row. Rows lend it, thumbnails and all; the row of a
+// QueryRow, closed by its Scan, cannot.
+func scanPayload(row interface{ Scan(...any) error }, rest ...any) ([]byte, error) {
+	if rows, ok := row.(*sql.Rows); ok {
+		var b sql.RawBytes
+		err := rows.Scan(append([]any{&b}, rest...)...)
+		return b, err
+	}
+	var b []byte
+	err := row.Scan(append([]any{&b}, rest...)...)
+	return b, err
 }
 func (s *Archive) Message(chat, id string) (Message, error) {
 	s.mu.Lock()
