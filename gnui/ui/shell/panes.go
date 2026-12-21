@@ -129,12 +129,36 @@ func (sh *Shell) body(r [4]float32) screen.Rect {
 // Draw flat, edge-to-edge columns, keeping the field visible in the gutters.
 func (sh *Shell) surface(p workspace.PaneID, r [4]float32) { sh.surfaceAt(p, r, 1) }
 
+// chatFill is the conversation pane's colour: the field's tint while no
+// chat is open.
+func (sh *Shell) chatFill() uint32 {
+	th := sh.env.K.Theme()
+	fill := th.Colors[theme.Pane]
+	if sh.focusChat == 0 && sh.S.Page == state.PageChats {
+		fill = theme.MixRGBA(fill, th.Colors[theme.Field], 0.62)
+	}
+	return fill
+}
+
+// bandCap carries the chat's colour over the rail's top, under the window's
+// buttons, while the chat's title row shares the band (lifted): the band
+// reads as one bar, and the rail starts below it. x is the chat pane's edge.
+func (sh *Shell) bandCap(x float32) {
+	c := sh.env.C()
+	theme.At(c, 0, 0, x, sh.headerH())
+	if g := &sh.glide.list; g.moving {
+		c.NextOpacity(1 - ease(g.phase)) // the labelled rail's top comes back as the list slides in
+	}
+	c.NextBG(sh.chatFill())
+	c.Box(base.Floating|ui.DrawBackground, "band cap")
+}
+
 func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 	k := sh.env.K
 	c, th := k.Context(), k.Theme()
 	fill := th.Colors[theme.Pane]
-	if p == paneChat && sh.focusChat == 0 && sh.S.Page == state.PageChats {
-		fill = theme.MixRGBA(fill, th.Colors[theme.Field], 0.62)
+	if p == paneChat {
+		fill = sh.chatFill()
 	}
 	theme.At(c, r[0], r[1], r[2]-r[0], r[3]-r[1])
 	// The inspector is a full-height split-view material. Keep both
@@ -186,11 +210,16 @@ func (sh *Shell) header(tb *rexui.Toolbar, label, title string, r [4]float32) {
 	if tb != &sh.listTB && tb != &sh.sideTB && r[2]-r[0] < sh.env.Pt(440) {
 		style = theme.ToolbarCompact
 	}
+	// A row raised into the titlebar band starts after the list's toggle.
+	x0 := r[0]
+	if sh.lifted && tb == &sh.chatTB[0] {
+		x0 = max(x0, sh.bandEnd())
+	}
 	// The toolbar covers the pane's drag strip. Let the band itself move
 	// the window, leaving its buttons and splitters in front of it.
 	sh.env.C().NextFlags(ui.WindowDrag)
 	*tb = rexui.BeginToolbar(sh.env.K.Kit, label, rexui.ToolbarOpts{
-		Style: style, ContentEdge: true, Title: title, Header: [4]float32{r[0], r[1], r[2], r[1] + sh.headerH()},
+		Style: style, ContentEdge: true, Title: title, Header: [4]float32{x0, r[1], r[2], r[1] + sh.headerH()},
 	})
 }
 
@@ -203,6 +232,8 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	var width float32
 	if wide {
 		width = max(railW, e.Pt(trafficPt+sidebarItemPt))
+	} else if sh.lifted {
+		width = sh.bandEnd() // the chat's title row has the rest
 	}
 	// Above the sidebar the system can host the capsule. Elsewhere the
 	// toolbar is over our own pixels and draws the measured glass treatment.
@@ -224,7 +255,7 @@ func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 		var it base.Signal
 		// This short band contains exactly one button. A standard toolbar
 		// would reserve a second slot for overflow and hide the only item.
-		if wide && railW < e.Pt(trafficPt+2*sidebarItemPt) {
+		if width > 0 && width < e.Pt(trafficPt+2*sidebarItemPt) {
 			tb.BeginCustom("sidebar toggle", ui.Px(e.K.Theme().Window.Toolbars[ToolbarStyle].ItemW))
 			e.C().NextCenter()
 			it = rexui.IconButton(e.K.Kit, sh.ic.sidebar, tip, rexui.IconButtonOpts{Variant: rexui.IconToolbar, Size: theme.SizeXLarge})
@@ -326,6 +357,10 @@ func (sh *Shell) sidebarW() float32 {
 	}
 	return e.Pt(sidebarItemPt)
 }
+
+// bandEnd is where the window's buttons and the list's toggle end in the
+// titlebar band, pixels.
+func (sh *Shell) bandEnd() float32 { return sh.env.Pt(trafficPt) + sh.sidebarW() }
 
 // sidebarItemPt is the toggle's toolbar item and the space after it.
 const sidebarItemPt = 36 + 8

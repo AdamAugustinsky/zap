@@ -290,3 +290,26 @@ func TestAINarrowListAndPausedGrant(t *testing.T) {
 		t.Fatal("revoked chat still shown under With access")
 	}
 }
+
+// With the list hidden and no tabs, the chat's title row shares the
+// titlebar band after the list's toggle; a second open chat brings the
+// tabs up, and the row goes back under the band.
+func TestTheHiddenListsChatRowSharesTheBand(t *testing.T) {
+	r, _ := keyRig(t)
+	r.s.Panes.ListHidden = true
+	r.open(adaJID)
+	r.Play(widgettest.Settle())
+	toggle := r.Must(ui.RoleButton, "Show the chat list (⌘B)").Bounds
+	call := r.Must(ui.RoleButton, "Voice call").Bounds
+	if call[1] >= toggle[3] || call[3] <= toggle[1] {
+		t.Errorf("the chat's row is at %v, want in the band beside the toggle %v", call, toggle)
+	}
+	r.open(graceJID)
+	r.Play(widgettest.Settle())
+	if len(r.s.Accounts[0].ChatTabs()) < 2 {
+		t.Fatal("two open chats brought no tabs up")
+	}
+	if call := r.Must(ui.RoleButton, "Voice call").Bounds; call[1] < toggle[3] {
+		t.Errorf("with tabs the chat's row is at %v, want under the band (%v)", call, toggle[3])
+	}
+}

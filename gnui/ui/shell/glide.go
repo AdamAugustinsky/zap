@@ -41,8 +41,10 @@ func ease(t float32) float32 {
 
 // sidebar returns the rail's displayed width, the workspace origin (x, y)
 // and the list's top edge. Running the same timeline backwards lets a second
-// ⌘B reverse a transition without first jumping to either endpoint.
-func (sh *Shell) sidebar(rail, top, band, gut float32) (float32, float32, float32, float32) {
+// ⌘B reverse a transition without first jumping to either endpoint. low is
+// the panes' top while the list is hidden: band, or 0 when the chat's title
+// row shares the band (liftChat).
+func (sh *Shell) sidebar(rail, top, band, low, gut float32) (float32, float32, float32, float32) {
 	e, l, g := &sh.env, &sh.panes, &sh.glide
 	s := &g.list
 	expanded := !l.Hidden(paneList)
@@ -92,7 +94,7 @@ func (sh *Shell) sidebar(rail, top, band, gut float32) (float32, float32, float3
 	// Clear the traffic lights before the full-height headers slide up.
 	rail = theme.Snap(theme.Lerp(compact, s.rail, ease(s.phase/0.65)))
 	lift := ease((s.phase - 0.45) / 0.55)
-	top = theme.Snap(theme.Lerp(band, s.top, lift))
+	top = theme.Snap(theme.Lerp(low, s.top, lift))
 	if s.rail > compact {
 		listTop = theme.Snap(band * (1 - lift))
 	}

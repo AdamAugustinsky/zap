@@ -102,6 +102,7 @@ type Shell struct {
 	listTB         rexui.Toolbar   // the panes' title rows
 	chatTB         []rexui.Toolbar // each chat pane slot's title row (the split view's others)
 	chatLabel      []string        // and its name
+	lifted         bool            // the chat's title row shares the titlebar band, after the list's toggle
 	sideTB         rexui.Toolbar
 	panes          workspace.Layout // where the panes lie and the one in use (panes.go)
 	listDiv        uint32           // the list's divider in panes
@@ -585,12 +586,24 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	in, gut := prof.Inset, prof.Gutter
 	railW = sh.fitSplit(a, W, railW, in, gut)
 	wideRail := railW > e.Pt(railPt)
+	untabbed := len(a.ChatTabs()) < int(ztheme.T.MinTabs) && sh.pill.Label == ""
 	paneTop := tbH
-	if wideRail && len(a.ChatTabs()) < int(ztheme.T.MinTabs) && sh.pill.Label == "" {
+	if wideRail && untabbed {
 		paneTop = 0
 	}
+	// Without tabs, the hidden list's chat rises into the band: its title
+	// row starts after the list's toggle (header) instead of under an
+	// empty band.
+	low := tbH
+	if sh.liftChat(a, railW, narrow, untabbed) {
+		low = 0
+		if !wideRail && sh.listHidden() {
+			paneTop = 0
+		}
+	}
 	sh.glideFrame(W, H, narrow, ev.Moved)
-	railW, origin, paneTop, listTop := sh.sidebar(railW, paneTop, tbH, gut)
+	railW, origin, paneTop, listTop := sh.sidebar(railW, paneTop, tbH, low, gut)
+	sh.lifted = paneTop < tbH && !(railW > e.Pt(railPt) && !sh.glide.list.moving)
 	arrange := func() {
 		l.Arrange([4]float32{theme.Snap(origin + max(in-railW, 0)), paneTop, theme.Snap(W - in), H - in},
 			workspace.Metrics{Scale: k.Scale(), Gutter: [2]float32{gut, gut}, Min: [2]float32{e.Pt(120), e.Pt(120)}})
@@ -689,6 +702,9 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	}
 	if railW > 0 {
 		sh.rail(a, dx, railW, H, tbH)
+	}
+	if sh.lifted && up(paneChat) {
+		sh.bandCap(rect(paneChat)[0])
 	}
 	for _, id := range panes {
 		if up(id) && !(split && id == paneChat) {
@@ -1399,6 +1415,15 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	k.CloseScrollContent(&v)
 	k.CloseScroll(&v)
 	c.Pop()
+}
+
+// liftChat reports whether the chat's title row may share the titlebar
+// band once the list is hidden: Chats with a chat open beside a rail, no
+// tabs or update button in the band, and one chat pane (a split's panes
+// keep their rows under the band).
+func (sh *Shell) liftChat(a *state.Account, railW float32, narrow, untabbed bool) bool {
+	_, open := a.OpenChatView()
+	return untabbed && open && railW > 0 && !narrow && !a.SplitOn() && sh.S.Page == state.PageChats
 }
 
 // railHint names the rail's empty part: what a double click there does.
