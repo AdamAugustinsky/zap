@@ -44,6 +44,8 @@ const (
 	mmMoreReactions
 	mmForward
 	mmCopyText
+	mmCopyTranscript
+	mmTranscribe
 	mmEdit
 	mmStar
 	mmPin
@@ -132,6 +134,19 @@ func (s *Screen) messageItems(e *screen.Env, a *state.Account, ch model.Chat, m 
 	}
 	if hasCopyText(m) {
 		add(ui.MenuItem{ID: mmCopyText, Title: i18n.T("Copy text"), Symbol: "doc.on.doc", Icon: "copy"})
+	}
+	if m.Kind() == abi.ContentTagAudio {
+		switch t, st := a.Transcript(m.ID()); {
+		case st == state.DeriveDone:
+			if t != "" {
+				add(ui.MenuItem{ID: mmCopyTranscript, Title: i18n.T("Copy transcript"), Symbol: "doc.on.doc", Icon: "copy"})
+			}
+			add(ui.MenuItem{ID: mmTranscribe, Title: i18n.T("Transcribe again"), Symbol: "captions.bubble", Icon: "captions"})
+		case st == state.DeriveNone || st == state.DeriveFailed:
+			if md, ok := m.Media(); ok && md.Voice && len(md.Path) > 0 {
+				add(ui.MenuItem{ID: mmTranscribe, Title: i18n.T("Transcribe"), Symbol: "captions.bubble", Icon: "captions"})
+			}
+		}
 	}
 	if m.FromMe() && m.Kind() == abi.ContentTagText && age <= editWindow {
 		add(ui.MenuItem{ID: mmEdit, Title: i18n.T("Edit"), Symbol: "pencil", Icon: "pencil"})
@@ -295,6 +310,13 @@ func (s *Screen) messageAct(e *screen.Env, a *state.Account, ch model.Chat, m mo
 		cmd := a.Cmd(abi.CommandTagReloadHistory)
 		cmd.ReloadHistory.Chat, cmd.ReloadHistory.Message = chatID, msgID
 		a.Send(cmd)
+	case item == mmCopyTranscript:
+		if t, st := a.Transcript(msgID); st == state.DeriveDone {
+			s.copied = append(s.copied[:0], t...)
+			setClipboard(e, s.copied)
+		}
+	case item == mmTranscribe:
+		av.Transcribe(e, m)
 	case item == mmCopyID:
 		s.copied = append(s.copied[:0], msgID...)
 		setClipboard(e, s.copied)

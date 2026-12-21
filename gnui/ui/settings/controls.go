@@ -85,6 +85,10 @@ func (s *Screen) control(e *screen.Env, d *rowDef, title string) {
 		}
 	case rChatLock:
 		s.chatLockField(e, title)
+	case rTranscribe:
+		s.flip(e, title, &st.AutoTranscribe)
+	case rImageText:
+		s.flip(e, title, &st.ReadImageText)
 
 	case rNotify:
 		s.flip(e, title, &a.Settings.Notifications)

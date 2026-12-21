@@ -198,7 +198,13 @@ type Settings struct {
 	// ShowMaps draws a map in location cards with the system's maps, which
 	// asks Apple's servers for the spot's tiles (ui/conversation/kinds
 	// mapimg.go); off, a card shows the sender's preview only.
-	ShowMaps          bool
+	ShowMaps bool
+	// AutoTranscribe transcribes voice notes as they come into view, on
+	// this Mac (derived.go); off, each waits for its Transcribe button.
+	AutoTranscribe bool
+	// ReadImageText reads the text in pictures as they download, on this
+	// Mac, for the viewer and ⌘K (derived.go).
+	ReadImageText     bool
 	RecentEmoji       [][]byte // newest first
 	GiphyKey          []byte   // the user's; empty: the built-in one, if any
 	KeepRunning       bool     // keep running in the background (the status item)
@@ -250,7 +256,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Version: SettingsVersion, Theme: ThemeDark, Font: FontSystem, Zoom: 1,
 		SearchPaneWidth: 380, InfoPaneWidth: 380,
-		EnterSends: true, ShowWallpaper: true, Transparency: true, ShowMaps: true,
+		EnterSends: true, ShowWallpaper: true, Transparency: true, ShowMaps: true, ReadImageText: true,
 		KeepRunning: true, Notifications: true, NotificationText: true,
 		MessageSound: SoundChoice{Sound: SoundReceive}, MentionSound: SoundChoice{Sound: SoundAlert},
 		GroupSounds: true, KeepChatsArchived: true, CheckForUpdates: true,
@@ -306,6 +312,8 @@ type AccountSettings struct {
 	Boosts map[string]ChatBoost
 	// AI are the chats AI agents may use (ai.go), by JID.
 	AI map[string]agent.Grant
+	// Quiet are the folders' and chats' quiet hours (quiet.go).
+	Quiet []QuietHours
 }
 
 // DefaultAccountSettings are upstream's defaults (zf:src/settings.rs:852).

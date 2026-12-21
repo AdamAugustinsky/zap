@@ -18,6 +18,10 @@ type Logic struct {
 	throttle map[throttleKey]time.Time
 	posted   map[throttleKey]bool // chats with a notice on the desktop
 	chat     abi.Chat
+	// quiet hours on WhatsApp (quiet.go)
+	quietAt    time.Time
+	quietMutes []quietMute
+	quietStop  func() bool
 }
 
 var _ screen.Reducer = (*Logic)(nil)
@@ -50,6 +54,7 @@ func (l *Logic) Event(a *state.Account, e *abi.Event) {
 		l.maybeNotify(a, e.Incoming.Chat, &e.Incoming.Message)
 	case abi.EventTagMedia:
 		mediaArrived(s, a, &e.Media)
+		imageArrived(s, a, &e.Media)
 	case abi.EventTagForwardLimit:
 		forwardLimit(s, a, &e.ForwardLimit)
 	case abi.EventTagMessageUpdated:
@@ -73,4 +78,5 @@ func (l *Logic) Frame(s *state.State) {
 	}
 	l.focusFrame(s)
 	voiceFrame(s)
+	l.quietFrame(s)
 }

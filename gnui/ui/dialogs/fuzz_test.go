@@ -55,7 +55,7 @@ func FuzzParseSpot(f *testing.F) {
 			written,
 			strings.Replace(written, ", ", " ", 1),
 			strings.Replace(written, ", ", ",", 1),
-			strings.ReplaceAll(written, ".", ","),                                // "48,85840, 2,29450"
+			strings.ReplaceAll(written, ".", ","), // "48,85840, 2,29450"
 			strings.Replace(strings.ReplaceAll(written, ".", ","), ", ", " ", 1), // "48,85840 2,29450"
 			"geo:" + strings.Replace(written, ", ", ",", 1),
 			"https://www.google.com/maps/@" + strings.Replace(written, ", ", ",", 1) + ",15z",

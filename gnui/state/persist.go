@@ -313,6 +313,9 @@ func (s *State) attach(a *Account) {
 // roster (the accounts, their order, the one on screen). It runs from Pump,
 // every checkEvery or at once after SettingsChanged; force runs it now.
 func (s *State) saveSettings(force bool) {
+	for _, a := range s.Accounts {
+		a.saveDerived(force)
+	}
 	p := s.persist
 	if p == nil {
 		return

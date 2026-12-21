@@ -79,6 +79,8 @@ var sweepPages = []sweepPage{
 	{name: "viewer", parts: "preview", french: true},                          // over the main window
 	{name: "viewer-window", parts: "preview", french: true, window: "viewer"}, // in a window of its own
 	{name: "viewer-gallery", parts: "preview-gallery", french: true},          // the gallery beside the picture
+	{name: "viewer-text", parts: "preview-text", french: true},                // the photo's text beside it
+	{name: "voice-transcript", parts: "voice-transcript", french: true},       // a voice note's transcript
 	{name: "location-card", parts: "location-card", french: true},             // a location's card
 	{name: "map-view", parts: "map-view", french: true},                       // its map over the window
 	{name: "calls", parts: "calls", french: true},

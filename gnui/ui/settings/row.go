@@ -18,6 +18,13 @@ func (s *Screen) exists(e *screen.Env, d *rowDef) bool {
 	switch d.id {
 	case rAutoDownload, rHistory, rNotify, rReceipts, rTyping, rSpaceColour:
 		return a != nil
+	case rQuiet: // set from a folder's or chat's menu; listed once there are some
+		for _, x := range e.S.Accounts {
+			if len(x.Settings.Quiet) > 0 {
+				return true
+			}
+		}
+		return false
 	case rShowContent, rMsgSound, rLimit, rGroupSounds, rMentionSound:
 		return a != nil && a.Settings.Notifications
 	case rLockForm:
@@ -26,7 +33,7 @@ func (s *Screen) exists(e *screen.Env, d *rowDef) bool {
 		return len(e.S.Settings.AppLockHash) > 0
 	case rPrivNote:
 		return a != nil && s.privacyNote(e, a) != ""
-	case rStartLogin, rTransparency, rShowMaps: // the window's material and the maps are macOS's
+	case rStartLogin, rTransparency, rShowMaps, rTranscribe, rImageText: // macOS's material, maps, speech and text recognition
 		return runtime.GOOS == "darwin"
 	case rAccount, rStorage, rArchive, rDownloads:
 		return a != nil

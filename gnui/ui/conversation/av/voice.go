@@ -55,10 +55,18 @@ func (b *blk) audioLayout(w float32) audioLayout {
 
 func (b *blk) voiceSize(maxW float32) (w, h float32) {
 	w = min(b.pt(cardWidth), maxW)
-	return w, b.audioLayout(w).timeY + b.lineH()
+	return w, b.playerH(w) + b.transcriptH(w)
+}
+
+// playerH is the player's height, without the transcript under it.
+func (b *blk) playerH(w float32) float32 {
+	return b.audioLayout(w).timeY + b.lineH()
 }
 
 func (b *blk) voiceBuild(r screen.Rect) {
+	full := r
+	r.H = min(r.H, b.playerH(r.W))
+	defer b.transcriptBuild(r.H, full.W)
 	voice := b.md.Voice
 	hasPath := len(b.md.Path) > 0
 	ph, pos, total := status(b.a, b.m.ID())

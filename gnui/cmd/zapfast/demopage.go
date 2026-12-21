@@ -52,11 +52,11 @@ type demoPage struct {
 // demoParts are the parts this port knows, for -demo-page help and tests.
 var demoParts = []string{
 	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail", "ai-off", "ai-list",
-	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-inspector", "ai-indicators", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split-picker", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
+	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-inspector", "ai-indicators", "ai-reply", "ai-settings", "quiet-settings", "voice-transcript", "peek", "float-peek", "split", "split-picker", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
 	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
-	"typers", "typing", "live", "preview", "preview-gallery", "location-card", "map-view", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
+	"typers", "typing", "live", "preview", "preview-gallery", "preview-text", "location-card", "map-view", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
 	"calls", "call-entries", "call", "call-video-incoming", "call-group", "starred", "archived",
 	"account-menu", "accounts", "app-lock",
 	// on the demo core's data
@@ -273,6 +273,17 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 			a.SetAIGrant([]byte(demoGroup), agent.Grant{})
 			s.OpenAI(a, 0)
 			s.AIList = part == "ai-list"
+		case "voice-transcript":
+			// Ada's voice note transcribed on this Mac
+			a.FinishDerive(true, []byte("DEMOVOICE0"), "The engine passed every test. I will send you the branch tonight, after dinner.", nil, nil)
+		case "quiet-settings":
+			// Settings on quiet hours: the Work folder's weekends, also muted
+			// on WhatsApp, and a group's nights
+			seedDemoFolders(a)
+			a.SetQuiet("f1", nil, state.QuietHours{FromDay: time.Friday, From: 18 * 60, ToDay: time.Monday, To: 8 * 60, MuteOnPhone: true})
+			a.SetQuiet("", []byte(demoGroup), state.QuietPresets[1])
+			s.Req.SettingsQuery = "Quiet hours"
+			s.OpenWindow(state.WinSettings)
 		case "info", "group-info", "info-media", "info-docs", "info-links":
 			if c, ok := a.OpenChatView(); ok {
 				s.Panes.SetInfo(c.ID())
@@ -431,7 +442,7 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 	}
 	// The newest incoming message, the newest from a member with a chat of
 	// their own (a private reply's), our newest text, the newest picture.
-	var in, own, pic, video, poll, reacted, pack, member, memberChat, place []byte
+	var in, own, pic, video, poll, reacted, pack, member, memberChat, place, picHere []byte
 	chatID := a.Model.Chats.At(a.Open).ID()
 	for i := v.Len() - 1; i >= 0; i-- {
 		m := v.At(i)
@@ -446,6 +457,9 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 		}
 		if pic == nil && m.Kind() == abi.ContentTagImage {
 			pic = m.ID()
+		}
+		if md, ok := m.Media(); ok && m.Kind() == abi.ContentTagImage && len(md.Path) > 0 {
+			picHere = m.ID() // the newest photo already downloaded
 		}
 		if poll == nil && m.Kind() == abi.ContentTagPoll {
 			poll = m.ID()
@@ -543,6 +557,17 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 		case "delete-message":
 			if own != nil {
 				s.OpenDialog(state.Dialog{Kind: state.DialogConfirmDeleteMessage, Chat: a.Open, IDs: ids(own), ForEveryone: true})
+			}
+		case "preview-text":
+			// the photo's text, read on this Mac, beside it
+			if pic := picHere; pic != nil {
+				a.FinishDerive(false, pic, "Analytical Engine\nNote G: Bernoulli numbers\nLondon, 1843", []state.TextLine{
+					{Text: "Analytical Engine", X: 0.12, Y: 0.18, W: 0.5, H: 0.08},
+					{Text: "Note G: Bernoulli numbers", X: 0.12, Y: 0.3, W: 0.62, H: 0.06},
+					{Text: "London, 1843", X: 0.12, Y: 0.4, W: 0.3, H: 0.06},
+				}, nil)
+				s.Req.ViewerText = true
+				s.OpenViewer(a.Open, pic, 0)
 			}
 		case "preview", "preview-gallery":
 			if pic != nil {

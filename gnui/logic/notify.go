@@ -118,7 +118,7 @@ func (l *Logic) maybeNotify(a *state.Account, chatID []byte, m *abi.Message) {
 		return
 	}
 	now := s.Now()
-	if !Eligible(c, now.Unix(), m.Timestamp) {
+	if !Eligible(c, now.Unix(), m.Timestamp) || a.QuietNow(chatID, now) {
 		return
 	}
 	if reading(s, a) && (a.Open == ref || a.InSplit(ref)) || pipReading(s, a, ref) {

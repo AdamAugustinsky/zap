@@ -87,6 +87,7 @@ type Screen struct {
 	// items are the palette's rows: a section's header (-1 - its section)
 	// or a result's index in rows
 	items []int
+	pics  []state.ImageHit // pictures found by their text, reused
 	ic    struct{ doc, photo, video, link, msg, palette icon.ID }
 }
 
@@ -447,6 +448,17 @@ func (s *Screen) collect(e *screen.Env) {
 				seen[key] = true
 				s.addMessage(add, ai, a, ch, hm.ID, hm.Content.Tag, hitText(hm), hm.Timestamp)
 			}
+		}
+		// pictures by the text in them, read on this Mac (state/derived.go)
+		s.pics = a.SearchImageText(s.pics[:0], []byte(s.needle), caps[secFiles])
+		for _, h := range s.pics {
+			key := a.ID + "/" + h.Msg
+			ch, ok := m.Chats.Get(m.Chats.Find([]byte(h.Chat)))
+			if seen[key] || !ok || ch.Locked() {
+				continue
+			}
+			seen[key] = true
+			s.addMessage(add, ai, a, ch, []byte(h.Msg), abi.ContentTagImage, []byte(h.Line), 0)
 		}
 	}
 	// the sections in their order, stable within each, each under its

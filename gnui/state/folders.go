@@ -179,6 +179,7 @@ func (a *Account) DeleteFolder(i int) {
 		a.SpaceFolder = ""
 	}
 	a.Settings.Folders = append(a.Settings.Folders[:i], a.Settings.Folders[i+1:]...)
+	a.pruneQuiet()
 	a.SettingsChanged()
 }
 

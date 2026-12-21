@@ -55,6 +55,10 @@ type Screen struct {
 	chat   model.ChatRef
 	chatID []byte
 	cur    current
+	// textOpen shows the photo's text beside it, textHot the line under
+	// the pointer (textpanel.go)
+	textOpen bool
+	textHot  int
 
 	album    []item
 	batch    uint32
@@ -138,7 +142,7 @@ type icons struct {
 	chat, open, copy, fullscreen, exitFull, play, photo, failed, video    icon.ID
 	bigPlay, bigVideo, bigPhoto, star, starOff                            icon.ID
 	playSm, pauseSm, vol, volOff                                          icon.ID
-	apart, gallery                                                        icon.ID
+	apart, gallery, text                                                  icon.ID
 }
 
 // Init readies the screen for its (new) window.
@@ -169,6 +173,7 @@ func (s *Screen) Init(e *screen.Env) error {
 		{&ic.star, icon.Lucide("star").Size(pt)}, {&ic.starOff, icon.Lucide("star-off").Size(pt)},
 		{&ic.apart, icon.Lucide("app-window").Size(pt)},
 		{&ic.gallery, icon.Lucide("panel-right").Size(pt)},
+		{&ic.text, icon.Lucide("scan-text").Size(pt)},
 	} {
 		*it.dst = e.K.AddIcon(it.spec)
 	}
@@ -221,6 +226,8 @@ func (s *Screen) adopt(e *screen.Env) {
 		s.cur.card, s.cur.hasCard = uint64(max(st.Win.ViewerCard, 0)), true
 	}
 	s.show()
+	s.textOpen = st.Req.ViewerText
+	st.Req.ViewerText = false
 	s.askAlbum(a)
 }
 
@@ -420,7 +427,8 @@ func (s *Screen) Build(e *screen.Env) {
 	} else if len(s.album) > 1 {
 		stripH = e.Pt(stripPt)
 	}
-	stage := screen.Rect{X: 0, Y: tbH, W: W - galW, H: H - tbH - stripH}
+	txW := s.textPanelWidth(e, W-galW)
+	stage := screen.Rect{X: 0, Y: tbH, W: W - galW - txW, H: H - tbH - stripH}
 	strip := screen.Rect{X: 0, Y: H - stripH, W: W, H: stripH}
 
 	c.NextBG(s.field(r))
@@ -437,6 +445,10 @@ func (s *Screen) Build(e *screen.Env) {
 	}
 	if galW > 0 {
 		s.gallery(e, screen.Rect{X: W - galW, Y: tbH, W: galW, H: H - tbH})
+	}
+	if txW > 0 {
+		s.textMark(e)
+		s.textPanel(e, screen.Rect{X: W - galW - txW, Y: tbH, W: txW, H: H - tbH - stripH})
 	}
 	s.arrows(e, stage)
 	s.toolbar(e, ch)

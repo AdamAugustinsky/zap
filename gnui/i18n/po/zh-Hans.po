@@ -5532,3 +5532,139 @@ msgstr "使用你的位置"
 #: gnui
 msgid "No places found."
 msgstr "找不到地点。"
+
+#: gnui
+msgid "Every day"
+msgstr "每天"
+
+#: gnui
+msgid "Weekends"
+msgstr "周末"
+
+#: gnui
+msgid "Nights"
+msgstr "夜间"
+
+#: gnui
+msgid "Mute on WhatsApp too"
+msgstr "同时在 WhatsApp 中静音"
+
+#: gnui
+msgid "Edit in Settings…"
+msgstr "在设置中编辑…"
+
+#: gnui
+msgid "No quiet hours"
+msgstr "无安静时段"
+
+#: gnui
+msgid "Quiet hours"
+msgstr "安静时段"
+
+#: gnui
+msgid "Notifications from a folder or chat hold back during its quiet hours, every week. Set them from its menu in the chat list."
+msgstr "文件夹或聊天的通知会在每周的安静时段内暂不显示。可在聊天列表中它的菜单里设置。"
+
+#: gnui
+msgid "From"
+msgstr "从"
+
+#: gnui
+msgid "Until"
+msgstr "到"
+
+#: gnui
+msgid "Starts on"
+msgstr "开始日"
+
+#: gnui
+msgid "Starts at"
+msgstr "开始时间"
+
+#: gnui
+msgid "Ends on"
+msgstr "结束日"
+
+#: gnui
+msgid "Ends at"
+msgstr "结束时间"
+
+#: gnui
+msgid "Your phone stays quiet as well. Zap must be running when the hours start; WhatsApp lifts the mute when they end."
+msgstr "你的手机也会保持安静。安静时段开始时 Zap 需要在运行；结束时 WhatsApp 会自动取消静音。"
+
+#: gnui
+msgid "Zap may not use speech recognition. Allow it in System Settings → Privacy & Security."
+msgstr "Zap 无权使用语音识别。请在“系统设置”→“隐私与安全性”中允许。"
+
+#: gnui
+msgid "This Mac cannot transcribe your system's language on the device."
+msgstr "这台 Mac 无法在设备上转写你系统的语言。"
+
+#: gnui
+msgid "Speech recognition is not available."
+msgstr "语音识别不可用。"
+
+#: gnui
+msgid "Could not transcribe this message."
+msgstr "无法转写这条消息。"
+
+#: gnui
+msgid "Transcribing…"
+msgstr "正在转写…"
+
+#: gnui
+msgid "No speech recognized"
+msgstr "未识别到语音"
+
+#: gnui
+msgid "Transcribe"
+msgstr "转写"
+
+#: gnui
+msgid "Copy transcript"
+msgstr "拷贝转写文字"
+
+#: gnui
+msgid "Transcribe voice messages automatically"
+msgstr "自动转写语音消息"
+
+#: gnui
+msgid "On this Mac, with the system's speech recognition: nothing leaves the computer. Off, each voice message has a Transcribe button."
+msgstr "在这台 Mac 上使用系统的语音识别：任何内容都不会离开电脑。关闭时，每条语音消息都有“转写”按钮。"
+
+#: gnui
+msgid "Read text in pictures"
+msgstr "识别图片中的文字"
+
+#: gnui
+msgid "On this Mac, as pictures download, so that ⌘K finds them by their text and the viewer can copy it. Nothing leaves the computer."
+msgstr "在这台 Mac 上随图片下载进行，让 ⌘K 能按文字找到图片，查看器也能拷贝文字。任何内容都不会离开电脑。"
+
+#: gnui
+msgid "Show Text"
+msgstr "显示文字"
+
+#: gnui
+msgid "Hide Text"
+msgstr "隐藏文字"
+
+#: gnui
+msgid "Copied text"
+msgstr "已拷贝文字"
+
+#: gnui
+msgid "Text in the photo"
+msgstr "照片中的文字"
+
+#: gnui
+msgid "Copy All"
+msgstr "全部拷贝"
+
+#: gnui
+msgid "Click a line to copy it."
+msgstr "点按一行即可拷贝。"
+
+#: gnui
+msgid "Transcribe again"
+msgstr "重新转写"

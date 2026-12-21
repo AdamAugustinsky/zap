@@ -43,6 +43,8 @@ func (s *Screen) block(e *screen.Env, d *rowDef) {
 		s.storageBlock(e)
 	case rAbout:
 		s.aboutBlock(e)
+	case rQuiet:
+		s.quietBlock(e)
 	}
 	_ = c
 }
