@@ -38,6 +38,7 @@ type Env struct {
 	narrow bool
 	tabbed bool
 	inset  float32
+	corner float32
 }
 
 // Narrow reports whether the main window is narrow: the list and what it
@@ -69,6 +70,15 @@ func (e *Env) ContentInset() float32 { return e.inset }
 // SetContentInset is the shell's: it says how far the slot it builds next
 // runs under its pane's title row.
 func (e *Env) SetContentInset(px float32) { e.inset = max(px, 0) }
+
+// PaneCorner is the radius, in pixels, of the top-left corner of the pane
+// the slot being built fills (0: square); what it draws at the pane's top
+// edge rounds that corner the same way.
+func (e *Env) PaneCorner() float32 { return e.corner }
+
+// SetPaneCorner is the shell's: it says how round the pane the slot it
+// builds next has its top-left corner.
+func (e *Env) SetPaneCorner(px float32) { e.corner = max(px, 0) }
 
 // C is the window's ui context.
 func (e *Env) C() *ui.Context { return e.K.Context() }

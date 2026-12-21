@@ -158,6 +158,9 @@ func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 		}
 		r[1], drag = max(r[1], top), 0
 	}
+	if p == paneChat {
+		sh.chatTop = r[1]
+	}
 	theme.At(c, r[0], r[1], r[2]-r[0], r[3]-r[1])
 	// The inspector is a full-height split-view material. Keep both
 	// reading columns opaque, even when the window loses focus.
@@ -170,6 +173,9 @@ func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 	c.NextOpacity(op)
 	c.NextFlags(base.Floating)
 	k.NextSize(ui.Px(r[2]-r[0]), ui.Px(r[3]-r[1]))
+	if p == paneChat && sh.chatCorner > 0 {
+		c.NextRadii(sh.chatCorner, 0, 0, 0)
+	}
 	flat := rexui.FlatPane{Fill: rexui.OfRGBA(fill), Drag: drag / k.Scale()}
 	pc := rexui.BeginPaneCard(k.Kit, rexui.PaneCardOpts{Key: sh.panes.PaneKey(p), Flat: &flat})
 	rexui.EndPaneCard(k.Kit, &pc)

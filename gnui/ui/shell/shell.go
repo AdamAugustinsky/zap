@@ -103,6 +103,8 @@ type Shell struct {
 	chatTB         []rexui.Toolbar // each chat pane slot's title row (the split view's others)
 	chatLabel      []string        // and its name
 	lifted         bool            // the chat's title row shares the titlebar band, after the list's toggle
+	chatCorner     float32         // the conversation's top-left radius this frame, pixels
+	chatTop        float32         // the top of the conversation's surface this frame, pixels
 	sideTB         rexui.Toolbar
 	panes          workspace.Layout // where the panes lie and the one in use (panes.go)
 	listDiv        uint32           // the list's divider in panes
@@ -703,6 +705,17 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	if railW > 0 {
 		sh.rail(a, dx, railW, H, tbH)
 	}
+	// With the list away, the conversation's top-left corner sits in the
+	// bend of the rail and the titlebar band: round it, and square it again
+	// as the list slides in beside it.
+	sh.chatCorner = 0
+	if railW > 0 && !split {
+		if g := &sh.glide.list; g.moving {
+			sh.chatCorner = r.Px.RadiusMedium * (1 - ease(g.phase/0.65))
+		} else if !up(paneList) {
+			sh.chatCorner = r.Px.RadiusMedium
+		}
+	}
 	for _, id := range panes {
 		if up(id) && !(split && id == paneChat) {
 			op := showing[id]
@@ -941,11 +954,21 @@ func (sh *Shell) chatIn(a *state.Account, r [4]float32, open bool, i int) {
 		foot := r[3] - ch
 		// from the pane's top: its content starts below the title row and
 		// the banner at rest and scrolls up under them (ContentInset)
-		tr := screen.Rect{X: b.X, Y: r[1], W: b.W, H: max(foot-r[1], 0)}
+		y0 := r[1]
+		if i == 0 && sh.lifted {
+			// A title row raised into the band leaves it the window's
+			// chrome: the messages stay on the surface, below it.
+			y0 = sh.chatTop
+		}
+		tr := screen.Rect{X: b.X, Y: y0, W: b.W, H: max(foot-y0, 0)}
 		if conv != nil {
-			e.SetContentInset(top - r[1])
+			e.SetContentInset(top - y0)
+			if i == 0 {
+				e.SetPaneCorner(sh.chatCorner)
+			}
 			conv.Build(e, tr)
 			e.SetContentInset(0)
+			e.SetPaneCorner(0)
 		} else {
 			e.Placeholder(screen.Rect{X: b.X, Y: top, W: b.W, H: max(foot-top, 0)}, "Conversation")
 		}

@@ -412,6 +412,10 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 		if fade := e.Pt(ztheme.T.SoftFade); fade > 0 {
 			rexui.SoftScrollEdge(e.K.Kit, edge, r.W, top, fade, tint, under, 0)
 		} else {
+			// The edge is the first box HardScrollEdge builds, when it shows.
+			if rc := e.PaneCorner(); rc > 0 && top > 0 && theme.ScrollEdgeVisible(under, !e.K.Inactive()) {
+				c.NextRadii(rc, 0, 0, 0)
+			}
 			rexui.HardScrollEdge(e.K.Kit, edge, r.W, top, tint, under)
 		}
 	}
