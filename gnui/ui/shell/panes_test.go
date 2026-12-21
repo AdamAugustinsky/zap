@@ -312,3 +312,34 @@ func TestTheResidentDrainKeepsEveryAccountCurrent(t *testing.T) {
 			a.Err, b.Model.Chats.Find([]byte("9@s.whatsapp.net")) != 0, a.Model.Chats.Find([]byte("9@s.whatsapp.net")) != 0)
 	}
 }
+
+// TestAWindowThatDrawsNothingIsDrained: with the main window open and no
+// frame of it coming (the screen locked), the cores are drained all the same
+// once lateAfter has passed, their messages left unread; a wake a frame
+// answered is not drained again.
+func TestAWindowThatDrawsNothingIsDrained(t *testing.T) {
+	s := state.New()
+	h := NewApp(&Shell{S: s, Set: &screen.Set{}})
+	h.Shell.mainHandle.Store(new(app.Win)) // open, and it draws nothing
+	f := fake.New(h.Wake)
+	a := s.AddAccount("1", nil, f)
+	s.Focused = true
+	chats := func(id string) {
+		f.Emit(&abi.Event{Tag: abi.EventTagChatUpdated, ChatUpdated: abi.EventChatUpdated{Chat: abi.Chat{ID: []byte(id), Name: []byte("x"), LastActivity: 1}}})
+	}
+	late := func() { h.Event(nil, &app.Event{Kind: app.EvPost, ID: postLate}) }
+	chats("1@s.whatsapp.net")
+	if !h.Shell.unanswered.Load() || !h.late.Stop() {
+		t.Fatal("the wake set no timer")
+	}
+	late()
+	if a.Model.Chats.Len() != 1 || s.Focused || !a.Started {
+		t.Fatalf("late drain: %d chats, focused %v, core started %v", a.Model.Chats.Len(), s.Focused, a.Started)
+	}
+	chats("2@s.whatsapp.net")
+	h.Shell.unanswered.Store(false) // a frame came (Build)
+	late()
+	if a.Model.Chats.Len() != 1 {
+		t.Error("drained outside the frame that answered the wake")
+	}
+}

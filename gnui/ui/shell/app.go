@@ -2,6 +2,7 @@ package shell
 
 import (
 	"sync/atomic"
+	"time"
 
 	"gonativeui/app"
 	"gonativeui/platform"
@@ -9,8 +10,16 @@ import (
 	"zapfast/state"
 )
 
-// postCore is the app post that drains the cores while no window is open.
-const postCore = 1
+// postCore is the app post that drains the cores while no window is open;
+// postLate the one that does for a main window that draws no frames.
+const (
+	postCore = 1
+	postLate = 2
+)
+
+// lateAfter is how long a wake waits for the main window's frame before the
+// cores are drained without one (App.late).
+const lateAfter = time.Second
 
 // App is the application (app.Handler for app.Main): it opens the main
 // window at Start and again when the Dock icon or a menu asks with none
@@ -26,6 +35,12 @@ type App struct {
 
 	a    *app.App
 	main atomic.Pointer[app.Win]
+	// late posts postLate when no frame of the main window answered a wake
+	// (Shell.unanswered) in lateAfter. A window that cannot draw (the screen
+	// locked, the window covered) builds no frame until it can again, and a
+	// core wakes once until it is drained: its messages would wait, unread
+	// and unannounced, and pile up.
+	late *time.Timer
 }
 
 var _ app.Handler = (*App)(nil)
@@ -34,7 +49,24 @@ var _ app.Handler = (*App)(nil)
 func NewApp(sh *Shell) *App {
 	h := &App{Shell: sh, S: sh.S}
 	sh.raise = h.raiseMain
+	h.late = time.AfterFunc(time.Hour, h.lateFired)
+	h.late.Stop()
 	return h
+}
+
+// answerLate has the cores drained in lateAfter unless a frame of the main
+// window does it first. Any goroutine. Only the first wake since the last
+// frame sets the timer: a steady run of wakes must not put it off.
+func (h *App) answerLate() {
+	if h.Shell.unanswered.CompareAndSwap(false, true) {
+		h.late.Reset(lateAfter)
+	}
+}
+
+func (h *App) lateFired() {
+	if h.Shell.unanswered.Load() && !app.Post(app.Event{ID: postLate}, nil) {
+		h.late.Reset(lateAfter) // the post queue is full: again
+	}
 }
 
 // terminate ends the app's state: the screens' quit hooks (the open
@@ -70,6 +102,7 @@ func (h *App) raiseMain() {
 // reaches the window as it closes is drained by the post the close makes.
 func (h *App) Wake() {
 	if w := h.Shell.mainHandle.Load(); w != nil {
+		h.answerLate()
 		w.Wake()
 		return
 	}
@@ -89,7 +122,8 @@ func (h *App) postDrain() {
 }
 
 // drainCores is the resident path's drain of the cores, with no main window
-// open: postCore, or a drain the full queue refused.
+// open (postCore, or a drain the full queue refused) or none that draws
+// (postLate).
 func (h *App) drainCores(a *app.App) {
 	s := h.S
 	h.Shell.drainOwed.Store(false) // this pump is the one owed
@@ -192,7 +226,18 @@ func (h *App) Event(a *app.App, e *app.Event) {
 			h.Shell.noteFrame() // it may have moved while the app was in front
 		}
 	case app.EvPost:
-		if e.ID == postCore && !mainOpen {
+		switch {
+		case e.ID == postCore && !mainOpen:
+			h.drainCores(a)
+		case e.ID == postCore:
+			h.answerLate() // open, its first frame still to come
+		case e.ID == postLate && h.Shell.unanswered.Swap(false):
+			// No frame came: nobody sees the window, so nothing that arrives
+			// is read. Its next frame says otherwise.
+			s.Focused = false
+			if h.Shell.builds < 3 {
+				s.StartCores() // Build does at its third
+			}
 			h.drainCores(a)
 		}
 		return

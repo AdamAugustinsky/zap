@@ -169,6 +169,9 @@ type Shell struct {
 	// refused (App.postDrain): the main window's next frame, or else the
 	// next app event, pumps.
 	drainOwed atomic.Bool
+	// unanswered is a wake of the main window that no frame has answered yet
+	// (App.late).
+	unanswered atomic.Bool
 }
 
 type compactList interface {
@@ -382,6 +385,7 @@ func (sh *Shell) Build(c *ui.Context) {
 	// window is hidden or in the Dock.
 	s.Focused = !k.Inactive() && !s.Lock.Locked && !c.Input().Hidden
 	sh.drainOwed.Store(false) // this pump is the drain a full queue refused
+	sh.unanswered.Store(false)
 	if s.Pump(2 * time.Millisecond) {
 		sh.WakeWindows()
 	}
