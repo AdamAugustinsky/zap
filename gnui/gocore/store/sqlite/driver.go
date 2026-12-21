@@ -273,7 +273,7 @@ func (cn *conn) setup(ctx context.Context, cfg *Config) error {
 		pragma = append(pragma, `PRAGMA key = "x'`...)
 		pragma = hex.AppendEncode(pragma, cfg.Key)
 		pragma = append(pragma, `'"`...)
-		_, err := cn.execBytes(ctx, pragma, nil)
+		_, err := cn.execStatements(ctx, pragma, nil)
 		clear(pragma)
 		if err != nil {
 			return err
@@ -321,6 +321,9 @@ type conn struct {
 	// pragmas are in: what a fault hook is told and asked from (faults.go).
 	path  string
 	ready bool
+	// stmts are the statements prepared before, by their SQL (acquire).
+	stmts map[string]*stmt
+	tick  uint64
 }
 
 var (
@@ -351,6 +354,7 @@ func (cn *conn) Close() error {
 	if cn.closed {
 		return nil
 	}
+	cn.dropStmts(true) // one left would keep the file open after closeV2
 	cn.closed = true
 	if rc := cn.call.Ptr(cn.db).Do(cn.l.closeV2).Int32(); rc != sqliteOK {
 		return &Error{Code: int(rc & 0xff), ExtendedCode: int(rc), Msg: "close failed"}
@@ -384,16 +388,18 @@ func (cn *conn) watch(ctx context.Context) (stop func()) {
 	if done == nil {
 		return func() {}
 	}
-	quit, finished := make(chan struct{}), make(chan struct{})
-	go func() {
+	finished := make(chan struct{})
+	// AfterFunc starts a goroutine only when ctx ends: nearly every
+	// statement of the whatsmeow store's runs under a context that can.
+	unwatch := context.AfterFunc(ctx, func() {
 		defer close(finished)
-		select {
-		case <-done:
-			cn.icall.Ptr(cn.db).Do(cn.l.interrupt)
-		case <-quit:
+		cn.icall.Ptr(cn.db).Do(cn.l.interrupt)
+	})
+	return func() {
+		if !unwatch() {
+			<-finished
 		}
-	}()
-	return func() { close(quit); <-finished }
+	}
 }
 
 // ctxError replaces SQLite's interrupt error with the context's.
@@ -426,7 +432,7 @@ func (cn *conn) prepareAt(off int) (unsafe.Pointer, int, error) {
 	return stmt, next, nil
 }
 
-func (cn *conn) setSQL(query []byte) error {
+func setSQL[T string | []byte](cn *conn, query T) error {
 	if len(query) > 1<<30 {
 		return errors.New("sqlite: statement too long")
 	}
@@ -434,36 +440,144 @@ func (cn *conn) setSQL(query []byte) error {
 	return nil
 }
 
+// errSeveral refuses to prepare a script.
+var errSeveral = errors.New("sqlite: a query takes one statement; Exec runs several")
+
 // rest reports whether the SQL after off holds anything but blanks and
 // semicolons.
 func (cn *conn) rest(off int) bool {
 	return len(bytes.Trim(cn.sqlbuf[off:len(cn.sqlbuf)-1], " \t\r\n;")) > 0
 }
 
-func (cn *conn) exec(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	return cn.execBytes(ctx, []byte(query), args)
+// maxStmts bounds the statements a connection keeps prepared, some
+// kilobytes each: about twice what filing messages and paging chats uses.
+const maxStmts = 64
+
+// cacheable reports whether query is kept prepared: what reads or changes
+// rows, and transactions. A script of several statements is not (prepare
+// refuses it), nor is anything that may change the schema or a setting.
+func cacheable(query string) bool {
+	if len(query) > 4096 {
+		return false
+	}
+	switch strings.ToUpper(firstWord(query)) {
+	case "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "BEGIN", "COMMIT", "ROLLBACK":
+		return true
+	}
+	return false
 }
 
-// execBytes runs every statement of query in turn, each bound from args
-// (by name, by $N or ?N, or by position), and reports the last one's
-// changes.
-func (cn *conn) execBytes(ctx context.Context, query []byte, args []driver.NamedValue) (driver.Result, error) {
+// acquire returns query prepared, from the statements kept or anew; give it
+// back with release. Filing a message runs about twenty statements, and
+// preparing them was a quarter of it (CPU a message 150 → 117 µs,
+// instructions 1.65 → 1.23 million).
+func (cn *conn) acquire(query string) (*stmt, error) {
+	if cn.closed {
+		return nil, driver.ErrBadConn
+	}
+	cn.tick++
+	kept := cn.stmts[query]
+	if kept != nil && !kept.busy {
+		kept.busy, kept.used = true, cn.tick
+		return kept, nil
+	}
+	s, err := cn.prepare(query)
+	if err != nil {
+		return nil, err
+	}
+	s.busy, s.used = true, cn.tick
+	if kept != nil || !cacheable(query) { // the kept one has its rows open still
+		return s, nil
+	}
+	if len(cn.stmts) >= maxStmts {
+		var oldest *stmt
+		for _, o := range cn.stmts {
+			if !o.busy && (oldest == nil || o.used < oldest.used) {
+				oldest = o
+			}
+		}
+		if oldest == nil {
+			return s, nil
+		}
+		delete(cn.stmts, oldest.query)
+		oldest.finalize()
+	}
+	if cn.stmts == nil {
+		cn.stmts = make(map[string]*stmt)
+	}
+	s.query = strings.Clone(query)
+	cn.stmts[s.query] = s
+	return s, nil
+}
+
+// release gives a statement back: reset, so that it holds no lock and no
+// snapshot, and without the values bound to it. One that failed goes.
+func (cn *conn) release(s *stmt, failed bool) {
+	s.busy = false
+	if s.query == "" || failed || cn.closed {
+		delete(cn.stmts, s.query)
+		s.finalize()
+		return
+	}
+	s.rewind()
+}
+
+// dropStmts forgets every statement kept: one whose rows are open is
+// finalized as they close, or at once with the connection.
+func (cn *conn) dropStmts(closing bool) {
+	for _, s := range cn.stmts {
+		s.query = ""
+		if !s.busy || closing {
+			s.finalize()
+		}
+	}
+	clear(cn.stmts)
+}
+
+// exec runs every statement of query in turn, each bound from args (by
+// name, by $N or ?N, or by position), and reports the last one's changes.
+func (cn *conn) exec(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if cn.closed {
 		return nil, driver.ErrBadConn
 	}
 	if op, fault := cn.faultOf(query); fault != FaultNone {
 		var res driver.Result
 		err := cn.withFault(op, fault, func() (err error) {
-			res, err = cn.execStatements(ctx, query, args)
+			res, err = cn.run(ctx, query, args)
 			return err
 		})
 		return res, err
 	}
-	return cn.execStatements(ctx, query, args)
+	return cn.run(ctx, query, args)
+}
+
+func (cn *conn) run(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if !cacheable(query) {
+		cn.dropStmts(false) // it may change what they were prepared against
+		return cn.execStatements(ctx, []byte(query), args)
+	}
+	s, err := cn.acquire(query)
+	if errors.Is(err, errSeveral) {
+		return cn.execStatements(ctx, []byte(query), args)
+	}
+	if err != nil {
+		return nil, ctxError(ctx, err)
+	}
+	stop := cn.watch(ctx)
+	defer stop()
+	var res result
+	if err = s.bind(args); err == nil {
+		res, err = s.run()
+	}
+	cn.release(s, err != nil)
+	if err != nil {
+		return nil, ctxError(ctx, err)
+	}
+	return res, nil
 }
 
 func (cn *conn) execStatements(ctx context.Context, query []byte, args []driver.NamedValue) (driver.Result, error) {
-	if err := cn.setSQL(query); err != nil {
+	if err := setSQL(cn, query); err != nil {
 		return nil, err
 	}
 	defer clear(cn.sqlbuf) // the key pragma passes through here
@@ -521,14 +635,14 @@ func (cn *conn) ExecContext(ctx context.Context, query string, args []driver.Nam
 }
 
 func (cn *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	s, err := cn.prepare(query)
+	s, err := cn.acquire(query)
 	if err != nil {
 		return nil, err
 	}
 	s.ownedByRows = true
-	r, err := s.query(ctx, args)
+	r, err := s.open(args)
 	if err != nil {
-		s.finalize()
+		cn.release(s, true)
 		return nil, err
 	}
 	return r, nil
@@ -550,7 +664,7 @@ func (cn *conn) prepare(query string) (*stmt, error) {
 	if cn.closed {
 		return nil, driver.ErrBadConn
 	}
-	if err := cn.setSQL([]byte(query)); err != nil {
+	if err := setSQL(cn, query); err != nil {
 		return nil, err
 	}
 	h, next, err := cn.prepareAt(0)
@@ -563,7 +677,7 @@ func (cn *conn) prepare(query string) (*stmt, error) {
 	s := &stmt{cn: cn, h: h}
 	if cn.rest(next) {
 		s.finalize()
-		return nil, errors.New("sqlite: a query takes one statement; Exec runs several")
+		return nil, errSeveral
 	}
 	s.mapParams()
 	return s, nil
@@ -631,11 +745,21 @@ type stmt struct {
 	params []param
 	// numInput is the number of arguments, -1 with named parameters.
 	numInput int
-	// ownedByRows: the statement exists for one query, and its rows
-	// finalize it.
+	// ownedByRows: the statement was acquired for one query, and its rows
+	// release it.
 	ownedByRows bool
 	rows        *rows
 	closed      bool
+
+	// query is the SQL it is kept under (conn.stmts), empty when it is
+	// not; busy while it is acquired, and used is when it last was.
+	query string
+	busy  bool
+	used  uint64
+	// stepped: it ran since it was last reset.
+	stepped bool
+	// names and decl are the columns', read once (open).
+	names, decl []string
 }
 
 var (
@@ -676,6 +800,17 @@ func (s *stmt) finalize() {
 	if !s.closed {
 		s.closed = true
 		s.cn.call.Ptr(s.h).Do(s.cn.l.finalize)
+	}
+}
+
+// rewind resets the statement and drops the values bound to it.
+func (s *stmt) rewind() {
+	if s.stepped {
+		s.cn.call.Ptr(s.h).Do(s.cn.l.reset)
+		s.stepped = false
+	}
+	if len(s.params) > 0 {
+		s.cn.call.Ptr(s.h).Do(s.cn.l.clearBindings)
 	}
 }
 
@@ -775,6 +910,7 @@ func lookupArg(args []driver.NamedValue, p param) (driver.Value, bool) {
 // run steps the statement to its end and reports its changes.
 func (s *stmt) run() (result, error) {
 	c, l := s.cn.call, s.cn.l
+	s.stepped = true
 	for {
 		switch rc := c.Ptr(s.h).Do(l.step).Int32(); rc {
 		case sqliteRow:
@@ -798,9 +934,7 @@ func (s *stmt) start(args []driver.NamedValue) error {
 	if s.rows != nil {
 		return errors.New("sqlite: the statement's rows are still open")
 	}
-	c, l := s.cn.call, s.cn.l
-	c.Ptr(s.h).Do(l.reset)
-	c.Ptr(s.h).Do(l.clearBindings)
+	s.rewind()
 	return s.bind(args)
 }
 
@@ -841,23 +975,25 @@ func (s *stmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driv
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.query(ctx, args)
+	return s.open(args)
 }
 
-// query binds and returns the rows; database/sql closes them when ctx ends.
-func (s *stmt) query(_ context.Context, args []driver.NamedValue) (*rows, error) {
+// open binds and returns the rows; database/sql closes them when the
+// query's context ends.
+func (s *stmt) open(args []driver.NamedValue) (*rows, error) {
 	if err := s.start(args); err != nil {
 		return nil, err
 	}
 	c, l := s.cn.call, s.cn.l
-	n := int(c.Ptr(s.h).Do(l.columnCount).Int32())
-	r := &rows{s: s, names: make([]string, n), decl: make([]string, n)}
-	for i := range n {
-		r.names[i] = cString(c.Ptr(s.h).Int32(int32(i)).Do(l.columnName).Ptr())
-		r.decl[i] = strings.ToUpper(cString(c.Ptr(s.h).Int32(int32(i)).Do(l.columnDecltype).Ptr()))
+	if n := int(c.Ptr(s.h).Do(l.columnCount).Int32()); n != len(s.names) {
+		s.names, s.decl = make([]string, n), make([]string, n)
+		for i := range n {
+			s.names[i] = cString(c.Ptr(s.h).Int32(int32(i)).Do(l.columnName).Ptr())
+			s.decl[i] = strings.ToUpper(cString(c.Ptr(s.h).Int32(int32(i)).Do(l.columnDecltype).Ptr()))
+		}
 	}
-	s.rows = r
-	return r, nil
+	s.rows = &rows{s: s, names: s.names, decl: s.decl}
+	return s.rows, nil
 }
 
 type rows struct {
@@ -865,6 +1001,7 @@ type rows struct {
 	names    []string
 	decl     []string
 	done     bool
+	failed   bool
 	stmtGone bool
 }
 
@@ -887,9 +1024,9 @@ func (r *rows) Close() error {
 		return nil
 	}
 	if s.ownedByRows {
-		s.finalize()
+		s.cn.release(s, r.failed)
 	} else {
-		s.cn.call.Ptr(s.h).Do(s.cn.l.reset)
+		s.rewind()
 	}
 	return nil
 }
@@ -903,13 +1040,14 @@ func (r *rows) Next(dest []driver.Value) error {
 		return driver.ErrBadConn
 	}
 	c, l := s.cn.call, s.cn.l
+	s.stepped = true
 	switch rc := c.Ptr(s.h).Do(l.step).Int32(); rc {
 	case sqliteRow:
 	case sqliteDone:
 		r.done = true
 		return io.EOF
 	default:
-		r.done = true
+		r.done, r.failed = true, true
 		return s.cn.lastError(rc)
 	}
 	for i := range dest {

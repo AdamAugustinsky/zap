@@ -1,8 +1,8 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
+	"strings"
 	"sync/atomic"
 )
 
@@ -67,14 +67,13 @@ func InjectFaults(hook func(path string, op FaultOp) Fault) (restore func()) {
 
 // faultOf asks the hook about query, a statement or COMMIT of a set-up
 // connection; FaultNone without a hook.
-func (cn *conn) faultOf(query []byte) (FaultOp, Fault) {
+func (cn *conn) faultOf(query string) (FaultOp, Fault) {
 	hook := faultHook.Load()
 	if hook == nil || !cn.ready {
 		return FaultExec, FaultNone
 	}
-	word := bytes.ToUpper(firstWord(query))
 	op := FaultExec
-	switch string(word) {
+	switch strings.ToUpper(firstWord(query)) {
 	case "COMMIT", "END":
 		op = FaultCommit
 	case "BEGIN", "ROLLBACK", "SAVEPOINT", "RELEASE", "PRAGMA", "SELECT", "":
@@ -83,9 +82,9 @@ func (cn *conn) faultOf(query []byte) (FaultOp, Fault) {
 	return op, (*hook)(cn.path, op)
 }
 
-func firstWord(query []byte) []byte {
-	query = bytes.TrimLeft(query, " \t\r\n;")
-	end := bytes.IndexAny(query, " \t\r\n;(\x00")
+func firstWord(query string) string {
+	query = strings.TrimLeft(query, " \t\r\n;")
+	end := strings.IndexAny(query, " \t\r\n;(\x00")
 	if end < 0 {
 		end = len(query)
 	}
