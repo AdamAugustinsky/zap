@@ -2,10 +2,12 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 
 	"zapfast/abi"
@@ -20,6 +22,27 @@ import (
 // removeTimeout is how long RemoveAccount waits for the phone to unlink
 // before the account goes anyway (upstream's 15 s).
 const removeTimeout = 15 * time.Second
+
+// redialMax is the longest wait between two tries to reach WhatsApp, for the
+// engine's own (redial) and for whatsmeow's after a lost connection
+// (newClient): a computer offline all night is back soon after its network.
+const redialMax = 30 * time.Second
+
+// redial is the next try of a linked account whose connection could not be
+// made at all, as at a login before the network is up: whatsmeow tries again
+// only for a connection it once had.
+type redial struct {
+	timer *time.Timer
+	tries int
+}
+
+// stop ends the wait for the next try.
+func (r *redial) stop() {
+	if r.timer != nil {
+		r.timer.Stop()
+		r.timer = nil
+	}
+}
 
 func linkFailed(msg string) abi.LinkStatus {
 	var s abi.LinkStatus
@@ -100,6 +123,8 @@ func (e *Engine) emitMe() {
 // connect starts the connection: while unlinked with the QR channel first,
 // whose codes arrive as Unlinked.
 func (e *Engine) connect() {
+	e.redial.stop()
+	e.redial.tries = 0
 	if e.qrCancel != nil {
 		e.qrCancel()
 		e.qrCancel = nil
@@ -136,16 +161,43 @@ func (e *Engine) connect() {
 	} else {
 		e.setStatus(linkTag(abi.LinkStatusTagConnecting))
 	}
+	e.dial()
+}
+
+// dial opens the connection. A linked account that cannot reach WhatsApp
+// reads as offline and tries again by itself, each wait longer up to
+// redialMax; linking, which someone is watching, says why it failed.
+func (e *Engine) dial() {
 	cli, gen := e.cli, e.gen
 	e.job(func(ctx context.Context) func() {
-		if err := cli.Connect(ctx); err != nil {
-			return func() {
-				if gen == e.gen {
-					e.setStatus(linkFailed("Could not connect to WhatsApp: " + err.Error()))
-				}
-			}
+		err := cli.Connect(ctx)
+		if err == nil {
+			return nil
 		}
-		return nil
+		return func() {
+			if gen != e.gen || e.dead {
+				return
+			}
+			pn, lid := cli.OwnID()
+			if (pn.IsEmpty() && lid.IsEmpty()) || errors.Is(err, wastore.ErrDeviceDeleted) {
+				e.setStatus(linkFailed("Could not connect to WhatsApp: " + err.Error()))
+				return
+			}
+			slog.Warn("zapfast wa: WhatsApp could not be reached", "err", err)
+			e.setStatus(linkDisconnected("WhatsApp could not be reached"))
+			e.redial.stop()
+			e.redial.tries++
+			var timer *time.Timer
+			timer = time.AfterFunc(min(time.Duration(e.redial.tries)*e.redialStep, redialMax), func() {
+				e.post(func() {
+					if e.redial.timer == timer && !e.dead {
+						e.redial.timer = nil
+						e.dial()
+					}
+				})
+			})
+			e.redial.timer = timer
+		}
 	})
 }
 
@@ -237,6 +289,7 @@ func (e *Engine) loggedOut() {
 		e.qrCancel()
 		e.qrCancel = nil
 	}
+	e.redial.stop()
 	e.cli.Disconnect()
 	e.qr, e.pairCode, e.pairingPhone = "", "", ""
 	e.setSyncing(false)
@@ -261,6 +314,7 @@ func (e *Engine) loggedOut() {
 // deletes the account's folders once it hears AccountRemoved.
 func (e *Engine) removeAccount() {
 	e.dead = true
+	e.redial.stop()
 	cli := e.cli
 	e.job(func(ctx context.Context) func() {
 		ctx, cancel := context.WithTimeout(ctx, removeTimeout)
@@ -287,8 +341,13 @@ func (e *Engine) reconnect() {
 	e.connect()
 }
 
-// resumed reconnects a connected link after the machine slept.
+// resumed reconnects a connected link after the machine slept, and tries at
+// once again for one that waits to (redial).
 func (e *Engine) resumed() {
+	if e.redial.timer != nil {
+		e.connect()
+		return
+	}
 	if !e.linkIs(abi.LinkStatusTagConnected) {
 		return
 	}
@@ -323,6 +382,8 @@ func (e *Engine) announcePresence() {
 
 // connected is whatsmeow's Connected: the link works.
 func (e *Engine) connected() {
+	e.redial.stop()
+	e.redial.tries = 0
 	if e.qrCancel != nil {
 		e.qrCancel()
 		e.qrCancel = nil

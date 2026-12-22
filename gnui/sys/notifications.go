@@ -32,9 +32,10 @@ const (
 type permission uint8
 
 const (
-	permUnknown permission = iota // the status has not arrived yet
-	permAsk                       // the user has not been asked
-	permAsking                    // the question is up
+	permUnknown  permission = iota // no status request has succeeded yet
+	permChecking                   // awaiting the system's current setting
+	permAsk                        // the user has not been asked
+	permAsking                     // the question is up
 	permGranted
 	permDenied
 )
@@ -45,6 +46,7 @@ type sent struct {
 	acct, chat string // chat is the key it waits under
 	id         string
 	retried    bool
+	custom     string // played once, only after permission and privacy checks
 }
 
 // ringing is the incoming call the desktop was told about.
@@ -57,11 +59,12 @@ type ringing struct {
 }
 
 type notifications struct {
-	on       bool // the center can be used
-	perm     permission
-	held     []*sent
-	tracked  waiting
-	inflight map[notify.Ticket]*sent
+	on          bool // the center can be used
+	testPending bool // explicit local sound check, no account or reply target
+	perm        permission
+	held        []*sent
+	tracked     waiting
+	inflight    map[notify.Ticket]*sent
 
 	// call is the incoming call the desktop was told about.
 	call ringing
@@ -85,9 +88,21 @@ func (y *System) startNotifications() {
 		return
 	}
 	n.on = true
+	y.checkNotificationPermission()
+}
+
+// System Settings can change while Zap is running. Only one query or
+// permission prompt may be outstanding, so a late answer cannot undo a grant.
+func (y *System) checkNotificationPermission() {
+	n := &y.n
+	if !n.on || n.perm == permChecking || n.perm == permAsking {
+		return
+	}
 	if _, err := y.center.Status(); err != nil {
 		logWarn("notification status", "err", err)
+		return
 	}
+	n.perm = permChecking
 }
 
 // chatTitle is the chat's name, else its number.
@@ -111,16 +126,17 @@ func (y *System) picture(a *state.Account, chat, sender []byte) string {
 	return ""
 }
 
-// nativeSound is what the notification itself plays: the system's sound for
-// every sound of the settings but a custom file, which the system cannot
-// take from outside the bundle (the app plays it) and none. Pidgin's own
-// sounds are GPL-2.0 and not shipped.
-func nativeSound(c state.SoundChoice) string {
+// The center plays the system sound. Custom files outside the bundle must
+// be played by the app. Pidgin's own sounds are GPL-2.0 and not shipped.
+func (n *sent) setSound(c state.SoundChoice) {
+	n.note.Sound, n.custom = "", ""
 	switch c.Sound {
-	case state.SoundNone, state.SoundCustom:
-		return ""
+	case state.SoundNone:
+	case state.SoundCustom:
+		n.custom = string(c.Path)
+	default:
+		n.note.Sound = notify.SoundDefault
 	}
-	return notify.SoundDefault
 }
 
 // ---- Posting ----
@@ -129,8 +145,13 @@ func nativeSound(c state.SoundChoice) string {
 // has said whether the app may post.
 func (y *System) send(n *sent) {
 	switch y.n.perm {
-	case permDenied:
-		return
+	case permUnknown, permDenied:
+		// The user may have enabled notifications without returning to Zap.
+		// Check silently, keeping this burst only until the answer arrives.
+		y.checkNotificationPermission()
+		if y.n.perm != permChecking {
+			return
+		}
 	case permGranted:
 		y.post(n)
 		return
@@ -182,13 +203,16 @@ func (y *System) post(n *sent) {
 		if call {
 			n.note.Title, n.note.Body = incomingCallLocked()
 		} else {
-			n.note.Sound = nativeSound(logic.SoundFor(&y.s.Settings, nil, ok && ch.Group(), false))
+			n.setSound(logic.SoundFor(&y.s.Settings, nil, ok && ch.Group(), false))
 		}
 	}
 	res, err := y.center.Post(n.note)
 	if err != nil {
 		logWarn("notification not posted", "err", err)
 		return
+	}
+	if n.custom != "" && !n.retried {
+		y.play(n.custom)
 	}
 	n.id = res.ID
 	key := n.chat
@@ -209,6 +233,7 @@ func (y *System) result(r notify.Result) {
 		case notify.StatusDenied:
 			y.denied()
 		default:
+			y.setNotificationsBlocked(false)
 			n.perm = permAsk
 			if len(n.held) > 0 {
 				y.askPermission()
@@ -241,6 +266,7 @@ func (y *System) result(r notify.Result) {
 }
 
 func (y *System) granted() {
+	y.setNotificationsBlocked(false)
 	held := y.n.held
 	y.n.perm, y.n.held = permGranted, nil
 	for _, n := range held {
@@ -249,7 +275,15 @@ func (y *System) granted() {
 }
 
 func (y *System) denied() {
+	y.setNotificationsBlocked(true)
 	y.n.perm, y.n.held = permDenied, nil
+}
+
+func (y *System) setNotificationsBlocked(blocked bool) {
+	if y.s.NotificationsBlocked != blocked {
+		y.s.NotificationsBlocked = blocked
+		y.s.Touch()
+	}
 }
 
 // ---- Withdrawing ----
@@ -314,6 +348,12 @@ func (y *System) forgetAccount(a *state.Account) {
 // asked to; then it empties the queues. Clears come after posts: a chat read
 // in the same frame is read.
 func (y *System) drain(s *state.State) {
+	if y.n.testPending {
+		y.n.testPending = false
+		if _, err := y.center.Post(notify.Note{Title: "Zap", Body: i18n.T("Test notification"), Sound: notify.SoundDefault}); err != nil {
+			logWarn("notification test failed", "err", err)
+		}
+	}
 	if len(s.Notices) > 0 {
 		for i := range s.Notices {
 			y.notice(&s.Notices[i])
@@ -359,17 +399,15 @@ func (y *System) notice(c *state.Notice) {
 		Title:    c.Title,
 		Body:     c.Body,
 		UserData: encodeTarget(c.Account, chat, string(c.Message)),
-		Sound:    nativeSound(c.Sound),
 	}
 	if !c.Hidden {
 		// A hidden one carries nothing of the message, not even Reply.
 		note.Category = catMessage
 		note.Attachment = string(c.Picture)
 	}
-	if c.Sound.Sound == state.SoundCustom {
-		y.play(string(c.Sound.Path))
-	}
-	y.send(&sent{note: note, acct: c.Account, chat: chat})
+	n := &sent{note: note, acct: c.Account, chat: chat}
+	n.setSound(c.Sound)
+	y.send(n)
 }
 
 // ---- A call rings ----

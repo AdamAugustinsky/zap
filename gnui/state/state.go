@@ -731,6 +731,9 @@ type State struct {
 	Notices      []Notice
 	NoticeClears []NoticeClear
 	Attention    bool
+	// NotificationsBlocked is the system's decision, independent of each
+	// account's notification switch. It is never saved to disk.
+	NotificationsBlocked bool
 	// Staged are the open chat's attachments in the composer, which
 	// ui/composer owns (it keeps other chats' with their drafts); the
 	// cropper reaches a picture by ID (StagedByID).

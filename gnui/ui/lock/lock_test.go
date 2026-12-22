@@ -609,3 +609,40 @@ func TestTheLockScreenNamesItsControls(t *testing.T) {
 	r := newRig(t, password)
 	r.LintNames("lock screen")
 }
+
+// The lock comes on time though the window draws no frame after the last
+// input: a covered window holds the frame it asked for, the timer does not.
+func TestTheLockComesOnTimeWithNoFrame(t *testing.T) {
+	r := newRig(t, password)
+	r.tryPassword(t, password)
+	r.until(t, "unlocked", func() bool { return !r.s.Lock.Locked })
+	r.s.Settings.AppLockAfter = state.LockOneMinute
+	woken := make(chan struct{}, 16)
+	r.s.Wake = func() {
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	}
+	r.ls.cancelTimer()
+	r.clock.Advance(time.Minute - 50*time.Millisecond)
+	r.ls.Tick(r.s, r.Context()) // the last frame, 50 ms before the minute is over
+	if r.s.Lock.Locked {
+		t.Fatal("locked early")
+	}
+	timer := r.ls.timer
+	r.ls.Tick(r.s, r.Context())
+	if r.ls.timer != timer {
+		t.Error("each frame makes a timer")
+	}
+	select {
+	case <-woken:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing wakes the app to lock")
+	}
+	r.clock.Advance(51 * time.Millisecond)
+	r.ls.Tick(r.s, nil)
+	if !r.s.Lock.Locked {
+		t.Error("not locked after a minute")
+	}
+}

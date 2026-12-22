@@ -5381,3 +5381,9 @@ msgstr ""
 
 msgid "Could not load chat history"
 msgstr ""
+
+msgid "Notifications are off in macOS"
+msgstr ""
+
+msgid "Test notification"
+msgstr ""

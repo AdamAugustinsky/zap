@@ -162,6 +162,7 @@ There are 19 numbered groups and 144 checkboxes (143 in the main checklist, incl
 ## 14. Notifications, Dock and the menu-bar item (real)
 
 - [ ] **[NT-001]** With ZapFast in the background (another app in front), send a message from Phone B. Expect: the first one asks for notification permission once; the banner then shows the chat name, the sender in groups, the text and the chat's picture. Allow banners in System Settings > Notifications > ZapFast if asked.
+  - To check macOS delivery alone, allow notifications for Zap and cover its window completely. Run `"$APP/Contents/MacOS/zapfast" test-notification`. A local test banner should appear with the system sound while Zap stays in the background. This command requires a running copy and sends nothing to WhatsApp.
 - [ ] **[NT-003]** Click the banner. Expect: ZapFast comes forward on that account and chat, scrolls to the message and flashes it. With the app lock on and locked: the click shows the lock, and the chat opens after unlocking. A locked app's banner reads "New message" ([NT-005]).
 - [ ] **[NT-015]** From the next banner choose Reply (pull it down or hover), type text and press Send. Expect: the text goes to that chat on Phone B, the chat is marked read in ZapFast and the banner goes.
 - [ ] **[NT-004]** Read the chat in ZapFast while a banner is still up. Expect: the banner goes away on its own.

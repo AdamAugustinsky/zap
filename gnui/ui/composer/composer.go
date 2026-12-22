@@ -206,9 +206,41 @@ func (s *Screen) Init(e *screen.Env) error {
 	// The system's answer about the microphone, and a recording read.
 	e.S.OnAppEvent(s, func(st *state.State, ev *app.Event) bool { return s.voice.appEvent(st, ev) })
 	e.S.OnInUse(s, func(*state.State) bool { return s.voice.recording() })
+	e.S.OnPumped(s, s.pumped)
 	s.voice.init(e)
 	s.voice.waveK = ui.HashString(0, "zapfast composer waveform"+s.name)
 	return nil
+}
+
+// pumped does what the composer owes whether or not it is built
+// (State.OnPumped): a voice message on its way out, the end of "typing…",
+// the draft after a pause, and a send that waited for its pictures.
+func (s *Screen) pumped(st *state.State) {
+	s.voice.step(s, s.env)
+	a := s.acct
+	if a == nil || len(s.chat) == 0 {
+		return
+	}
+	s.tick(s.env, a)
+	if !s.paste.sendQueued || !a.Active() || !s.ready {
+		return
+	}
+	// The attachments and the reply are the pane's that shows the chat.
+	if s.ref != a.Open {
+		if !a.InSplit(s.ref) {
+			return
+		}
+		a.SideBegin(s.ref)
+		defer a.SideEnd(s.ref)
+	}
+	ch, ok := a.OpenChatView()
+	if !ok || !bytes.Equal(ch.ID(), s.chat) || !canSend(&ch) || s.selecting(s.env) || s.voice.recording() {
+		return
+	}
+	s.takePictures()
+	if s.paste.sendQueued && s.picturesReady() {
+		s.send(s.env, a, ch)
+	}
 }
 
 // Event takes the files a file dialog picked for a chat, a cropped picture,

@@ -146,6 +146,12 @@ func newClient(device *wastore.Device, name string, log waLog.Logger) Client {
 	// A message that stays undecryptable is asked of the phone, as
 	// WhatsApp Web does.
 	c.AutomaticMessageRerequestFromPhone = true
+	// whatsmeow waits 2 s more after each failure, without end: a night
+	// offline would leave minutes between the tries.
+	c.AutoReconnectHook = func(error) bool {
+		c.AutoReconnectErrors = min(c.AutoReconnectErrors, int(redialMax/(2*time.Second)))
+		return true
+	}
 	return &waClient{c: c, http: &http.Client{Timeout: 30 * time.Second}}
 }
 
@@ -209,12 +215,19 @@ func (w *waClient) QRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelIte
 	return w.c.GetQRChannel(ctx)
 }
 
-func (w *waClient) Connect(ctx context.Context) error { return w.c.ConnectContext(ctx) }
-func (w *waClient) Disconnect()                       { w.c.Disconnect() }
-func (w *waClient) IsConnected() bool                 { return w.c.IsConnected() && w.c.IsLoggedIn() }
-func (w *waClient) ResetConnection()                  { w.c.ResetConnection() }
-func (w *waClient) Logout(ctx context.Context) error  { return w.c.Logout(ctx) }
-func (w *waClient) Forget(ctx context.Context) error  { return w.c.Store.Delete(ctx) }
+func (w *waClient) Connect(ctx context.Context) error {
+	if w.c.Store.ID != nil {
+		// End whatsmeow's own wait for its next try, or a login that
+		// hangs: this connection takes their place.
+		w.c.Disconnect()
+	}
+	return w.c.ConnectContext(ctx)
+}
+func (w *waClient) Disconnect()                      { w.c.Disconnect() }
+func (w *waClient) IsConnected() bool                { return w.c.IsConnected() && w.c.IsLoggedIn() }
+func (w *waClient) ResetConnection()                 { w.c.ResetConnection() }
+func (w *waClient) Logout(ctx context.Context) error { return w.c.Logout(ctx) }
+func (w *waClient) Forget(ctx context.Context) error { return w.c.Store.Delete(ctx) }
 
 func (w *waClient) PairPhone(ctx context.Context, phone string) (string, error) {
 	return w.c.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (macOS)")

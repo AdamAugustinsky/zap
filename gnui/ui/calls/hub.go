@@ -57,8 +57,11 @@ type hub struct {
 	// the call's window waits for the app lock to open (it shows who is
 	// calling, which a locked app does not say).
 	winSeen, waitUnlock bool
-	scratch             abi.CallUpdate
-	nameBuf             []byte
+	// timer wakes the app at due, tick's next deadline.
+	timer   *time.Timer
+	due     time.Time
+	scratch abi.CallUpdate
+	nameBuf []byte
 }
 
 // call is the call on screen.
@@ -119,6 +122,7 @@ func hubOf(s *state.State) *hub {
 	s.Listen(h, abi.EventTagCall, abi.EventTagCallDevices, abi.EventTagCallLog, abi.EventTagIncoming)
 	s.OnLock(h, h.locked)
 	s.OnAccountGone(h, h.gone)
+	s.OnPumped(h, func(s *state.State) { h.tick(s.Now()) })
 	hubs = append(hubs, h)
 	return h
 }
@@ -443,7 +447,8 @@ func (h *hub) appendStatus(dst []byte, now time.Time) []byte {
 	return appendStatus(dst, &h.call.u, s, ok, h.caller())
 }
 
-// tick is the upkeep of each frame (zf:src/app/calls.rs:540): the
+// tick is the upkeep of each frame, and of each drain with none (the windows
+// may be covered or closed; zf:src/app/calls.rs:540): the
 // farewell's end, a placing call that never heard back, a locked chat's call
 // put back in the call bar, and the call window closed by its own button.
 func (h *hub) tick(now time.Time) {
@@ -475,6 +480,32 @@ func (h *hub) tick(now time.Time) {
 			c.hidden = true
 			h.gen++
 		}
+	}
+	h.arm(now)
+}
+
+// arm sets the timer for what tick ends next, the farewell or a call placed
+// that hears nothing back: no frame may come to notice it.
+func (h *hub) arm(now time.Time) {
+	c := &h.call
+	var due time.Time
+	switch {
+	case !c.on:
+	case !c.until.IsZero():
+		due = c.until
+	case !c.placed.IsZero() && c.u.Phase == abi.CallPhasePlacing:
+		due = c.placed.Add(placingTimeout)
+	}
+	if due.Equal(h.due) {
+		return
+	}
+	h.due = due
+	if h.timer != nil {
+		h.timer.Stop()
+		h.timer = nil
+	}
+	if !due.IsZero() {
+		h.timer = time.AfterFunc(due.Sub(now)+time.Millisecond, h.s.Wake)
 	}
 }
 

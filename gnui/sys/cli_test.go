@@ -36,10 +36,10 @@ func socketDir(t *testing.T) string {
 	return d
 }
 
-// TH-007, NT-012: `quit` and `reload-themes` only talk to a copy that runs;
+// TH-007, NT-012: control commands only talk to a copy that runs;
 // with none running they do nothing and never start ZapFast.
 func TestAControlCommandWithNoCopyRunningDoesNothingAndStartsNothing(t *testing.T) {
-	for _, cmd := range []string{"quit", "reload-themes"} {
+	for _, cmd := range []string{"quit", "reload-themes", "test-notification"} {
 		dir := socketDir(t)
 		var e bytes.Buffer
 		if code, done := launchIn(dir, &e, cmd); !done || code != 0 {
@@ -54,6 +54,22 @@ func TestAControlCommandWithNoCopyRunningDoesNothingAndStartsNothing(t *testing.
 			t.Fatalf("%s: %v %v", cmd, sec, err)
 		}
 		p.Close()
+	}
+}
+
+func TestLocalNotificationCheckWakesWithoutOpeningAChat(t *testing.T) {
+	r := newRig(t)
+	r.win = nil
+	woke := false
+	r.s.Wake = func() { woke = true }
+	if r.y.openArgs([]string{"test-notification"}) || !woke {
+		t.Fatal("the check must wake the resident app without showing the main window")
+	}
+	r.frame()
+	r.frame()
+	n := r.lastNote()
+	if len(r.c.posts) != 1 || n.Sound != notify.SoundDefault || len(n.UserData) != 0 || n.Category != "" || n.Thread != "" {
+		t.Fatal("expected one audible local notification without any chat or reply target")
 	}
 }
 

@@ -63,6 +63,7 @@ const (
 	rChatLock
 
 	rNotify
+	rNotifyBlocked
 	rShowContent
 	rMsgSound
 	rLimit
@@ -155,6 +156,7 @@ var rowDefs = func() []rowDef {
 		{id: rChatLock, sec: secChats, title: m("Locked chats code"), desc: m("Opens the Locked tab on this computer. It hides chats, it does not encrypt them."), ctrl: 260},
 
 		{id: rNotify, sec: secNotifications, title: m("Desktop notifications"), desc: m("For chats you are not looking at. Muted chats stay quiet."), ctrl: 54},
+		{id: rNotifyBlocked, sec: secNotifications, title: m("Notifications are off in macOS"), kw: []tx{m("Open Settings")}, ctrl: 160},
 		{id: rShowContent, sec: secNotifications, title: m("Show message content in notifications"), desc: m("When off, they say only “New message”."), ctrl: 54},
 		{id: rMsgSound, sec: secNotifications, title: m("Message sound"), ctrl: 230},
 		{id: rLimit, sec: secNotifications, title: m("Limit repeat notifications"), desc: m("After one notification, a chat stays quiet for 10 minutes. Opening the chat resets this. In groups, mentions and replies to you still notify."), ctrl: 230},

@@ -94,6 +94,12 @@ func (y *System) openArgs(args []string) (show bool) {
 	case cmdReloadThemes:
 		y.reload()
 		return false
+	case cmdTestNotification:
+		if y.n.on {
+			y.n.testPending = true
+			y.s.Wake()
+		}
+		return false
 	case cmdLink:
 		return y.openArg(arg)
 	case cmdShow:
@@ -215,7 +221,8 @@ func (y *System) show(s *state.State, a *state.Account) {
 func (y *System) reply(a *state.Account, chat, text string) {
 	cmd := a.Cmd(abi.CommandTagSendText)
 	cmd.SendText.Chat, cmd.SendText.Text = []byte(chat), []byte(text)
-	if a.Send(cmd) != nil {
+	if err := a.Send(cmd); err != nil {
+		y.s.NotSent(a, []byte(chat), []byte(text), err)
 		return
 	}
 	cmd = a.Cmd(abi.CommandTagMarkRead)

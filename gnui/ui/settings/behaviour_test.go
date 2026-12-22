@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +83,34 @@ func TestSettingsCategoryAndGlobalSearch(t *testing.T) {
 	r.click(ui.RoleListItem, "All")
 	if !r.has(ui.RoleSwitch, "Enter sends") || !r.has(ui.RoleComboBox, "Font") {
 		t.Fatal("All did not restore the full form")
+	}
+}
+
+func TestBlockedNotificationsOfferSystemSettings(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS notification settings")
+	}
+	r := newRig(t, 760, 640, nil)
+	connect(r)
+	r.s.NotificationsBlocked = true
+	r.click(ui.RoleListItem, "Notifications")
+	old := openNotificationSettings
+	t.Cleanup(func() { openNotificationSettings = old })
+	opened := 0
+	openNotificationSettings = func() error { opened++; return nil }
+	r.click(ui.RoleButton, "Open Settings")
+	if opened != 1 || !r.s.Acct().Settings.Notifications {
+		t.Fatal("the button must open the system pane and leave the account preference alone")
+	}
+	r.click(ui.RoleSwitch, "Desktop notifications")
+	if r.has(ui.RoleButton, "Open Settings") {
+		t.Fatal("offered a system change for an account with notifications off")
+	}
+	r.click(ui.RoleSwitch, "Desktop notifications")
+	r.s.NotificationsBlocked = false
+	r.Frames(2)
+	if r.has(ui.RoleButton, "Open Settings") {
+		t.Fatal("still showing a permission warning after access was granted")
 	}
 }
 

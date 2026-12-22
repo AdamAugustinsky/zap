@@ -12,7 +12,9 @@ import (
 	"gonativeui/menu"
 
 	"zapfast/abi"
+	"zapfast/core"
 	"zapfast/core/fake"
+	"zapfast/logic"
 	"zapfast/state"
 )
 
@@ -52,14 +54,18 @@ func TestANotificationWhosePictureCannotBeCopiedIsPostedWithoutIt(t *testing.T) 
 // waits for the answer.
 func TestTheFirstNotificationAsksForPermissionAndWaits(t *testing.T) {
 	r := newRig(t)
-	r.y.n.perm = permUnknown
+	r.y.checkNotificationPermission()
 	r.incoming(ada, ada, "one", 1)
 	if len(r.c.posts) != 0 || r.c.asked != 0 {
 		t.Fatal("it posted, or asked, before the status came")
 	}
 	r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: notify.StatusNotDetermined}))
-	if r.c.asked != 1 {
-		t.Fatalf("asked %d times", r.c.asked)
+	if r.c.asked != 1 || r.c.requested != notify.Alert|notify.Sound|notify.Badge {
+		t.Fatalf("asked %d times for %v", r.c.asked, r.c.requested)
+	}
+	r.y.appEvent(&app.Event{Kind: app.EvActivated})
+	if r.c.statuses != 2 {
+		t.Fatal("activation started another query over the permission prompt")
 	}
 	r.incoming(group, grace, "two", 1)
 	if r.c.asked != 1 || len(r.c.posts) != 0 {
@@ -72,6 +78,81 @@ func TestTheFirstNotificationAsksForPermissionAndWaits(t *testing.T) {
 	r.incoming(ada, ada, "three", 2)
 	if len(r.c.posts) != 3 {
 		t.Error("posting stopped after the answer")
+	}
+}
+
+func TestNotificationsResumeAfterChangingSystemSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		reactivate bool
+	}{{"background", false}, {"return to Zap", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			logic.New().Init(r.s)
+			status := func(v notify.AuthStatus) {
+				r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: v}))
+			}
+			r.y.appEvent(&app.Event{Kind: app.EvActivated})
+			status(notify.StatusDenied)
+			if !r.s.NotificationsBlocked || !r.a.Settings.Notifications {
+				t.Fatal("the system denial must be shown separately from the account preference")
+			}
+			r.y.appEvent(&app.Event{Kind: app.EvDeactivated})
+			r.incomingEvents(ada, ada, "blocked", 1)
+			status(notify.StatusDenied)
+			before := r.c.statuses
+			if tc.reactivate {
+				r.y.appEvent(&app.Event{Kind: app.EvActivated})
+				if r.c.statuses != before+1 {
+					t.Fatal("did not refresh when returning from System Settings")
+				}
+			}
+			r.incomingEvents(ada, ada, "new", 2)
+			r.incomingEvents(group, grace, "also new", 1)
+			if r.c.statuses != before+1 || r.c.asked != 0 || len(r.c.posts) != 0 {
+				t.Fatal("expected one silent permission check before posting the burst")
+			}
+			status(notify.StatusAuthorized)
+			if r.s.NotificationsBlocked || len(r.c.posts) != 2 || r.c.posts[0].Body != "new" {
+				t.Fatalf("wrong notifications after granting permission: %+v", r.c.posts)
+			}
+			for _, n := range r.c.posts {
+				if n.Sound != notify.SoundDefault {
+					t.Errorf("missing native sound on %q", n.Title)
+				}
+			}
+		})
+	}
+}
+
+func TestFailedStartupStatusRetriesOnTheNextMessage(t *testing.T) {
+	r := newRig(t, func(r *rig) { r.c.statusErr = notify.ErrBusy })
+	r.c.statusErr = nil
+	r.incoming(ada, ada, "one", 1)
+	if r.c.statuses != 2 || len(r.c.posts) != 0 {
+		t.Fatal("expected the message to wait for a fresh status")
+	}
+	r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: notify.StatusAuthorized}))
+	if len(r.c.posts) != 1 {
+		t.Fatal("message never reached the center")
+	}
+}
+
+func TestCustomSoundWaitsForPermissionAndPlaysOnce(t *testing.T) {
+	r := newRig(t)
+	r.y.denied()
+	n := state.Notice{Account: "1", Chat: []byte(ada), Picture: []byte("/fixture/avatar.jpg"),
+		Sound: state.SoundChoice{Sound: state.SoundCustom, Path: []byte("/fixture/ding.wav")}}
+	r.notice(n)
+	r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: notify.StatusDenied}))
+	r.notice(n)
+	if len(r.played) != 0 {
+		t.Fatal("custom sound played without permission")
+	}
+	r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: notify.StatusAuthorized}))
+	r.y.appEvent(r.c.result(notify.Result{Kind: notify.ResultPost, Ticket: 1, ErrCode: notify.CodeAttachment}))
+	if len(r.c.posts) != 2 || len(r.played) != 1 || r.lastNote().Sound != "" {
+		t.Fatalf("posts %d, played %v", len(r.c.posts), r.played)
 	}
 }
 
@@ -668,5 +749,68 @@ func TestTheServicesEndWithTheApp(t *testing.T) {
 	r.y.AppEvent(nil, r.s, &app.Event{Kind: app.EvWillTerminate})
 	if !r.item.removed {
 		t.Error("the status item stays")
+	}
+}
+
+// A login item switched on or off in System Settings shows once the person
+// comes back to Zap; a setting they change while the record is read stays.
+func TestTheSettingFollowsTheRecordOnceTheAppIsBack(t *testing.T) {
+	r := newRig(t, func(r *rig) { r.y.login = nil }) // no reading at the start
+	r.y.login = r.lg
+	read := func() {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+			r.y.l.mu.Lock()
+			has := r.y.l.has
+			r.y.l.mu.Unlock()
+			if has {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the record was not read")
+			}
+		}
+	}
+	r.lg.state = login.Enabled
+	r.y.AppEvent(nil, r.s, &app.Event{Kind: app.EvActivated})
+	read()
+	r.frame()
+	if !r.s.Settings.StartAtLogin {
+		t.Fatal("the setting does not follow the record")
+	}
+	r.y.AppEvent(nil, r.s, &app.Event{Kind: app.EvActivated})
+	read()
+	r.s.Settings.StartAtLogin = false // turned off since the record was read
+	r.frame()
+	if r.s.Settings.StartAtLogin {
+		t.Error("an older record undid the person's change")
+	}
+}
+
+// refusingConn is a core that takes no text to send.
+type refusingConn struct{ core.Conn }
+
+func (c refusingConn) Send(cmd *abi.Command) error {
+	if cmd.Tag == abi.CommandTagSendText {
+		return errTest
+	}
+	return c.Conn.Send(cmd)
+}
+
+// A reply typed into a notification that cannot be sent is not lost: it is
+// the chat's draft, and an error says why.
+func TestAReplyThatCannotBeSentIsKept(t *testing.T) {
+	r := newRig(t)
+	r.incoming(ada, ada, "lunch?", 1)
+	n := r.lastNote()
+	e := r.c.respond(notify.Response{Action: actReply, Reply: []byte("yes, at noon"), UserData: n.UserData})
+	r.a.Conn = refusingConn{r.a.Conn}
+	r.y.AppEvent(nil, r.s, e)
+	r.frame()
+	if got := string(r.a.Model.Draft([]byte(ada))); got != "yes, at noon" {
+		t.Errorf("the draft is %q", got)
+	}
+	if len(r.s.Toasts) != 1 || !r.s.Toasts[0].Error {
+		t.Errorf("toasts %+v", r.s.Toasts)
 	}
 }

@@ -602,3 +602,49 @@ func TestTheSendKeyRetriesARefusedVoiceMessage(t *testing.T) {
 		t.Error("the strip stayed after the retry")
 	}
 }
+
+// drained is what the app does on a wake while the window draws no frame
+// (covered, hidden, closed): the cores drained and the hooks run.
+func (r *rig) drained() {
+	r.s.Pump(0)
+	r.s.Pumped()
+}
+
+// A voice message sent goes out though the window draws no frame again after
+// Send: covered, minimized or closed while the recorder still finishes.
+func TestAVoiceMessageGoesOutWithNoFrameAfterSend(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	r.mic.slow = true
+	r.Play(widgettest.Click(ui.RoleButton, micName), widgettest.Idle(2))
+	r.mic.el = 2 * time.Second
+	r.Frames(2)
+	r.key(ui.KeyEnter, 0)
+	r.mic.ready()
+	if !r.recorded(42) {
+		t.Fatal("the recorder's event was not taken")
+	}
+	for range 400 {
+		r.drained()
+		if c, ok := r.last(abi.CommandTagSendVoice); ok {
+			if !eq(c.SendVoice.Chat, ada) {
+				t.Fatalf("sent to %q", c.SendVoice.Chat)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the voice message waits for a frame: %v", r.f.SentTags())
+}
+
+// A recording left running behind another window stops at the longest.
+func TestARecordingStopsAtTheLongestWithNoFrame(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	r.Play(widgettest.Click(ui.RoleButton, micName), widgettest.Idle(2))
+	r.mic.el = longestRecording
+	r.drained()
+	if r.mic.state == media.Recording || !r.scr.voice.recording() {
+		t.Fatalf("the microphone is in state %v, the bar shown: %v", r.mic.state, r.scr.voice.recording())
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	"gonativeui/app"
 	"gonativeui/platform"
+	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
@@ -32,16 +33,69 @@ type heard struct {
 	h          *App
 	n          atomic.Int32
 	mainClosed atomic.Bool
-	hidden     atomic.Bool // in a frame of the main window while hidden
+	hidden     atomic.Bool
+	covered    atomic.Bool
 }
 
 func (l *heard) Event(*state.Account, *abi.Event) {
 	if w := l.h.main.Load(); w == nil || !w.Open() {
 		l.mainClosed.Store(true)
-	} else if c := l.h.Shell.env.K.Context(); c != nil && c.Input().Hidden {
-		l.hidden.Store(true)
+	} else {
+		win := w.App().Win
+		l.hidden.Store(!win.Visible() || win.Miniaturized())
+		l.covered.Store(!win.DebugState().Visible && !l.h.S.Focused)
 	}
 	l.n.Add(1)
+}
+
+type coverWindow struct {
+	main  *platform.Window
+	ready *atomic.Pointer[fake.Core]
+	core  *fake.Core
+}
+
+func (w coverWindow) Build(c *ui.Context) {
+	if w.ready.Load() != nil {
+		return
+	}
+	// Some displays still allow a tick when a covered window is woken.
+	// Simulate the displays that stop delivering drawables altogether.
+	st := w.main.DebugState()
+	if !st.Visible && !st.Drawable && st.Now-st.LastFrameT > int64(250*time.Millisecond) && w.main.DebugStopLink() {
+		w.ready.Store(w.core)
+		return
+	}
+	c.RequestFrame()
+}
+
+// An ordered-in window behind another opaque window can lose every Metal
+// tick. The incoming message must reach the listeners before it is uncovered.
+func TestLiveMessageWhileCovered(t *testing.T) {
+	if os.Getenv("ZAPFAST_LIVE") == "" {
+		t.Skip("opens two windows: set ZAPFAST_LIVE=1")
+	}
+	core := emitLater(message("covered"))
+	l, f, ok := residentRun(t, (*App).Wake, func(e *screen.Env, f *fake.Core) {
+		x, y, _, _ := e.A.Window().Frame()
+		e.A.Window().SetFrame(x+32, y+32, 620, 420)
+		_, err := e.A.OpenWindow(app.WindowConfig{
+			Title: "Notification test", Width: 684, Height: 484,
+			Clear: [4]float32{0.12, 0.15, 0.16, 1},
+			Place: func(w *platform.Window) { w.SetFrameRect(x, y, 684, 484) },
+		}, coverWindow{e.A.Win, core, f})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if core.Load() == nil {
+		t.Fatal("the test never stopped the main window's display link")
+	}
+	if !ok || l.n.Load() == 0 {
+		t.Fatalf("message stalled under a covering window (%d events waiting)", f.Pending())
+	}
+	if !l.covered.Load() || l.hidden.Load() || l.mainClosed.Load() {
+		t.Fatal("message was not processed while the main window was covered and unfocused")
+	}
 }
 
 // postEndTest ends a test's app.
@@ -172,19 +226,13 @@ func TestLiveAMessageAsTheMainWindowClosesIsStillHandled(t *testing.T) {
 	}
 }
 
-// A drain posted while the main window is open is not lost: Wake posts while
-// the main window is not the app's yet (its first frames run inside
-// OpenWindow), and the post may come once it is, to an idle window. The shell
-// leaves it to the main window, which the framework gives a frame after any
-// app event. Here the fake's wake always posts, as Wake does then, and the
-// message comes from the core's goroutine. It opens a window, so it runs only
-// with ZAPFAST_LIVE=1.
+// A drain posted to an idle open window from the core's goroutine is not lost.
 func TestLiveADrainPostedWhileTheMainWindowIsOpenIsNotDropped(t *testing.T) {
 	if os.Getenv("ZAPFAST_LIVE") == "" {
 		t.Skip("opens a window: set ZAPFAST_LIVE=1")
 	}
 	core := emitLater(message("m1"))
-	l, f, ok := residentRun(t, (*App).postDrain, func(e *screen.Env, f *fake.Core) {
+	l, f, ok := residentRun(t, (*App).Wake, func(e *screen.Env, f *fake.Core) {
 		core.Store(f)
 	})
 	if !ok {
@@ -199,8 +247,7 @@ func TestLiveADrainPostedWhileTheMainWindowIsOpenIsNotDropped(t *testing.T) {
 }
 
 // The main window hidden (the status item's Hide) or in the Dock still drains
-// the cores: the framework draws a hidden window's frame for a Wake. A message
-// from the core's goroutine then is handled in a frame of the hidden window.
+// the cores even if a frame cannot be drawn.
 // It opens a window, so it runs only with ZAPFAST_LIVE=1.
 func TestLiveAMessageWhileTheMainWindowIsHiddenIsHandled(t *testing.T) {
 	if os.Getenv("ZAPFAST_LIVE") == "" {
@@ -226,7 +273,7 @@ func TestLiveAMessageWhileTheMainWindowIsHiddenIsHandled(t *testing.T) {
 				t.Fatalf("the message that came while the main window was %s was never handled (%d events wait)", tc.name, f.Pending())
 			}
 			if !l.hidden.Load() {
-				t.Errorf("it was not handled in a frame of the %s window (closed: %v)", tc.name, l.mainClosed.Load())
+				t.Errorf("it was not handled while the window was %s (closed: %v)", tc.name, l.mainClosed.Load())
 			}
 		})
 	}

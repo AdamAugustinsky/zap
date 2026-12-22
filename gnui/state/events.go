@@ -338,24 +338,38 @@ func (s *State) sendRefused(a *Account, r *abi.EventSendRefused, live bool) {
 		s.OpenDialog(Dialog{Kind: DialogSendLocation, Chat: a.Open, Text: text})
 		text = nil
 	}
-	if len(bytes.TrimSpace(text)) > 0 {
-		switch {
-		case open:
-			s.Req.Restore.Chat = append(s.Req.Restore.Chat[:0], r.Chat...)
-			s.Req.Restore.Text = append(s.Req.Restore.Text[:0], text...)
-			s.Req.Restore.Acct = a.Serial
-		case len(bytes.TrimSpace(a.Model.Draft(r.Chat))) == 0:
-			a.Model.SetDraft(r.Chat, text)
-			cmd := a.Cmd(abi.CommandTagSaveDraft)
-			cmd.SaveDraft.Chat, cmd.SaveDraft.Text = r.Chat, text
-			a.Send(cmd)
-		}
-	}
+	s.keepUnsent(a, r.Chat, text, open)
 	msg := i18n.T("Not sent: Zap is not connected to WhatsApp.")
 	if r.Reason == abi.RefusalQuoteUnavailable {
 		msg = i18n.T("Not sent: the message you’re replying to isn’t available on this computer. Cancel the reply to send without a quote.")
 	}
 	s.toast(a, []byte(msg), true)
+}
+
+// keepUnsent gives back text that did not go out: to the open chat's
+// composer (Requests.Restore), else to the chat's draft when it has none.
+func (s *State) keepUnsent(a *Account, chat, text []byte, open bool) {
+	if len(bytes.TrimSpace(text)) == 0 {
+		return
+	}
+	switch {
+	case open:
+		s.Req.Restore.Chat = append(s.Req.Restore.Chat[:0], chat...)
+		s.Req.Restore.Text = append(s.Req.Restore.Text[:0], text...)
+		s.Req.Restore.Acct = a.Serial
+	case len(bytes.TrimSpace(a.Model.Draft(chat))) == 0:
+		a.Model.SetDraft(chat, text)
+		cmd := a.Cmd(abi.CommandTagSaveDraft)
+		cmd.SaveDraft.Chat, cmd.SaveDraft.Text = chat, text
+		a.Send(cmd)
+	}
+}
+
+// NotSent says why a text written outside the composer (a notification's
+// reply) did not go out to chat, and gives it back as a refused send's.
+func (s *State) NotSent(a *Account, chat, text []byte, err error) {
+	s.keepUnsent(a, chat, text, a.Active() && a.IsOpen(chat))
+	s.toast(a, []byte(err.Error()), true)
 }
 
 // appendSpot appends coordinates as upstream writes them (geo::Spot::text:

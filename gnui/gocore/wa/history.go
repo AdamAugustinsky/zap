@@ -28,6 +28,9 @@ const (
 	// olderShown is how many archived messages an answered request shows
 	// at most.
 	olderShown = 500
+	// A first page has nothing to read while waiting. Bound each attempt,
+	// including the single fallback to a known alternate ID.
+	firstPagePatience = 8 * time.Second
 )
 
 // olderRequest is a history request waiting for the phone's answer.
@@ -57,6 +60,52 @@ func (e *Engine) setSyncing(syncing bool) {
 	}
 }
 
+// History can still use the legacy phone-number server. ParseWebMessage
+// needs the modern server to recognise an incoming direct message.
+func historyJID(raw string) types.JID {
+	j, ok := jidOf(raw)
+	if !ok {
+		return types.EmptyJID
+	}
+	if j.Server == types.LegacyUserServer {
+		j.Server = types.DefaultUserServer
+	}
+	return j
+}
+
+// A direct conversation can supply just the other address in pnJID or
+// lidJID. whatsmeow stores the chunk's mappings asynchronously, so resolve
+// the pair here before matching an outstanding request.
+func (e *Engine) historyChat(j types.JID, conv *waHistorySync.Conversation, numbers map[types.JID]types.JID) (string, error) {
+	var lid, pn types.JID
+	switch j.Server {
+	case types.HiddenUserServer:
+		lid, pn = j, historyJID(conv.GetPnJID())
+		if pn.IsEmpty() {
+			pn = numbers[lid]
+		}
+	case types.DefaultUserServer:
+		pn, lid = j, historyJID(conv.GetLidJID())
+	}
+	if lid.Server != types.HiddenUserServer || pn.Server != types.DefaultUserServer {
+		return e.canonical(j), nil
+	}
+	// An old history page must not replace a different current mapping.
+	if known, err := e.cli.PNForLID(e.ctx, lid); err != nil || !known.IsEmpty() && known.ToNonAD() != pn {
+		return e.canonical(j), nil
+	}
+	if known, err := e.cli.LIDForPN(e.ctx, pn); err != nil || !known.IsEmpty() && known.ToNonAD() != lid {
+		return e.canonical(j), nil
+	}
+	e.cli.PutLIDMapping(e.ctx, lid, pn)
+	from, to := lid.String(), pn.String()
+	if err := e.arch.Canonicalize(from, to); err != nil {
+		return "", err
+	}
+	e.remapEarly(from, to)
+	return to, nil
+}
+
 // history files one history chunk into the archive.
 func (e *Engine) history(evt *events.HistorySync) error {
 	h := evt.Data
@@ -80,23 +129,23 @@ func (e *Engine) history(evt *events.HistorySync) error {
 		more bool
 	}
 	var answered []filed
+	numbers := make(map[types.JID]types.JID, len(h.GetPhoneNumberToLidMappings()))
+	for _, pair := range h.GetPhoneNumberToLidMappings() {
+		numbers[historyJID(pair.GetLidJID())] = historyJID(pair.GetPnJID())
+	}
 	for _, conv := range h.GetConversations() {
 		if e.ctx.Err() != nil {
 			return e.ctx.Err()
 		}
-		j, ok := jidOf(conv.GetID())
+		j := historyJID(conv.GetID())
 		// Status updates and broadcast lists are no chats
 		// (zf:src/backend/worker.rs:5145).
-		if !ok || j.Server == types.BroadcastServer {
+		if j.IsEmpty() || j.Server == types.BroadcastServer {
 			continue
 		}
-		id := e.canonical(j)
-		if conv.GetPnJID() != "" && conv.GetLidJID() != "" {
-			if err := e.arch.Canonicalize(conv.GetLidJID(), conv.GetPnJID()); err != nil {
-				return err
-			}
-			e.remapEarly(conv.GetLidJID(), conv.GetPnJID())
-			id = conv.GetPnJID()
+		id, err := e.historyChat(j, conv, numbers)
+		if err != nil {
+			return err
 		}
 		oldest, watching := e.historyWindows[id]
 		watching = watching && len(conv.GetMessages()) > 0
@@ -164,7 +213,12 @@ func (e *Engine) history(evt *events.HistorySync) error {
 			if err != nil {
 				continue
 			}
-			sender := e.canonical(msg.Info.Sender)
+			// Keep a direct page under one identity even if the client's
+			// mapping becomes available halfway through filing it.
+			sender := id
+			if msg.Info.Sender.ToNonAD() != j {
+				sender = e.canonical(msg.Info.Sender)
+			}
 			if edit := editOf(msg, id, sender); edit != nil {
 				// Its target may be in this batch, in an earlier page, or
 				// still on the way. Refresh visible targets even when this
@@ -214,7 +268,7 @@ func (e *Engine) history(evt *events.HistorySync) error {
 				if err := flush(); err != nil {
 					return err
 				}
-				if err := e.historyReaction(msg, id, e.canonical(msg.Info.Sender)); err != nil {
+				if err := e.historyReaction(msg, id, sender); err != nil {
 					return err
 				}
 				if watching && !onDemand {
@@ -328,13 +382,7 @@ func (e *Engine) waitForHistory() {
 // gets just the newest page, even during a large initial sync.
 func (e *Engine) refreshHistory(chat string, oldest int64, changes []string, earlier bool) {
 	if oldest == 0 {
-		rows, more, err := e.arch.Messages(chat, "", page)
-		if err != nil {
-			slog.Warn("zapfast wa: reading synced history", "err", err)
-		} else if len(rows) > 0 {
-			e.historyWindows[chat] = rows[0].Timestamp
-			e.emitMessages(chat, rows, false, !more)
-		}
+		e.refreshEmptyHistory(chat)
 		return
 	}
 	for ids := range slices.Chunk(changes, 128) {
@@ -350,6 +398,20 @@ func (e *Engine) refreshHistory(chat string, oldest int64, changes []string, ear
 	if earlier {
 		e.emitOlderFetched(chat, true, true)
 	}
+}
+
+func (e *Engine) refreshEmptyHistory(chat string) bool {
+	rows, more, err := e.arch.Messages(chat, "", page)
+	if err != nil {
+		slog.Warn("zapfast wa: reading synced history", "err", err)
+		return false
+	}
+	if len(rows) == 0 {
+		return false
+	}
+	e.historyWindows[chat] = rows[0].Timestamp
+	e.emitMessages(chat, rows, false, !more)
+	return true
 }
 
 func (e *Engine) historyReaction(msg *events.Message, chat, sender string) error {
@@ -404,6 +466,36 @@ func (e *Engine) emitOlderFetched(chat string, more, silent bool) {
 	e.out.Emit(&ev)
 }
 
+// History may arrive between an empty LoadChat and WatchHistory, or under
+// a privacy ID that becomes known while waiting. Paging before the archive's
+// oldest row would skip that entire first page.
+func (e *Engine) finishLocalHistory(chat string) bool {
+	if oldest, watching := e.historyWindows[chat]; !watching || oldest != 0 {
+		return false
+	}
+	if _, err := e.recoverContactHistory(chat); err != nil {
+		slog.Warn("zapfast wa: reconciling chat history", "err", err)
+	}
+	c, err := e.arch.Chat(chat)
+	if err != nil {
+		return false
+	}
+	// A merged lock closes the previously unlocked pane. Finish its wait
+	// without sending it the contents of the locked chat.
+	if !c.Locked {
+		loaded := e.refreshEmptyHistory(chat)
+		if !loaded && !c.HistoryStart {
+			return false
+		}
+	}
+	if r := e.older[chat]; r != nil {
+		r.timer.Stop()
+		delete(e.older, chat)
+	}
+	e.olderFetched(chat, !c.HistoryStart, false)
+	return true
+}
+
 // fetchOlder asks the phone for messages before the archive's oldest.
 func (e *Engine) fetchOlder(chat string, explicit bool) {
 	if r := e.older[chat]; r != nil {
@@ -449,10 +541,20 @@ func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool
 		e.olderFetched(chat, true, false)
 		return
 	}
+	e.requestHistoryFrom(chat, j, anchor, explicit)
+}
+
+// Keep the request keyed by the open chat, even when asking for its
+// alternate address. An answer to either attempt finishes the same page.
+func (e *Engine) requestHistoryFrom(chat string, j types.JID, anchor store.Message, explicit bool) {
 	e.olderNext++
 	serial := e.olderNext
 	r := &olderRequest{before: anchor.ID, explicit: explicit, serial: serial}
-	r.timer = time.AfterFunc(e.olderPatience, func() { e.post(func() { e.olderExpired(chat, serial) }) })
+	wait := e.olderPatience
+	if anchor.ID == "" {
+		wait = min(wait, firstPagePatience)
+	}
+	r.timer = time.AfterFunc(wait, func() { e.post(func() { e.olderExpired(chat, serial, j) }) })
 	e.older[chat] = r
 	msg := historyRequest(e.messageKey(j, anchor), anchor.Timestamp, phoneBatch)
 	cli := e.cli
@@ -466,8 +568,21 @@ func (e *Engine) requestHistory(chat string, anchor store.Message, explicit bool
 	})
 }
 
-// olderExpired reports a request the phone left unanswered.
-func (e *Engine) olderExpired(chat string, serial uint64) {
+// Only an empty, still-visible direct chat tries the other ID, once.
+func (e *Engine) olderExpired(chat string, serial uint64, requested types.JID) {
+	r := e.older[chat]
+	if r == nil || r.serial != serial {
+		return
+	}
+	if oldest, watching := e.historyWindows[chat]; watching && oldest == 0 && !r.background && r.before == "" {
+		if e.finishLocalHistory(chat) {
+			return
+		}
+		if lid := e.contactLID(requested); !lid.IsEmpty() && e.cli.IsConnected() {
+			e.requestHistoryFrom(chat, lid, store.Message{ChatID: chat, Timestamp: time.Now().Unix()}, r.explicit)
+			return
+		}
+	}
 	e.olderFailed(chat, serial, "Your phone did not send older messages. Check that it is online")
 }
 

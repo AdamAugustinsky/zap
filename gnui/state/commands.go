@@ -96,6 +96,9 @@ func (a *Account) fetchOlder(chat []byte, explicit, retry bool) {
 		return
 	}
 	send := func() {
+		// The empty LoadChat reply can be drained before the frame's
+		// watch update. Let the core know we still need the first page.
+		a.watchHistory()
 		cmd := a.Cmd(abi.CommandTagFetchOlder)
 		cmd.FetchOlder.Chat, cmd.FetchOlder.Explicit = chat, explicit
 		if a.Send(cmd) != nil {

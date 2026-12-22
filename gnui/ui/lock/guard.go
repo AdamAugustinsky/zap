@@ -41,8 +41,9 @@ func (s *Screen) AL() *applock.Lock { return s.al }
 //     shell's ⌘⇧L) and an unlink that took the last account (the lock goes with
 //     the password).
 //
-// It asks for a frame when the inactivity time will have passed (c.WakeIn, or
-// a timer calling State.Wake with no c).
+// It asks for a frame when the inactivity time will have passed (c.WakeIn),
+// and sets a timer calling State.Wake all the same: a window that is covered
+// or hidden by then draws no frame, and locks on time without one.
 func (s *Screen) Tick(st *state.State, c *ui.Context) {
 	s.st = st
 	s.poll(st)
@@ -86,17 +87,24 @@ func (s *Screen) Tick(st *state.State, c *ui.Context) {
 	}
 	if c != nil {
 		c.WakeIn(int64(left) + 1)
-		return
 	}
 	s.setTimer(st, left)
 }
 
 // setTimer wakes the app when the inactivity time has passed, for the
-// time with no window to ask a frame of.
+// time with no frame to do it in. Input moves that time later in frame after
+// frame: a timer that rings before it stays, and is set again once it rang.
 func (s *Screen) setTimer(st *state.State, left time.Duration) {
+	at := s.al.Now().Add(left)
+	if s.timer != nil && !s.rang.Load() && !at.Before(s.rings) {
+		return
+	}
 	s.cancelTimer()
+	s.rings = at
+	s.rang.Store(false)
 	wake := st.Wake
 	s.timer = time.AfterFunc(left+time.Millisecond, func() {
+		s.rang.Store(true)
 		if wake != nil {
 			wake()
 		}

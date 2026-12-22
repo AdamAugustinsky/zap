@@ -132,6 +132,8 @@ const (
 	levelEvery        = 50 * time.Millisecond
 	// voiceTick is how often the bar's time and waveform step.
 	voiceTick = 40 * time.Millisecond
+	// voiceIdleTick is the same while no bar shows, to stop at the longest.
+	voiceIdleTick = time.Second
 )
 
 // newMic is the microphone for the window: the system's, or the demo's.
@@ -173,7 +175,7 @@ func (v *voice) device(e *screen.Env) mic {
 func (v *voice) recording() bool { return v.on }
 
 // frame runs once per frame before the band: the system's answer about the
-// microphone, the recorder's progress, and recordings ready for the core.
+// microphone, and what step does, at the bar's pace.
 func (v *voice) frame(s *Screen, e *screen.Env) {
 	if !v.warmed {
 		v.warmed = true
@@ -181,11 +183,21 @@ func (v *voice) frame(s *Screen, e *screen.Env) {
 			v.warm()
 		}
 	}
-	v.takeBlobs(s, e)
 	if v.answered {
 		v.answered = false
 		v.takeAnswer(s, e)
 	}
+	v.step(s, e)
+	if v.on && v.m.State() == media.Recording {
+		v.tick.Reset(voiceTick)
+	}
+}
+
+// step takes the recorder's progress, and the recordings ready for the core.
+// It needs no frame (State.OnPumped): a voice message sent goes out though
+// its window is covered, hidden or closed right after, or shows another page.
+func (v *voice) step(s *Screen, e *screen.Env) {
+	v.takeBlobs(s, e)
 	if v.m == nil || !v.on && !v.sending {
 		return
 	}
@@ -201,7 +213,7 @@ func (v *voice) frame(s *Screen, e *screen.Env) {
 				return
 			}
 		}
-		v.tick.Reset(voiceTick)
+		v.tick.Reset(voiceIdleTick)
 	case media.Finishing:
 		// The recording is being read: its Recorded event (appEvent)
 		// wakes the window when it is Ready.
@@ -227,7 +239,7 @@ func (v *voice) appEvent(st *state.State, ev *app.Event) bool {
 		return true
 	}
 	if me, ok := media.EventOf(ev); ok && me.Kind == media.Recorded && v.m != nil && me.ID == v.m.ID() {
-		st.Wake() // the next frame finds it Ready
+		st.Wake() // step finds it Ready
 		return true
 	}
 	return false
