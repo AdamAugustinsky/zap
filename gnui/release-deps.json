@@ -3,11 +3,11 @@
 	"framework": {
 		"module": "gonativeui",
 		"repository": "https://github.com/AdamAugustinsky/go-native-ui",
-		"commit": "3e9c72d3612e82affcf03438e6092d56cdb84d9e",
-		"tree": "40b1107959024d572bdc88c31b4bd21e5e97a694"
+		"commit": "e9a92bbd633ae17e3e1f36808a0a18f086ecfc11",
+		"tree": "37e1d3548f7f9ea81da5d74ae707d080dab3fdb3"
 	},
 	"ghostty": {"status": "absent"},
-	"shaders": {"artifact": "metallib", "metallib_sha256": "7557d3acb0c56dfb0d08ad4f05a964af1a5c11d60a9d0cab8baa3d0d483bfd9b"},
+	"shaders": {"artifact": "metallib", "metallib_sha256": "a9928e8532134456ee03cacfd2c57d97934213e0ab941fe18a8fd9a157894fbf"},
 	"whatsmeow": {
 		"module": "go.mau.fi/whatsmeow",
 		"replace": "./third_party/whatsmeow",
