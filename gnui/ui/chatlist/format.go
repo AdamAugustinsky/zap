@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"time"
 
-	"zapfast/abi"
 	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/markup"
@@ -100,70 +99,4 @@ func resolveMentionTokens(m *model.Store, text []byte) []byte {
 		return text
 	}
 	return append(out, text[last:]...)
-}
-
-// summarize is Content::summary (zf:src/model.rs:1182): the one line a
-// message is listed by.
-func summarize(msg *abi.Message) string {
-	c := &msg.Content
-	caption := func(label string, cap []byte, has bool) string {
-		if has && len(bytes.TrimSpace(cap)) > 0 {
-			return label + ": " + firstLine(cap)
-		}
-		return label
-	}
-	switch c.Tag {
-	case abi.ContentTagText:
-		return firstLine(c.Text.Text)
-	case abi.ContentTagInteractive:
-		return firstLine(c.Interactive.Text)
-	case abi.ContentTagImage:
-		return caption(i18n.T("Photo"), c.Image.Caption, c.Image.HasCaption)
-	case abi.ContentTagVideo:
-		label := i18n.T("Video")
-		if c.Video.Gif {
-			label = i18n.T("GIF")
-		}
-		return caption(label, c.Video.Caption, c.Video.HasCaption)
-	case abi.ContentTagAudio:
-		label := i18n.T("Audio")
-		if c.Audio.VoiceNote {
-			label = i18n.T("Voice message")
-		}
-		if c.Audio.HasSeconds {
-			s := c.Audio.Seconds
-			return label + " (" + string(format.AppendDuration(nil, s)) + ")"
-		}
-		return label
-	case abi.ContentTagDocument:
-		return i18n.T("Document") + ": " + string(c.Document.FileName)
-	case abi.ContentTagSticker:
-		return i18n.T("Sticker")
-	case abi.ContentTagStickerPack:
-		return i18n.T("Sticker pack") + ": " + string(c.StickerPack.Name)
-	case abi.ContentTagLocation:
-		if c.Location.HasName {
-			return i18n.T("Location") + ": " + string(c.Location.Name)
-		}
-		return i18n.T("Location")
-	case abi.ContentTagLiveLocation:
-		if c.LiveLocation.Ended {
-			return i18n.T("Live location ended")
-		}
-		return i18n.T("Live location")
-	case abi.ContentTagContact:
-		return i18n.T("Contact") + ": " + string(c.Contact.DisplayName)
-	case abi.ContentTagPoll:
-		return i18n.T("Poll") + ": " + string(c.Poll.Question)
-	case abi.ContentTagRevoked:
-		return i18n.T("This message was deleted")
-	}
-	return i18n.T("Message on your phone")
-}
-
-func firstLine(b []byte) string {
-	if i := bytes.IndexByte(b, '\n'); i >= 0 {
-		b = b[:i]
-	}
-	return string(b)
 }

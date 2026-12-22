@@ -273,6 +273,28 @@ func TestDirectChatTimes(t *testing.T) {
 	r.wantNot(ui.RoleLabel, "Read")
 }
 
+// A privacy change updates both the preview mark and the read time while
+// Message info stays open on the same message.
+func TestReadReceiptPrivacyWhileOpen(t *testing.T) {
+	r := newRig(t)
+	r.message(ada, "read", "hi", func(m *abi.Message) {
+		m.Status = abi.DeliveryRead
+	})
+	r.open(ada, "read")
+	for _, off := range []bool{false, true, false} {
+		r.f.Emit(ev(abi.EventTagReceiptsPrivacy, func(e *abi.Event) { e.ReceiptsPrivacy.Disabled = off }))
+		r.Frames(2)
+		if off {
+			r.want(ui.RoleImage, "Delivered")
+			r.wantNot(ui.RoleImage, "Read")
+			r.want(ui.RoleLabel, "—")
+		} else {
+			r.want(ui.RoleImage, "Read")
+			r.wantNot(ui.RoleLabel, "—")
+		}
+	}
+}
+
 func count(l []string, s string) int {
 	n := 0
 	for _, x := range l {

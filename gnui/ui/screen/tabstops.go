@@ -21,6 +21,7 @@ const (
 	// The chat header's Search, then the search pane's controls in reading
 	// order.
 	StopChatSearch      TabStop = 300
+	StopChatAI          TabStop = 305
 	StopChatSearchClose TabStop = 310
 	StopChatSearchDate  TabStop = 320
 	StopChatSearchField TabStop = 330
@@ -30,19 +31,25 @@ const (
 	StopInfoClose   TabStop = 400
 	StopInfoControl TabStop = 410
 	// The rail, top to bottom (the shell's).
-	StopChats    TabStop = 500
-	StopCalls    TabStop = 510
-	StopStarred  TabStop = 520
-	StopArchived TabStop = 530
-	StopLocked   TabStop = 540
-	StopSettings TabStop = 550
-	StopProfile  TabStop = 560
+	StopChats        TabStop = 500
+	StopCalls        TabStop = 510
+	StopStarred      TabStop = 520
+	StopArchived     TabStop = 530
+	StopLocked       TabStop = 540
+	StopSplit        TabStop = 541
+	StopGlobalAI     TabStop = 542
+	StopGlobalSearch TabStop = 543
+	StopFloat        TabStop = 544
+	StopShortcuts    TabStop = 545
+	StopSettings     TabStop = 550
+	StopProfile      TabStop = 560
 	// The list header's Back and buttons, and its search field. Show the
 	// chat list keeps Hide the chat list's place (StopSidebar).
 	StopBack    TabStop = 600
 	StopNewChat TabStop = 610
 	StopSidebar TabStop = 620
 	StopUpdate  TabStop = 625 // the titlebar's update button, at its end
+	StopAddPane TabStop = 626
 	StopSearch  TabStop = 630
 	// The chips: All (the chat list's and the Calls page's), Missed (the
 	// Calls page's), then the chat list's; StopLabel + n the label row's by
@@ -56,6 +63,8 @@ const (
 	StopChannels     TabStop = 760
 	StopLabel        TabStop = 800
 	StopManageLabels TabStop = 900
+	StopEmptyNewChat TabStop = 910
+	StopEmptySearch  TabStop = 920
 )
 
 // shellStop reports whether stop is one the shell itself registers (the

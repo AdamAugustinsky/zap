@@ -58,6 +58,7 @@ const (
 	miFolderDelete
 	miSplit             // open it beside the open chat (the split view)
 	miFloat             // keep it floating over other apps
+	miAI                // open the chat in the AI access tab
 	miSound      = 100  // + the choice
 	miFilter     = 500  // + the filter
 	miLabel      = 1000 // + the label's index
@@ -189,6 +190,9 @@ func (s *Screen) chatMenu(items *[]ui.MenuItem, e *screen.Env, a *state.Account,
 	add(ui.MenuItem{Title: i18n.T("Notification sound"), Symbol: "speaker.wave.2", Icon: "volume-2", Sub: s.soundItems(ch)})
 	add(ui.MenuItem{Title: i18n.T("Folder"), Symbol: "folder", Icon: "folder", Sub: s.folderItems(a, ch)})
 	add(ui.MenuItem{Title: i18n.T("Labels"), Symbol: "tag", Icon: "tag", Sub: s.labelItems(a, ch)})
+	if a.AITarget(ch.Ref()) {
+		add(ui.MenuItem{ID: miAI, Title: i18n.T("AI access"), Symbol: "sparkles", Icon: "sparkles"})
+	}
 	if ch.Locked() {
 		add(ui.MenuItem{ID: miLock, Title: i18n.T("Unlock chat"), Symbol: "lock.open", Icon: "lock-open"})
 	} else {
@@ -228,6 +232,8 @@ func (s *Screen) chatAct(e *screen.Env, a *state.Account, ref model.ChatRef, ite
 		return
 	}
 	switch {
+	case item == miAI:
+		e.S.OpenAI(a, ref)
 	case item == miSplit:
 		a.OpenSplit(ref)
 	case item == miFloat:

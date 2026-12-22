@@ -24,6 +24,7 @@ How a screen package plugs into ZapFast's Go UI. Read it with
   | `Login`, `Lock` | `Pane` | `ui/login`, `ui/lock` | full window under the toolbar band, when unlinked / adding an account, when `state.Lock.Locked`; `Lock` is also the `screen.Guard` (`Tick` every main-window frame after the pump and commands, before routing; `Tick(s, nil)` with no window; `Event` for every app event) |
   | `Accounts` | `Popover` | `ui/accounts` | while `state.AccountMenu`, anchored at the rail's avatar |
   | `ChatList` | `ListPane` (+ optional `Compact(e, r)`) | `ui/chatlist` | the list column; `Toolbar` over it; `Compact` in the rail while `Panes.ListHidden` |
+  | `AIPage` | `Pane` + `PaneCloser` | `ui/aipage` | the AI access tab below the titlebar, with the chat chooser and controls from `ui/aiaccess` |
   | `Conversation` | `ContentPane` (+ optional `SelectionBar`) | `ui/conversation` | header items (`Toolbar`) and transcript, while a chat is open; while `Panes.Selecting` its `BuildSelectionBar` takes the composer's place (`SelectionBarHeight` first) and the composer is not built |
   | `Search` | `SidePane` | `ui/conversation` | beside the conversation while `Panes.Pane == PaneSearch` |
   | `Composer` | `ComposerPane` | `ui/composer` | the band below the transcript; `Height` first |
@@ -356,10 +357,11 @@ through `e.S`: `OpenDialog`, `CloseDialog`, `OpenWindow`, `Toast`,
   bundle, a symbolic link) is shown in its folder with "For safety, open
   this file yourself from its folder". Never hand a file to `Shell.Open`;
   opening a folder and `core.Revealer` stay as they are.
-- **Updates:** a `Set.Updates` that also implements `screen.UpdateNotice`
-  (`Available() (version string, ok bool)`) puts "ZapFast X is available"
-  with Update in the banner. cmd/zapfast adapts `*settings.Updates`.
-- **The banner** (connection, history loading, a newer version) is the
+- **Updates** use one titlebar control. The shell attaches `Set.Updates` to
+  the main state at startup and reads one `screen.UpdatePill` per frame.
+  Its action follows the displayed label. Progress has no action. For a
+  manual install, `Req.ShowUpdates` opens the Updates section in Settings.
+- **The banner** (connection and history loading) is the
   shell's, under the toolbar over the conversation or the empty pane.
   Screens draw nothing for it.
 

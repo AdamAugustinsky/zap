@@ -64,6 +64,7 @@ func (s *State) loggedOut(a *Account, live bool) {
 	a.starting, a.startBy = a.starting[:0], time.Time{}
 	a.unreadRef, a.unreadAt = 0, 0
 	a.prefetchSent, a.prefetchChat = false, 0
+	a.historyWindows = nil
 	a.OnlineSent = false
 	// The chat open at quit was the old number's.
 	a.restored = true
@@ -86,6 +87,9 @@ var unlinkedToast = []byte("This device was unlinked from your phone")
 // the viewer and a dialog. A removed chat's go (chatRemoved), and a locked
 // chat's outside the open folder (hideLocked).
 func (s *State) dropChatUI(hidden func(ref model.ChatRef, id []byte) bool) {
+	if s.AIChat != 0 && hidden(s.AIChat, nil) {
+		s.AIChat, s.AIList = 0, true
+	}
 	if p := &s.Panes; p.Info.Len() > 0 && hidden(0, p.Info.At(0)) {
 		p.SetInfo(nil)
 	}

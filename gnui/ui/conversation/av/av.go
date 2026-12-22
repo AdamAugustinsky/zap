@@ -42,8 +42,9 @@
 //
 // One clip is loaded at a time (upstream's audio::Player): starting another
 // closes the one before. The core decodes the Ogg/Opus file to PCM on a
-// worker (core.VoiceDecoder), where its blob is read and freed; an audio
-// file it cannot decode (MP3, AAC, M4A) plays from its file
+// worker, handing the PCM directly to the player when the core supports
+// core.VoicePCMDecoder. An audio file it cannot decode (MP3, AAC, M4A)
+// plays from its file
 // (media.OpenPlayer, opened off the main thread), and one the system cannot
 // decode either goes to the system's player. The Player is made, played,
 // paused, sought and sped up on the main thread, and read every frame

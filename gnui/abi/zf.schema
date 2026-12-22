@@ -454,6 +454,9 @@ union Unsent {
   }
   Sticker = 5 {}
   Gif = 6 {}
+  Contact = 7 {
+    phone: str(15)
+  }
 }
 
 enum PrivacyKind u8 {
@@ -1819,6 +1822,24 @@ command JoinInvite = 116 {
 command PickAnswer = 117 {
   id: u64
   paths: list(64) path(4096)
+}
+
+# Share just the name and international number confirmed in the picker.
+command SendContact = 118 {
+  chat: str(128)
+  name: str(1024)
+  phone: str(15)
+}
+
+# Visible transcripts, independent of the optional phone prefetch. History
+# sync refreshes only their loaded ranges. Zero means the first page.
+struct HistoryWindow {
+  chat: str(128)
+  oldest: i64
+}
+
+command WatchHistory = 119 {
+  windows: list(24) HistoryWindow
 }
 
 # Demo core only: emit an incoming text message after `delay_ms`.

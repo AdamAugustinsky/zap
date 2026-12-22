@@ -7,7 +7,7 @@ const ABIVersion = 1
 
 // SchemaHash is FNV-1a 64 of the schema without comments or blank lines;
 // zf_schema_hash must return it.
-const SchemaHash uint64 = 0x88096d4aa2258cc1
+const SchemaHash uint64 = 0xd411704bf3a3e1f4
 
 // MaxRecord is ZF_MAX_RECORD: no record is longer.
 const MaxRecord = 1048576
@@ -2997,6 +2997,7 @@ const (
 	UnsentTagImage    UnsentTag = 4
 	UnsentTagSticker  UnsentTag = 5
 	UnsentTagGif      UnsentTag = 6
+	UnsentTagContact  UnsentTag = 7
 )
 
 func (t UnsentTag) String() string {
@@ -3015,6 +3016,8 @@ func (t UnsentTag) String() string {
 		return "Sticker"
 	case UnsentTagGif:
 		return "Gif"
+	case UnsentTagContact:
+		return "Contact"
 	}
 	return "unknown"
 }
@@ -3029,6 +3032,7 @@ type Unsent struct {
 	Voice    UnsentVoice
 	Files    UnsentFiles
 	Image    UnsentImage
+	Contact  UnsentContact
 }
 
 type UnsentText struct {
@@ -3163,6 +3167,24 @@ func (x *UnsentImage) Release() {
 	x.Caption = nil
 }
 
+type UnsentContact struct {
+	Phone []byte
+}
+
+func (x *UnsentContact) decode(r *reader) {
+	x.Phone = r.str(15)
+}
+
+func (x *UnsentContact) encode(w *writer) {
+	w.str(x.Phone, 15)
+}
+
+// Release drops x's views into the record it was decoded from, keeping
+// its lists' capacity for the next decode.
+func (x *UnsentContact) Release() {
+	x.Phone = nil
+}
+
 func (x *Unsent) releaseTag(t UnsentTag) {
 	switch t {
 	case UnsentTagText:
@@ -3171,6 +3193,8 @@ func (x *Unsent) releaseTag(t UnsentTag) {
 		x.Files.Release()
 	case UnsentTagImage:
 		x.Image.Release()
+	case UnsentTagContact:
+		x.Contact.Release()
 	}
 }
 
@@ -3197,6 +3221,8 @@ func (x *Unsent) decode(r *reader) {
 		x.Image.decode(r)
 	case UnsentTagSticker:
 	case UnsentTagGif:
+	case UnsentTagContact:
+		x.Contact.decode(r)
 	default:
 		r.fail(ErrBadTag)
 	}
@@ -3217,6 +3243,8 @@ func (x *Unsent) encode(w *writer) {
 		x.Image.encode(w)
 	case UnsentTagSticker:
 	case UnsentTagGif:
+	case UnsentTagContact:
+		x.Contact.encode(w)
 	default:
 		w.fail(ErrBadTag)
 	}
@@ -5739,6 +5767,41 @@ func (x *PickFilter) Decode(b []byte) error {
 
 // Encode appends x as a bare record.
 func (x *PickFilter) Encode(dst []byte) ([]byte, error) {
+	w := writer{b: dst}
+	x.encode(&w)
+	return w.b, w.err
+}
+
+type HistoryWindow struct {
+	Chat   []byte
+	Oldest int64
+}
+
+func (x *HistoryWindow) decode(r *reader) {
+	x.Chat = r.str(128)
+	x.Oldest = r.i64()
+}
+
+func (x *HistoryWindow) encode(w *writer) {
+	w.str(x.Chat, 128)
+	w.i64(x.Oldest)
+}
+
+// Release drops x's views into the record it was decoded from, keeping
+// its lists' capacity for the next decode.
+func (x *HistoryWindow) Release() {
+	x.Chat = nil
+}
+
+// Decode reads one bare HistoryWindow record (no header); byte fields alias b.
+func (x *HistoryWindow) Decode(b []byte) error {
+	r := reader{b: b}
+	x.decode(&r)
+	return r.finish()
+}
+
+// Encode appends x as a bare record.
+func (x *HistoryWindow) Encode(dst []byte) ([]byte, error) {
 	w := writer{b: dst}
 	x.encode(&w)
 	return w.b, w.err
@@ -8763,6 +8826,8 @@ const (
 	CommandTagPreviewInvite         CommandTag = 115
 	CommandTagJoinInvite            CommandTag = 116
 	CommandTagPickAnswer            CommandTag = 117
+	CommandTagSendContact           CommandTag = 118
+	CommandTagWatchHistory          CommandTag = 119
 	CommandTagDemoIncoming          CommandTag = 900
 	CommandTagDemoTyping            CommandTag = 901
 	CommandTagDemoPanic             CommandTag = 902
@@ -9004,6 +9069,10 @@ func (t CommandTag) String() string {
 		return "JoinInvite"
 	case CommandTagPickAnswer:
 		return "PickAnswer"
+	case CommandTagSendContact:
+		return "SendContact"
+	case CommandTagWatchHistory:
+		return "WatchHistory"
 	case CommandTagDemoIncoming:
 		return "DemoIncoming"
 	case CommandTagDemoTyping:
@@ -9117,6 +9186,8 @@ type Command struct {
 	PreviewInvite         CommandPreviewInvite
 	JoinInvite            CommandJoinInvite
 	PickAnswer            CommandPickAnswer
+	SendContact           CommandSendContact
+	WatchHistory          CommandWatchHistory
 	DemoIncoming          CommandDemoIncoming
 	DemoTyping            CommandDemoTyping
 	DemoPanic             CommandDemoPanic
@@ -11743,6 +11814,67 @@ func (x *CommandPickAnswer) Release() {
 	x.Paths = x.Paths[:0]
 }
 
+type CommandSendContact struct {
+	Chat  []byte
+	Name  []byte
+	Phone []byte
+}
+
+func (x *CommandSendContact) decode(r *reader) {
+	x.Chat = r.str(128)
+	x.Name = r.str(1024)
+	x.Phone = r.str(15)
+}
+
+func (x *CommandSendContact) encode(w *writer) {
+	w.str(x.Chat, 128)
+	w.str(x.Name, 1024)
+	w.str(x.Phone, 15)
+}
+
+// Release drops x's views into the record it was decoded from, keeping
+// its lists' capacity for the next decode.
+func (x *CommandSendContact) Release() {
+	x.Chat = nil
+	x.Name = nil
+	x.Phone = nil
+}
+
+type CommandWatchHistory struct {
+	Windows []HistoryWindow
+}
+
+func (x *CommandWatchHistory) decode(r *reader) {
+	old370 := len(x.Windows)
+	n368 := r.count(24, 12)
+	x.Windows = grow(x.Windows, n368)
+	for i369 := range x.Windows {
+		x.Windows[i369].decode(r)
+	}
+	if old370 > n368 {
+		rest371 := x.Windows[n368:old370]
+		for i372 := range rest371 {
+			rest371[i372].Release()
+		}
+	}
+}
+
+func (x *CommandWatchHistory) encode(w *writer) {
+	w.count(len(x.Windows), 24)
+	for i373 := range x.Windows {
+		x.Windows[i373].encode(w)
+	}
+}
+
+// Release drops x's views into the record it was decoded from, keeping
+// its lists' capacity for the next decode.
+func (x *CommandWatchHistory) Release() {
+	for i374 := range x.Windows {
+		x.Windows[i374].Release()
+	}
+	x.Windows = x.Windows[:0]
+}
+
 type CommandDemoIncoming struct {
 	DelayMS       uint32
 	Chat          []byte
@@ -12007,6 +12139,10 @@ func (x *Command) releaseTag(t CommandTag) {
 		x.JoinInvite.Release()
 	case CommandTagPickAnswer:
 		x.PickAnswer.Release()
+	case CommandTagSendContact:
+		x.SendContact.Release()
+	case CommandTagWatchHistory:
+		x.WatchHistory.Release()
 	case CommandTagDemoIncoming:
 		x.DemoIncoming.Release()
 	case CommandTagDemoTyping:
@@ -12252,6 +12388,10 @@ func (x *Command) Decode(b []byte) error {
 		x.JoinInvite.decode(&r)
 	case CommandTagPickAnswer:
 		x.PickAnswer.decode(&r)
+	case CommandTagSendContact:
+		x.SendContact.decode(&r)
+	case CommandTagWatchHistory:
+		x.WatchHistory.decode(&r)
 	case CommandTagDemoIncoming:
 		x.DemoIncoming.decode(&r)
 	case CommandTagDemoTyping:
@@ -12487,6 +12627,10 @@ func (x *Command) Encode(dst []byte) ([]byte, error) {
 		x.JoinInvite.encode(&w)
 	case CommandTagPickAnswer:
 		x.PickAnswer.encode(&w)
+	case CommandTagSendContact:
+		x.SendContact.encode(&w)
+	case CommandTagWatchHistory:
+		x.WatchHistory.encode(&w)
 	case CommandTagDemoIncoming:
 		x.DemoIncoming.encode(&w)
 	case CommandTagDemoTyping:

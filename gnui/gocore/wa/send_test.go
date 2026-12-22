@@ -121,6 +121,27 @@ func TestSendRefused(t *testing.T) {
 	}
 }
 
+func TestSendContact(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	c := abi.Command{Tag: abi.CommandTagSendContact, SendContact: abi.CommandSendContact{
+		Chat: chatID(peer), Name: []byte("Lovelace, Ada"), Phone: []byte("15550100001"),
+	}}
+	h.send(c)
+	evs := h.take()
+	expectTags(t, evs, "Messages ChatUpdated MessageUpdated ChatUpdated")
+	card := h.f.lastSent().msg.GetContactMessage()
+	local := evs[0].Messages.Messages[0].Content
+	if local.Tag != abi.ContentTagContact || !bytes.Equal(local.Contact.DisplayName, c.SendContact.Name) ||
+		string(local.Contact.Vcard) != card.GetVcard() || !bytes.Contains(local.Contact.Vcard, []byte("FN:Lovelace\\, Ada\r\nTEL;TYPE=CELL;waid=15550100001:+15550100001")) {
+		t.Fatal("the outgoing contact and its local card must match the confirmed name and number")
+	}
+	c.SendContact.Name = []byte("Name\r\nEMAIL:other@example.com")
+	if err := h.c.Send(&c); err == nil {
+		t.Fatal("accepted an extra vCard property in the contact name")
+	}
+}
+
 func TestSendLocation(t *testing.T) {
 	h := newHarness(t, options{})
 	h.start()

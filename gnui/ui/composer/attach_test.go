@@ -5,6 +5,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,7 +180,7 @@ func TestPlusMenu(t *testing.T) {
 	r := newRig(t, nil, nil)
 	r.open(ada)
 	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2))
-	for _, n := range []string{"Send files", "Send as document", "Send location", "Create poll"} {
+	for _, n := range []string{"Send files", "Send as document", "Send location", "Create poll", "Share contact"} {
 		if !r.has(ui.RoleButton, n) {
 			t.Fatalf("the plus menu has no %q:\n%s", n, widgettest.Dump(r.Tree()))
 		}
@@ -212,6 +215,11 @@ func TestPlusMenu(t *testing.T) {
 	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleButton, "Send location"), widgettest.Idle(2))
 	if r.s.Dialog.Kind != state.DialogSendLocation {
 		t.Errorf("dialog %v", r.s.Dialog.Kind)
+	}
+	r.s.CloseDialog()
+	r.Play(widgettest.Click(ui.RoleButton, "Attach"), widgettest.Idle(2), widgettest.Click(ui.RoleButton, "Share contact"), widgettest.Idle(2))
+	if d := r.s.Dialog; d.Kind != state.DialogShareContact || d.Chat != r.ref(ada) || d.Account != r.s.Active {
+		t.Fatal("contact sharing did not target this conversation")
 	}
 }
 
@@ -255,7 +263,46 @@ func TestTheBandGrows(t *testing.T) {
 	}
 	// The field sits inside the window, above its foot.
 	field, _ := r.Find(ui.RoleGroup, "Message")
-	if field.Bounds[3] > 720 || field.Bounds[1] < 720-h2 {
+	_, height := r.Context().Size()
+	if field.Bounds[3] > float32(height) || field.Bounds[1] < float32(height)-h2 {
 		t.Errorf("the field %v is outside the band of %v", field.Bounds, h2)
+	}
+}
+
+// A slow size lookup follows its own attachment, including when the chat
+// is parked. In a narrow pane both remove buttons should be reachable.
+func TestNarrowFilePreviewsKeepTheirDetailsAndRemoval(t *testing.T) {
+	r := newRigSized(t, 800, 680, nil, nil, nil)
+	r.open(ada)
+	const name = "Quarterly financial report with a long filename.pdf"
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, make([]byte, 2048), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r.dropAt(ui.DropFiles, []byte(path+"\x00"+"/tmp/other.csv\x00"), 2)
+	r.open(grace)
+	r.open(ada)
+	r.awaitPreparation("size did not arrive", func() bool { return len(r.s.Staged) == 2 && r.s.Staged[0].Size == 2048 })
+	r.Frames(6)
+	tree := r.Tree()
+	found := false
+	for _, node := range tree.Nodes {
+		if node.Role == ui.RoleListItem && string(tree.Text(node.Name)) == name {
+			found = strings.Contains(string(tree.Text(node.Value)), "2.0 KB")
+		}
+	}
+	if !found {
+		t.Fatal("the staged PDF lost its size after a chat switch")
+	}
+	band := r.Must(ui.RoleList, "Attachments").Bounds
+	for _, file := range []string{name, "other.csv"} {
+		b := r.Must(ui.RoleButton, "Remove "+file).Bounds
+		if b[0] < band[0] || b[1] < band[1] || b[2] > band[2] || b[3] > band[3] {
+			t.Fatalf("remove %v outside attachments %v", b, band)
+		}
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Remove other.csv"), widgettest.Idle(3))
+	if len(r.s.Staged) != 1 || r.s.Staged[0].Name != name {
+		t.Fatal("remove targeted the wrong file")
 	}
 }

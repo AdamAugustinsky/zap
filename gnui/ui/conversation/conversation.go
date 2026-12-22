@@ -20,7 +20,9 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/conversation/mkey"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -73,14 +75,20 @@ type Screen struct {
 		msg     model.IDList
 		anchor  [4]float32
 	}
-	one      model.IDList // one message's id, for the reducers that take a list
-	quickBuf [][]byte     // the menu's quick reactions
-	more     bool         // the header's More menu
-	delMenu  bool         // selection mode's Delete… menu
-	delOpen  bool         // it opens this frame (MenuAt)
-	delAt    [4]float32   // where a right click on a selected message opened it
-	narrow   bool         // the conversation has the window's whole width
-	lastNew  uint64       // the newest message's item, as announce last saw it
+	one       model.IDList // one message's id, for the reducers that take a list
+	quickBuf  [][]byte     // the menu's quick reactions
+	more      bool         // the header's More menu
+	delMenu   bool         // selection mode's Delete… menu
+	delOpen   bool         // it opens this frame (MenuAt)
+	delAt     [4]float32   // where a right click on a selected message opened it
+	narrow    bool         // the conversation has the window's whole width
+	lastNew   uint64       // the newest message's item, as announce last saw it
+	lastNewAt int64        // and its time
+	// the message that arrived live at the end of the open chat (announce),
+	// whose row comes in (arrive): arriving the frame it came, entering
+	// while its row moves in, built when its row was built this frame
+	arrived                   uint64
+	arriving, entering, built bool
 	// a number's menu, opened from a message's text
 	phone struct {
 		open, opening   bool // opening: the frame after the click, MenuAt opens it
@@ -194,8 +202,10 @@ type icons struct {
 	forward, trash, copy, clock       icon.ID
 	info, check, archive, open        icon.ID
 	folder, photo, edit, eraser, plus icon.ID
-	back, pinSmall, smile             icon.ID
-	ticks                             tickIcons // the footer's delivery marks
+	back, pinSmall, smile, ai         icon.ID
+	phoneHistory                      icon.ID
+	ticks                             receipt.Icons // the footer's delivery marks
+	aiBadge, aiBadgeSmall             aiaccess.Icons
 	ok                                bool
 }
 
@@ -272,7 +282,11 @@ func (s *Screen) addIcons(e *screen.Env) {
 	}
 	ic.pinSmall = k.AddIcon(icon.Lucide("pin").Size(footMarkPt))
 	ic.smile = k.AddIcon(icon.Lucide("smile").Size(16))
-	ic.ticks = addTickIcons(k)
+	ic.ticks = receipt.AddIcons(k.Kit)
+	ic.aiBadge = aiaccess.AddIcons(k.Kit, 14)
+	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, 11)
+	ic.ai = k.AddIcon(ztheme.ToolIcon("sparkles"))
+	ic.phoneHistory = k.AddIcon(icon.Lucide("smartphone").Size(40))
 	ic.ok = true
 }
 
@@ -371,8 +385,7 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	// It runs from the pane's top, under its title row (ContentInset) and the
 	// pinned message and the notice under that, which build after it, over
 	// it: at rest its content starts below them (topInset, the history's top
-	// block's), and what scrolls up under them is blurred, easing off below
-	// them (the soft scroll edge).
+	// block's). The toolbar pocket blurs only what scrolls beneath it.
 	e.Begin(r, s.root)
 	inset := e.ContentInset()
 	pins := s.livePins(a, ch.ID()) > 0
@@ -401,7 +414,18 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 		under = sy > 0.5
 	}
 	c.Pop()
-	rexui.SoftScrollEdge(e.K.Kit, ui.HashString(c.ParentKey(), "soft edge"), r.W, top, e.Pt(ztheme.T.SoftFade), e.K.Kit.Theme().Colors[theme.Pane], under && ztheme.T.SoftBlur > 0, e.K.Kit.Theme().Px.RadiusLarge)
+	if ztheme.T.SoftBlur > 0 {
+		edge, tint := ui.HashString(c.ParentKey(), "header edge"), e.K.Theme().Colors[theme.Pane]
+		if fade := e.Pt(ztheme.T.SoftFade); fade > 0 {
+			rexui.SoftScrollEdge(e.K.Kit, edge, r.W, top, fade, tint, under, 0)
+		} else {
+			// The edge is the first box HardScrollEdge builds, when it shows.
+			if rc := e.PaneCorner(); rc > 0 && top > 0 && theme.ScrollEdgeVisible(under, !e.K.Inactive()) {
+				c.NextRadii(rc, 0, 0, 0)
+			}
+			rexui.HardScrollEdge(e.K.Kit, edge, r.W, top, tint, under)
+		}
+	}
 	y := inset
 	if pins {
 		s.pinBar(e, a, ch, r.W, y)
@@ -639,6 +663,14 @@ func (s *Screen) empty(e *screen.Env, ref model.ChatRef, v *model.Conversation, 
 		if s.spinnerDue(e, ref) {
 			rexui.Spinner(k, i18n.T("Loading…"), rexui.SpinnerOpts{})
 		}
+	case !v.PhoneExhausted() && !e.Acct().Model.Link.Connected():
+		rexui.Label(k, i18n.T("Connecting to WhatsApp…"), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
+	case v.CanRetryHistory():
+		if rexui.EmptyState(k, i18n.T("Could not load chat history"), rexui.EmptyStateOpts{
+			Icon: s.icons.phoneHistory, HasIcon: true, Message: i18n.T("Open WhatsApp on your phone"), Action: i18n.T("Retry"),
+		}).Action {
+			e.Acct().RetryOlder(v.Chat())
+		}
 	default:
 		rexui.DateDivider(k, i18n.T("No messages here yet"), rexui.DateDividerOpts{Pill: true})
 	}
@@ -683,14 +715,27 @@ func (s *Screen) list(e *screen.Env, a *state.Account, ch model.Chat, v *model.C
 	if !picking {
 		sig = c.BeginSelection(&s.sc, ui.ScopeOpts{Items: &s.t.st, View: vl.Outer})
 	}
+	s.built = false
 	for i := vl.First; i < vl.Last; i++ {
 		id := vl.Item(i)
 		mi := s.t.index(id)
 		if mi < 0 {
 			continue
 		}
+		if id != s.arrived || !s.arriving && !s.entering {
+			s.message(e, a, ch, v, mi, id)
+			continue
+		}
+		t := s.arrive(e, id)
+		c.PushOpacity(t)
+		c.NextOffset(0, (1-t)*e.Pt(arrivePt))
 		s.message(e, a, ch, v, mi, id)
+		c.PopOpacity()
 	}
+	// a message that came out of view (scrolled up) does not come in
+	// later; one that left mid-way stops
+	s.entering = s.entering && s.built
+	s.arriving = false
 	if !picking {
 		c.EndSelection()
 	}
@@ -703,6 +748,27 @@ func (s *Screen) list(e *screen.Env, a *state.Account, ch model.Chat, v *model.C
 	if !vl.AtEnd && vl.Len > 0 {
 		s.newest(e, ch, w, h)
 	}
+}
+
+// arrivePt is how far below its place a message that just arrived starts.
+const arrivePt = 10
+
+// arrive is how far the row of message item id, which just arrived, has
+// come in, 0 to 1: it fades in and rises arrivePt into place over the
+// theme's Standard duration, easing out; in place at once under Reduce
+// Motion and in still renders.
+func (s *Screen) arrive(e *screen.Env, id uint64) float32 {
+	k := e.K.Kit
+	s.built = true
+	var rate float32 = theme.Instant
+	if !k.ReduceMotion {
+		rate = k.Theme().Enter(k.Theme().Motion.Standard)
+	}
+	t := e.C().AnimateValueFrom(ui.KeyN(0xA221_7E, id), 0, 1, rate)
+	if s.entering = t < 0.995; !s.entering {
+		return 1
+	}
+	return t
 }
 
 // announce has VoiceOver read a message that arrives from someone else at
@@ -719,9 +785,16 @@ func (s *Screen) announce(e *screen.Env, a *state.Account, ch model.Chat, v *mod
 	// What came while the transcript was not built (the lock screen, the
 	// login, the Calls page) is not news once it is again.
 	known := s.lastNew != 0 && !s.h.hist.first && !s.gap
-	s.lastNew = newest
 	m := v.At(v.Len() - 1)
-	if !known || m.FromMe() || s.hidden(e, m) {
+	// a delete makes an older message the newest; that is not an arrival
+	later := m.Time() >= s.lastNewAt
+	s.lastNew, s.lastNewAt = newest, m.Time()
+	syncing, _, _ := a.Model.Syncing()
+	if syncing || !known || !later || s.hidden(e, m) {
+		return
+	}
+	s.arrived, s.arriving = newest, true
+	if m.FromMe() {
 		return
 	}
 	f := e.C().Fmt().Str(s.senderStr(a, m)).Str(": ")
@@ -765,15 +838,14 @@ func (s *Screen) newest(e *screen.Env, ch model.Chat, w, h float32) {
 	id := k.BeginPress(&pr, ui.RoleButton, ui.Px(d), ui.Px(d), 0, nil)
 	// a raised surface of the theme, lighter (or darker) under the pointer
 	fill, side := r.Colors[theme.Raised]|0xFF, d
-	if pr.Hot > 0.5 {
-		fill, side = theme.MixRGBA(fill, r.Colors[theme.Label]|0xFF, 0.06), theme.Snap(d*1.05)
+	if pr.Hot > 0 {
+		fill, side = theme.MixRGBA(fill, r.Colors[theme.Label]|0xFF, 0.06*pr.Hot), theme.Snap(d*(1+0.05*pr.Hot))
 	}
 	c.NextCenter()
 	c.NextSize(ui.Px(side), ui.Px(side))
 	c.NextBG(fill)
-	c.NextRadius(side / 2)
-	c.NextShadow(ui.Shadow{OffY: e.Pt(3), Sigma: e.Pt(5), Color: theme.ColA(0x000000, theme.Lerp(0.16, 0.45, r.T))})
-	c.BoxKeyed(base.Floating|ui.DrawBackground|ui.DrawShadow, ui.KeyN(c.ParentKey(), 1), nil)
+	lift := rexui.NextSurface(k, side/2, theme.LiftToast)
+	c.BoxKeyed(base.Floating|ui.DrawBackground|lift, ui.KeyN(c.ParentKey(), 1), nil)
 	c.NextCenter()
 	k.Icon(s.icons.down, r.Colors[theme.Label])
 	k.FocusRing(pr.ID, pr.Visual, d/2)

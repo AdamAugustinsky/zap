@@ -3,12 +3,14 @@ package chatlist
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"gonativeui/platform"
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/state"
 )
 
@@ -99,6 +101,78 @@ func TestRowShowsWhatTheChatHolds(t *testing.T) {
 	}
 }
 
+func TestAIIndicatorFollowsGrantAndGlobalSwitch(t *testing.T) {
+	r := newRig(t)
+	direct := chat("1", "Ada", 30)
+	direct.HasLast, direct.Last = true, abi.LastMessage{Summary: []byte("Hi")}
+	group := abi.Chat{ID: []byte("2@g.us"), Kind: abi.ChatKindGroup, Name: []byte("Team"), LastActivity: 20}
+	channel := abi.Chat{ID: []byte("3@newsletter"), Kind: abi.ChatKindBroadcast, Name: []byte("News"), LastActivity: 10}
+	r.chats(direct, group, channel)
+	a := r.acct()
+	a.SetAIGrant(direct.ID, agent.Grant{Write: true})
+	a.SetAIGrant(group.ID, agent.Grant{})
+	a.SetAIGrant(channel.ID, agent.Grant{})
+	r.Frames(2)
+	want := func(name, value string) {
+		t.Helper()
+		if got := r.value(ui.RoleListItem, name); got != value {
+			t.Errorf("%s value = %q, want %q", name, got, value)
+		}
+	}
+	want("Ada", "AI access · Reply with approval. Hi")
+	want("Team", "AI access · Read only")
+	a.Filter = state.FilterChannels
+	r.s.Touch()
+	r.Frames(2)
+	want("News", "")
+	a.Filter = state.FilterAll
+
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(2)
+	want("Ada", "Hi")
+	want("Team", "")
+
+	r.s.Settings.AIAccess = true
+	r.s.SettingsChanged()
+	a.SetAIGrant(group.ID, agent.Grant{Write: true, Auto: true})
+	a.ClearAIGrant(direct.ID)
+	r.Frames(2)
+	want("Ada", "Hi")
+	want("Team", "AI access · Read and reply")
+
+	group.Locked = true
+	r.update(group)
+	a.Mode = state.ListLocked
+	r.s.Touch()
+	r.Frames(2)
+	want("Team", "")
+}
+
+func TestAIIndicatorExpiresWithoutAChatUpdate(t *testing.T) {
+	r := newRig(t)
+	now := time.Unix(1_800_000_000, 900_000_000)
+	r.s.Now = func() time.Time { return now }
+	r.chats(chat("1", "Ada", now.Unix()))
+	a := r.acct()
+	a.SetAIGrant(jid("1"), agent.Grant{Write: true, Auto: true, Wake: true, Expires: now.Unix() + 1})
+	r.Frames(3)
+	if got := r.value(ui.RoleListItem, "Ada"); got != "AI access · Read and reply" {
+		t.Fatalf("before expiry: %q", got)
+	}
+	if wait := r.Context().WakeAfter(); wait <= 0 || wait > int64(100*time.Millisecond) {
+		t.Fatalf("idle window would miss expiry: wake after %v", time.Duration(wait))
+	}
+	now = now.Add(100 * time.Millisecond)
+	r.Frames(2)
+	if got := r.value(ui.RoleListItem, "Ada"); got != "" {
+		t.Fatalf("expired access still visible: %q", got)
+	}
+	if g, ok := a.AIGrant(jid("1")); ok || g != (agent.Grant{}) {
+		t.Fatal("a new grant would inherit expired settings")
+	}
+}
+
 func TestLastMessageAndDraft(t *testing.T) {
 	r := newRig(t)
 	c := chat("1", "Ada", 10)
@@ -122,6 +196,23 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestCollapseAndReopenActiveFilter(t *testing.T) {
+	r := newRig(t)
+	un := chat("1", "Ada", 30)
+	un.Unread = 2
+	r.chats(un, chat("2", "Grace", 20))
+	r.Play(widgettest.Click(ui.RoleCheckbox, "Unread"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2))
+	if r.has(ui.RoleCheckbox, "Unread") || !r.has(ui.RoleLabel, "Unread") || !slices.Equal(r.rows(), []string{"Ada"}) {
+		t.Fatal("collapsed filters should retain and identify the active filter")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2))
+	r.Play(widgettest.Click(ui.RoleCheckbox, "All"), widgettest.Idle(2))
+	if len(r.rows()) != 2 {
+		t.Fatal("reopened filters should allow returning to all chats")
+	}
 }
 
 func TestChipsFilterAndSecondClickReturnsToAll(t *testing.T) {
@@ -310,7 +401,7 @@ func TestStarredModeListsStarredMessages(t *testing.T) {
 	r.f.Emit(ev(abi.EventTagStarredList, func(e *abi.Event) {
 		e.StarredList = abi.EventStarredList{Batch: 1, Last: true, Starred: []abi.Starred{{StarredAt: 9, Message: abi.Message{
 			Chat: jid("1"), ID: []byte("m1"), Timestamp: 100,
-			Content: abi.Content{Tag: abi.ContentTagText, Text: abi.ContentText{Text: []byte("remember the milk")}}}}}}
+			Content: abi.Content{Tag: abi.ContentTagPhoneOnly, PhoneOnly: abi.ContentPhoneOnly{HasOnce: true, Once: abi.OnceMediaPhoto}}}}}}
 	}))
 	r.Frames(3)
 	if r.hasText("No starred messages") {
@@ -318,6 +409,9 @@ func TestStarredModeListsStarredMessages(t *testing.T) {
 	}
 	if !r.has(ui.RoleListItem, "Ada") {
 		t.Fatalf("no starred row: %v", r.rows())
+	}
+	if !r.hasText("View once photo") {
+		t.Fatal("the starred preview lost the kind of view-once message")
 	}
 	r.Play(widgettest.Click(ui.RoleListItem, "Ada"), widgettest.Idle(2))
 	if j := r.s.Panes.Jump; j.Msg.Len() != 1 || string(j.Msg.At(0)) != "m1" {

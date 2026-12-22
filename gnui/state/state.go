@@ -23,18 +23,20 @@ import (
 	"gonativeui/app/prefs"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core"
 	"zapfast/i18n"
 	"zapfast/model"
 )
 
-// Page is what the main window's list column shows (zf:src/model.rs:1594).
+// Page is the main window's destination (zf:src/model.rs:1594).
 // Settings is the Settings window here.
 type Page uint8
 
 const (
 	PageChats Page = iota
 	PageCalls      // the call history, the open chat beside it
+	PageAI         // AI access, in place of both the list and the conversation
 )
 
 // ListMode is which chats the chat list shows: the rail's destinations
@@ -79,6 +81,7 @@ const (
 	InfoMedia
 	InfoDocs
 	InfoLinks
+	InfoAI // AI access for the open chat
 )
 
 // Window names the app's windows besides the main one.
@@ -135,6 +138,7 @@ type Account struct {
 
 	Model    *model.Store
 	Settings AccountSettings
+	counts   chatCountsCache
 	// SpaceFolder is the folder the account's space shows alone (folders.go),
 	// "": the whole account.
 	SpaceFolder string
@@ -156,6 +160,7 @@ type Account struct {
 	// What SetHistoryPrefetch last told the core.
 	prefetchSent, prefetchOn bool
 	prefetchChat             model.ChatRef
+	historyWindows           []abi.HistoryWindow
 	settingsGen, savedGen    uint64
 	savedHash                uint64
 	prefs                    *prefs.Store[accountFile]
@@ -186,6 +191,8 @@ type Account struct {
 	startBy  time.Time
 	// removed is the ref of the chat a ChatRemoved being applied names.
 	removed model.ChatRef
+	// ai is what the agents' door was last told of the account (ai.go).
+	ai aiSync
 }
 
 // Event applies one event (core.Handler): the model first, then the
@@ -198,6 +205,11 @@ func (a *Account) Event(e *abi.Event) {
 	a.lockingNotices(e)
 	wasSyncing, _, _ := a.Model.Syncing()
 	a.Model.Event(e)
+	if e.Tag == abi.EventTagChatRemoved {
+		// A deleted chat takes its AI access with it: the chat a later
+		// message makes again starts with none.
+		a.ClearAIGrant(e.ChatRemoved.Chat)
+	}
 	a.st.dispatch(a, e, wasSyncing)
 }
 
@@ -254,6 +266,19 @@ func (a *Account) OpenChat(ref model.ChatRef) {
 // (the chat open at quit, put back at start while the window is not
 // looked at, as upstream's Account::new: it is read once it is).
 func (a *Account) openChat(ref model.ChatRef, read bool) {
+	// A notification or search result can open the same conversation
+	// that was put aside while managing AI access.
+	if read && ref != 0 && a.Active() && a.st.Page == PageAI && !a.LockedAway(ref) {
+		// The conversation may have had an inspector covering it when
+		// the person followed the link to AI access.
+		if ref == a.Open {
+			a.st.Panes.Pane = PaneNone
+			a.st.Panes.Info.Reset()
+			a.st.Panes.MessageInfo.Reset()
+		}
+		a.st.Page = PageChats
+		a.st.gen++
+	}
 	if ref == a.Open {
 		return
 	}
@@ -328,7 +353,7 @@ func (a *Account) openChat(ref model.ChatRef, read bool) {
 		a.MarkRead(ref)
 	}
 	if a.Active() {
-		st.history.visit(location{page: st.Page, chat: ref})
+		st.RecordPlace()
 	}
 }
 
@@ -590,14 +615,21 @@ type Lock struct {
 type Requests struct {
 	// UsePane: a split view pane not in use took the keyboard (its composer,
 	// typed into straight): the shell puts it in use (Account.UsePane).
-	UsePane       model.ChatRef
-	FocusSearch   bool // ⌘K, ⌘⇧F: ui/chatlist focuses its search field
-	ClearSearch   bool // the locked folder closed: ui/chatlist empties its search
+	UsePane     model.ChatRef
+	FocusSearch bool // focus the current page's search field
+	ClearSearch bool // the locked folder closed: ui/chatlist empties its search
+	// RevealOpen: the shell stepped to the chat before or after the open
+	// one (⌥↑, ⌥↓, J, K): ui/chatlist scrolls the open chat into view. A
+	// chat opened any other way (⌘K, a notification, a link) leaves the
+	// list where it is.
+	RevealOpen    bool
 	FocusComposer bool // ⌘L: ui/composer takes the keyboard
 	FindInChat    bool // ⌘F with a chat open: ui/conversation opens the search pane
 	FindSettings  bool // ⌘F in the Settings window: ui/settings
-	JumpToBottom  bool // ⌘End: ui/conversation scrolls to the newest message
-	SpaceColour   bool // View → Space colour…: the shell opens the theme creator on the space on screen
+	ShowUpdates   bool // the titlebar requested Settings → Updates
+
+	JumpToBottom bool // ⌘End: ui/conversation scrolls to the newest message
+	SpaceColour  bool // View → Space colour…: the shell opens the theme creator on the space on screen
 	// RaiseMain brings the main window forward (State.RaiseMain): the shell.
 	RaiseMain bool
 	// Insert is text for the composer to insert at its cursor
@@ -647,6 +679,8 @@ type State struct {
 	Settings Settings
 
 	Page   Page
+	AIChat model.ChatRef // access being edited on PageAI, 0 for the app controls
+	AIList bool          // show the chat chooser in a narrow AI page
 	Panes  Panes
 	Dialog Dialog
 	Win    Windows
@@ -658,6 +692,8 @@ type State struct {
 	AddingAccount, AccountMenu bool
 	// Spotlight is ⌘K's search over everything, open (ui/spotlight).
 	Spotlight bool
+	// SplitPicker restricts Spotlight to eligible chats in the current account.
+	SplitPicker bool
 	// Peek is a chat looked at without being read (ui/peek; Peek.Open).
 	Peek Peek
 	// FloatPeek is a peek in a panel of its own over the desktop (WinPeek):
@@ -717,17 +753,27 @@ type State struct {
 	// Shell opens files and links: New's refuses, and only cmd/zapfast
 	// installs the real opener (tests install fakes).
 	Shell core.Shell
+	// Agent is the door for AI agents (ai.go), which only cmd/zapfast
+	// installs: nil (New, the tests), no chat is ever given to one.
+	Agent *agent.Server
 	// Demo: the accounts run the demo core, which keeps no settings of its
 	// own and refuses the commands that set them (not sent).
 	Demo bool
 	// Now is the clock (tests replace it).
 	Now func() time.Time
 
-	history      history
-	listeners    [256][]Listener
-	hooks        hooks
-	gen          uint64
-	settingsGen  uint64
+	history     history
+	listeners   [256][]Listener
+	hooks       hooks
+	gen         uint64
+	settingsGen uint64
+	aiConfig    agent.Config // what Agent was last told
+	// aiPending are the replies agents wait to send (Agent.Pending as of
+	// aiGen); aiSeen is the newest the person was told of.
+	aiPending    []agent.Proposal
+	aiGen        uint64
+	aiSeen       uint64
+	aiConfigured bool
 	persist      *persist
 	beforeAdding string                 // the account shown before AddNewAccount
 	coresStarted bool                   // StartCores ran
@@ -800,10 +846,11 @@ func (s *State) SwitchAccount(i int) {
 		s.RemoveAccount(abandoned.Index)
 	}
 	s.Acct().load()
-	// The Calls page stays open on the other account's calls.
+	// Calls and AI access stay open on the other account, without a
+	// selection belonging to the previous account.
 	if a := s.Acct(); s.Page == PageCalls {
 		a.Send(a.Cmd(abi.CommandTagLoadCallLog))
-	} else {
+	} else if s.Page != PageAI {
 		s.Page = PageChats
 	}
 	s.gen++
@@ -955,6 +1002,9 @@ func (s *State) dispatch(a *Account, e *abi.Event, wasSyncing bool) {
 	for _, l := range ls {
 		l.Event(a, e)
 	}
+	if e.Tag == abi.EventTagIncoming && s.Agent != nil {
+		s.Agent.Incoming(a.ID, string(e.Incoming.Chat))
+	}
 	s.policy(a, e, len(ls), wasSyncing)
 }
 
@@ -1000,6 +1050,7 @@ func (s *State) Pump(budget time.Duration) bool {
 	}
 	s.drainRemoved()
 	s.syncPrefetch()
+	s.syncAgent()
 	s.saveSettings(false)
 	return applied
 }
@@ -1088,6 +1139,15 @@ func (s *State) walk(forward bool) bool {
 // show puts the window at place l and reports whether it could
 // (zf:src/app.rs show_location).
 func (s *State) show(a *Account, l location) bool {
+	if l.page == PageAI {
+		if l.chat != 0 && !a.AITarget(l.chat) {
+			s.history.forget(l.chat)
+			return false
+		}
+		s.OpenAI(a, l.chat)
+		s.AIList = l.aiList
+		return true
+	}
 	if l.chat != a.Open {
 		a.setOpen(0) // OpenChat would record the visit again
 		s.history.paused = true
@@ -1110,7 +1170,9 @@ func (s *State) show(a *Account, l location) bool {
 // frame, after the screens (zf:src/app.rs record_location). It allocates
 // nothing.
 func (s *State) RecordPlace() {
-	if a := s.Acct(); a != nil {
+	if s.Page == PageAI {
+		s.history.visit(location{page: PageAI, chat: s.AIChat, aiList: s.AIList})
+	} else if a := s.Acct(); a != nil {
 		s.history.visit(location{page: s.Page, chat: a.Open})
 	}
 }
@@ -1121,8 +1183,9 @@ func (s *State) CanForward() bool { return len(s.history.future) > 0 }
 
 // location is a place in the interface: the page and the chat open on it.
 type location struct {
-	page Page
-	chat model.ChatRef
+	page   Page
+	chat   model.ChatRef
+	aiList bool
 }
 
 // history is zf:src/nav.rs's History over refs, which are the account's:

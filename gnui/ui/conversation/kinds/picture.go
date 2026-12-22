@@ -10,6 +10,7 @@ import (
 	"gonativeui/widget/base"
 
 	"zapfast/abi"
+	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	ztheme "zapfast/theme"
@@ -282,20 +283,7 @@ func (b *blk) transfer(n uint64, p *pic, w, h float32) {
 }
 
 // byteSize is util::bytes: "12 B", "1.5 MB".
-func byteSize(f *ui.Fmt, n uint64) string { return byteSizeTo(f, n).String() }
-
-func byteSizeTo(f *ui.Fmt, n uint64) *ui.Fmt {
-	units := [...]string{"B", "KB", "MB", "GB"}
-	v, u := float64(n), 0
-	for v >= 1000 && u < len(units)-1 {
-		v /= 1024
-		u++
-	}
-	if u == 0 {
-		return f.Uint64(n).Str(" B")
-	}
-	return f.Float(v, 1).Byte(' ').Str(units[u])
-}
+func byteSize(f *ui.Fmt, n uint64) string { return format.FileSize(f, n).String() }
 
 // motionBadge is a motion photo's badge in the picture's corner
 // (motion_clip): a click plays the clip over the photo, muted and looping,

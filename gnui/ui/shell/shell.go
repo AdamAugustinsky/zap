@@ -39,9 +39,11 @@ import (
 
 // Layout, in points (zf:src/ui/rail.rs, zf:src/settings.rs defaults).
 const (
-	railPt  = 52 // the rail's width
-	cellPt  = 48 // a destination's cell
-	platePt = 36 // the lit plate behind a destination's icon
+	railPt      = 52 // the rail's width
+	cellPt      = 48 // a destination's cell
+	platePt     = 36 // the lit plate behind a destination's icon
+	compactMePt = 28 // our picture on the compact rail's account plate
+	dividerPt   = 24 // the compact rail's hairline over the chats' pictures
 	// cornerAvatarPt is the switcher's button on the linking screen.
 	cornerAvatarPt = 30
 	minListPt      = 260 // the narrowest list, and the widest (zf:src/ui/chats.rs:21)
@@ -53,8 +55,8 @@ const (
 	searchMaxPt    = 520
 )
 
-// ToolbarStyle is the main window's toolbar: Rex's band.
-const ToolbarStyle = theme.ToolbarRex
+// ToolbarStyle is the unified macOS window toolbar, including its traffic lights.
+const ToolbarStyle = theme.ToolbarUnified
 
 // Shell is the main window's builder (app.Builder, app.Initer) and the
 // windows' shared chrome (screen.Chrome).
@@ -75,65 +77,61 @@ type Shell struct {
 	a     *app.App
 	env   screen.Env
 	model *menu.Model
-	ic    struct{ chats, calls, starred, archived, locked, settings, logo, copy, sidebar icon.ID }
-	hint  struct { // the empty pane's shortcut hint
+	ic    struct {
+		chats, calls, starred, archived, locked, settings, logo, copy, sidebar icon.ID
+		split, unsplit, addPane, ai, search, float, shortcuts                  icon.ID
+	}
+	hint struct { // the empty pane's shortcut hint
 		text string
 		loc  i18n.Locale
 	}
 	wins [state.NumWindows]*app.Win
 	wbs  [state.NumWindows]*screen.Window
 	imgs *img.Cache // the main window's (screen.NewImages)
-	// me is our picture on the account button; elsewhere the unread chats
-	// of the other accounts, for its dot.
-	me        myAvatar
-	elsewhere struct {
-		ok  bool
-		key uint64
-		n   int
-	}
+	me   myAvatar   // our picture on the account button
 
 	builds    int
 	composerH float32
-	counted   uint32 // the Chats.Gen the counts are of
-	// countedAcct is the account (Serial) they are of: two accounts' lists
-	// can be at the same generation.
-	countedAcct uint64
-	archived    int
-	locked      int
+	archived  int
+	locked    int
 	// archivedUnread is how many archived chats are unread (the badge).
 	archivedUnread int
 	inits          bool
 	// toastBuf is this frame's copy of the toasts.
-	toastBuf   []state.Toast
-	tb         rexui.Toolbar   // the titlebar band
-	listTB     rexui.Toolbar   // the panes' title rows
-	chatTB     []rexui.Toolbar // each chat pane slot's title row (the split view's others)
-	chatLabel  []string        // and its name
-	sideTB     rexui.Toolbar
-	panes      workspace.Layout // where the panes lie and the one in use (panes.go)
-	listDiv    uint32           // the list's divider in panes
-	focusChat  model.ChatRef    // the open chat syncPanes last saw
-	phone      []byte           // our number, formatted for the account block
-	tabs       chatTabs         // the titlebar's tabs of open chats
-	railScroll base.ScrollState
-	slide      narrowSlide
-	split      splitUI       // the split view's (split.go)
-	chatPane   [4]float32    // the conversation's pane this frame, for a tab dropped on it
-	kb         keyboard      // the single keys' layer (keyboard.go)
-	spaces     []state.Space // the spaces, as last listed (spaces.go)
-	sp         spaceUI
-	tint       tintUI     // the space colour on screen (spaceTint)
-	glide      paneGlide  // where the panes are drawn (glide.go)
-	grain      img.Handle // the grain's tile (grain.go), once asked for
-	grainAsked bool
-	bannerH    float32                // the open chat's banner, last frame, which the transcript runs under
-	front      [state.NumWindows]bool // opened alone: to bring forward once open
-	placed     bool                   // the main window was put back where it was
-	seenW      float32                // the window's size last frame (points)
-	seenH      float32
-	sizedAt    int64  // when the size last changed (Input.Time), 0 once noted
-	said       []byte // the frame's announcement (reused)
-	bannerKey  ui.Key // the banner's box, to read its height
+	toastBuf       []state.Toast
+	tb             rexui.Toolbar   // the titlebar band
+	listTB         rexui.Toolbar   // the panes' title rows
+	chatTB         []rexui.Toolbar // each chat pane slot's title row (the split view's others)
+	chatLabel      []string        // and its name
+	lifted         bool            // the chat's title row shares the titlebar band, after the list's toggle
+	chatCorner     float32         // the conversation's top-left radius this frame, pixels
+	chatTop        float32         // the top of the conversation's surface this frame, pixels
+	sideTB         rexui.Toolbar
+	panes          workspace.Layout // where the panes lie and the one in use (panes.go)
+	listDiv        uint32           // the list's divider in panes
+	focusChat      model.ChatRef    // the open chat syncPanes last saw
+	phone          []byte           // our number, formatted for the account block
+	tabs           chatTabs         // the titlebar's tabs of open chats
+	railScroll     base.ScrollState
+	railAccountKey ui.Key
+	railMore       icon.ID
+	railUnread     int
+	slide          narrowSlide
+	split          splitUI       // the split view's (split.go)
+	chatPane       [4]float32    // the conversation's pane this frame, for a tab dropped on it
+	kb             keyboard      // the single keys' layer (keyboard.go)
+	spaces         []state.Space // the spaces, as last listed (spaces.go)
+	sp             spaceUI
+	tint           tintUI                 // the space colour on screen (spaceTint)
+	glide          paneGlide              // where the panes are drawn (glide.go)
+	bannerH        float32                // the open chat's banner, last frame, which the transcript runs under
+	front          [state.NumWindows]bool // opened alone: to bring forward once open
+	placed         bool                   // the main window was put back where it was
+	seenW          float32                // the window's size last frame (points)
+	seenH          float32
+	sizedAt        int64  // when the size last changed (Input.Time), 0 once noted
+	said           []byte // the frame's announcement (reused)
+	bannerKey      ui.Key // the banner's box, to read its height
 	// When the banner's passing states (connecting, loading the history)
 	// began, for which account: they show only once they last (bannerGrace).
 	bannerFrom int64
@@ -146,9 +144,7 @@ type Shell struct {
 	paneOK  []bool                // which of MorePanes are initialised (initPane)
 	callsTB screen.ToolbarPart    // the CallsPage slot's toolbar items
 	compact compactList           // the ChatList slot's avatars in the rail
-	updates screen.UpdateNotice   // the Updates slot's newer version
-	pills   screen.UpdatePill     // and its titlebar button, when it offers one
-	pillKey ui.Key                // the button's box, last frame
+	pill    screen.UpdatePill     // the titlebar's update control this frame
 	viewerM *menu.Model           // the viewer window's menu model
 	menuLoc i18n.Locale           // the language the models are in
 	menuRev int                   // moves with every rebuild (RefreshMenus)
@@ -158,6 +154,7 @@ type Shell struct {
 	lastPane state.Pane
 	lastChat model.ChatRef
 	lastAcct int
+	aiAcct   uint64 // account serial of the AI page on screen, 0 while hidden
 	// raise brings the main window forward, opening it again if it closed
 	// (App sets it; else the main window's own handle).
 	raise func()
@@ -212,14 +209,15 @@ func New(s *state.State, set *screen.Set) (*Shell, error) {
 	}
 	sh.callsTB, _ = set.CallsPage.(screen.ToolbarPart)
 	sh.compact, _ = set.ChatList.(compactList)
-	sh.updates, _ = set.Updates.(screen.UpdateNotice)
-	sh.pills, _ = set.Updates.(screen.UpdatePill)
+	if set.Updates != nil {
+		set.Updates.Attach(s)
+	}
 	return sh, nil
 }
 
 // Config is the main window: Rex's chrome over the system's materials.
 func Config(s *state.State) app.Config {
-	cfg := app.Config{Title: "Zap", Width: 1100, Height: 720, MinWidth: 600, MinHeight: 400, Clear: [4]float32{1, 1, 1, 1}}
+	cfg := app.Config{Title: "Zap", Width: 1240, Height: 780, MinWidth: 600, MinHeight: 400, Clear: [4]float32{1, 1, 1, 1}}
 	if s != nil && s.Settings.WindowW > 0 && s.Settings.WindowH > 0 {
 		cfg.Width, cfg.Height = s.Settings.WindowW, s.Settings.WindowH
 	}
@@ -293,19 +291,24 @@ func (sh *Shell) Init(a *app.App) error {
 	a.UI.Reserve(4096)
 	a.Text.ReserveRuns(text.WorkingSetRuns, text.WorkingSetGlyphs, text.WorkingSetTextBytes)
 	k := sh.env.K
-	// the rail's destinations and the titlebar's toggle as toolbar items
-	// (theme/icons.go)
-	add := func(name string) icon.ID { return k.AddIcon(ztheme.ToolIcon(name)) }
+	add := func(name string) icon.ID { return k.AddIcon(ztheme.SidebarIcon(name)) }
 	sh.ic.chats = add("message-circle")
+	sh.railMore = add("ellipsis")
 	sh.ic.calls = add("phone")
 	sh.ic.starred = add("star")
 	sh.ic.archived = add("archive")
 	sh.ic.locked = add("lock")
 	sh.ic.settings = add("settings")
-	sh.ic.sidebar = add("panel-left")
-	sh.ic.copy = k.AddIcon(icon.Lucide("copy").Size(14))
-	// The empty pane's logo: upstream's bubble at 0.674 of its 72 pt disc.
-	sh.ic.logo = k.AddIcon(icon.Lucide("message-circle").Size(44))
+	sh.ic.sidebar = k.AddIcon(ztheme.ToolIcon("panel-left"))
+	sh.ic.split = add("columns-2")
+	sh.ic.unsplit = add("minimize-2")
+	sh.ic.addPane = k.AddIcon(ztheme.ToolIcon("plus"))
+	sh.ic.ai = add("sparkles")
+	sh.ic.search = add("search")
+	sh.ic.float = add("picture-in-picture-2")
+	sh.ic.shortcuts = add("keyboard")
+	sh.ic.copy = k.AddIcon(ztheme.ToolIcon("copy"))
+	sh.ic.logo = k.AddIcon(ztheme.ToolIcon("message-circle").In(icon.StyleLargeTitle, icon.ScaleLarge))
 	if !sh.inits {
 		sh.inits = true
 		if sh.Set.Logic != nil {
@@ -315,7 +318,7 @@ func (sh *Shell) Init(a *app.App) error {
 	e := &sh.env
 	sh.split.init(e)
 	for _, p := range [...]screen.Initer{sh.Set.Login, sh.Set.Lock, sh.Set.Accounts, sh.Set.ChatList, sh.Set.Conversation,
-		sh.Set.Search, sh.Set.Composer, sh.Set.Info, sh.Set.MessageInfo, sh.Set.CallsPage,
+		sh.Set.Search, sh.Set.Composer, sh.Set.Info, sh.Set.MessageInfo, sh.Set.AIPage, sh.Set.CallsPage,
 		sh.Set.Picker, sh.Set.Dialogs, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.CallsContent, sh.Set.CallBar, sh.Set.Spotlight, sh.Set.Peek} {
 		if !nilSlot(p) {
 			if err := p.Init(e); err != nil {
@@ -375,11 +378,10 @@ func (sh *Shell) Build(c *ui.Context) {
 		sh.Set.Theme.Apply(k, s)
 	}
 	k.Begin(c)
-	// Over the window's material (Config) the field is a scrim and the panes
-	// are translucent; with transparency off, or reduced by the system, it is
-	// the opaque field over it.
+	// The system hosts the stock sidebar and inspector. A custom palette
+	// supplies its own window and pane colours.
 	th := k.Theme()
-	th.SetBackdrop(s.Settings.Transparency && sh.a.Win != nil && sh.a.Win.Backdrop() != platform.BackdropNone)
+	th.SetBackdrop(s.Settings.Transparency && len(s.Settings.CustomTheme) == 0 && sh.a.Win != nil && sh.a.Win.Backdrop() != platform.BackdropNone)
 	screen.PollImages(k, c)
 	// Nothing is read while the lock hides the chats, nor while the
 	// window is hidden or in the Dock.
@@ -429,20 +431,37 @@ func (sh *Shell) Build(c *ui.Context) {
 			sh.sizedAt = 0
 			sh.noteSize(sh.seenW, sh.seenH)
 		} else {
-			c.RequestFrame()
+			c.WakeIn(sizeSettleNs - (now - sh.sizedAt))
 		}
 	}
 	sh.place()
 	r := k.Theme()
+	a := s.Acct()
+	// Native materials sit beneath the content layer. Keep the field clear
+	// behind them, with space colours and grain still composited on top.
 	theme.At(c, 0, 0, W, H)
-	c.Push(c.Box(base.Floating, "window"))
-	r.Chrome.Background(c, r) // Rex's field, under everything
+	flags := base.Floating
+	full := s.Lock.Locked || a == nil || !a.Model.Linked() || s.AddingAccount
+	custom := len(s.Settings.CustomTheme) != 0
+	if custom {
+		c.NextBG(r.Colors[theme.Field])
+		flags |= ui.DrawBackground
+	} else if !full && (!r.Backdrop || !rexui.GlassNative(k.Kit, rexui.GlassSidebar)) {
+		c.NextBG(r.Surface(theme.SurfaceSidebar, k.Inactive()).Color)
+		flags |= ui.DrawBackground
+	}
+	c.Push(c.Box(flags, "window"))
+	if full && !custom {
+		r.Chrome.Background(c, r)
+	}
 	sh.spaceTint(W, H)
 	sh.spaceGrain(W, H)
-	a := s.Acct()
 	sh.composerH = 0
 	switch {
 	case s.Lock.Locked:
+		if s.SplitPicker {
+			s.SplitPicker, s.Spotlight = false, false
+		}
 		sh.full(sh.Set.Lock, "Lock", W, H)
 	case a == nil || !a.Model.Linked() || s.AddingAccount:
 		sh.full(sh.Set.Login, "Login", W, H)
@@ -462,6 +481,9 @@ func (sh *Shell) Build(c *ui.Context) {
 	c.Pop()
 	sh.windows()
 	sh.escape(a)
+	if a := s.Acct(); s.Page != state.PageAI || s.Lock.Locked || s.AddingAccount || a == nil || !a.Model.Linked() || sh.aiAcct != a.Serial {
+		sh.closeAI()
+	}
 	// Tab follows the deliberate order once the screens give their stops
 	// (screen.TabStop, SH-016).
 	e.TabOrder()
@@ -479,7 +501,7 @@ func (sh *Shell) full(p screen.Pane, name string, W, H float32) {
 	} else {
 		p.Build(e, r)
 	}
-	tb := rexui.BeginToolbar(e.K.Kit, "Toolbar", rexui.ToolbarOpts{Style: ToolbarStyle, Title: "Zap", Traffic: sh.Traffic})
+	tb := rexui.BeginToolbar(e.K.Kit, "Toolbar", rexui.ToolbarOpts{Style: ToolbarStyle, Title: "Zap", ContentEdge: true, Traffic: sh.Traffic})
 	// With several accounts the linking screen has the switcher in its
 	// top-left corner, after the window's buttons (zf:src/ui/accounts.rs:
 	// 303-316, AC-006).
@@ -512,16 +534,13 @@ func (sh *Shell) toolbarH() float32 {
 // pane beside it, the toolbar over them, then the overlays.
 func (sh *Shell) main(a *state.Account, W, H float32) {
 	s, e, k := sh.S, &sh.env, sh.env.K
+	if u := sh.Set.Updates; u != nil {
+		sh.pill = u.Pill()
+	}
 	c, r := k.Context(), k.Theme()
 	tbH := sh.toolbarH()
 	narrow := W < e.Pt(narrowPt)
 	e.SetNarrow(narrow)
-	// A locked chat outside the open locked folder is not shown, whatever
-	// left it open: no header, transcript, composer or side pane.
-	ch, open := a.OpenChatView()
-	if !open {
-		sh.noChatDrop(W, H)
-	}
 	sh.paneChanged(a)
 	// The call put aside runs along the foot of every page.
 	if b := sh.Set.CallBar; b != nil {
@@ -529,6 +548,17 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 			H -= bh
 			b.BuildBand(e, screen.Rect{X: 0, Y: H, W: W, H: bh})
 		}
+	}
+	if s.Page == state.PageAI {
+		sh.aiPage(a, W, H, tbH)
+		sh.overlays()
+		return
+	}
+	// A locked chat outside the open locked folder is not shown, whatever
+	// left it open: no header, transcript, composer or side pane.
+	ch, open := a.OpenChatView()
+	if !open {
+		sh.noChatDrop(W, H)
 	}
 	if !sh.panes.Has(paneList) {
 		sh.panes, sh.listDiv = newPanes()
@@ -538,9 +568,10 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	// split's its panes' shares, which the settings and the state keep.
 	// A press anywhere in a pane makes it the one in use (Rex focuses a pane
 	// on a click), its content's boxes included; in the split, its chat.
+	beforeWidth := l.Fixed(paneList)
 	ev := l.Update(c, workspace.Keys{PressAnywhere: true})
 	if ev.Moved {
-		if w := l.Fixed(paneList); w > 0 && w != s.Settings.SidebarWidth {
+		if w := l.Fixed(paneList); w > 0 && w != beforeWidth {
 			s.Settings.SidebarWidth = w
 			s.Touch()
 		}
@@ -564,7 +595,11 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 		s.Touch()
 	}
 	// The rail goes with the list beside what a narrow window shows alone.
-	railW := e.Pt(railPt)
+	railW := e.RailWidth(W)
+	// Keep the inspector at its requested width before spending space on labels.
+	if open && !l.Hidden(paneList) && s.Panes.Pane != state.PaneNone && railW+e.Pt(l.Fixed(paneList)+l.Fixed(paneSide)+320)+2*r.Px.Gutter > W {
+		railW = e.Pt(railPt)
+	}
 	if solo := l.Solo(); solo == paneChat || solo == paneSide {
 		railW = 0
 	}
@@ -572,8 +607,28 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	// edges, Gutter between them, under the titlebar band.
 	prof := r.Surface(theme.SurfacePane, k.Inactive())
 	in, gut := prof.Inset, prof.Gutter
+	railW = sh.fitSplit(a, W, railW, in, gut)
+	wideRail := railW > e.Pt(railPt)
+	untabbed := len(a.ChatTabs()) < int(ztheme.T.MinTabs) && sh.pill.Label == ""
+	paneTop := tbH
+	if wideRail && untabbed {
+		paneTop = 0
+	}
+	// Without tabs, the hidden list's chat rises into the band: its title
+	// row starts after the list's toggle (header) instead of under an
+	// empty band.
+	low := tbH
+	if sh.liftChat(a, railW, narrow, untabbed) {
+		low = 0
+		if !wideRail && sh.listHidden() {
+			paneTop = 0
+		}
+	}
+	sh.glideFrame(W, H, narrow, ev.Moved)
+	railW, origin, paneTop, listTop := sh.sidebar(railW, paneTop, tbH, low, gut)
+	sh.lifted = paneTop < tbH && !(railW > e.Pt(railPt) && !sh.glide.list.moving)
 	arrange := func() {
-		l.Arrange([4]float32{theme.Snap(max(railW, in)), tbH, theme.Snap(W - in), H - in},
+		l.Arrange([4]float32{theme.Snap(origin + max(in-railW, 0)), paneTop, theme.Snap(W - in), H - in},
 			workspace.Metrics{Scale: k.Scale(), Gutter: [2]float32{gut, gut}, Min: [2]float32{e.Pt(120), e.Pt(120)}})
 	}
 	// The split view's chats are panes of the layout from the chat pane on,
@@ -596,11 +651,18 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	}
 	// whether the tabs are up, for the chat's header, which builds before
 	// them (it leaves the name to the tab)
-	tabX0 := e.Pt(trafficPt+accountChipPt+16) + sh.sidebarW()
+	// the tabs start after the list's toggle (the account is in the rail)
+	tabX0 := e.Pt(trafficPt+8) + sh.sidebarW()
 	if l.Shown(paneChat) {
 		tabX0 = max(tabX0, sh.chatPane[0])
 	}
 	tabX1 := W - in - sh.pillRoom() // the tabs end before the update button
+	// The tabs expose a one-click split even when the rail has no labels.
+	tabSplit := open && !ch.Locked() && !narrow && len(sh.Set.MorePanes) > 0 && sh.Set.Spotlight != nil &&
+		(!a.SplitOn() || len(a.Panes()) < a.MaxPanes()) && sh.tabsUp(a, tabX0, tabX1-e.Pt(sidebarItemPt))
+	if tabSplit {
+		tabX1 -= e.Pt(sidebarItemPt)
+	}
 	e.SetTabbed(sh.tabsUp(a, tabX0, tabX1))
 
 	// A narrow window slides between the list and what it opens (SH-007):
@@ -632,26 +694,53 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	// where pane id is drawn this frame (glide.go), the slide's distance on,
 	// and how far it is shown
 	panes := [...]workspace.PaneID{paneList, paneChat, paneSide}
-	sh.glideFrame(W, H, narrow, ev.Moved)
 	var drawn [4][4]float32
 	var showing [4]float32
 	for _, id := range panes {
 		drawn[id], showing[id] = sh.glided(id, gut)
 	}
+	listW := drawn[paneList][2] - drawn[paneList][0]
+	if slide := &sh.glide.list; slide.moving {
+		listW = slide.width
+		edge := max(railW, l.Rect(paneChat)[0]-gut)
+		drawn[paneList] = [4]float32{railW, listTop, edge, H - in}
+		showing[paneList] = ease((slide.phase - 0.2) / 0.7)
+	}
 	rect := func(id workspace.PaneID) [4]float32 {
 		pr := drawn[id]
+		// Tabs belong to conversations. Keep the list header and search field
+		// fixed when the second chat opens or the last other tab closes.
+		if id == paneList {
+			pr[1] = listTop
+		}
 		pr[0], pr[2] = pr[0]+dx, pr[2]+dx
 		return pr
 	}
 	// a pane shows while the layout has it or it glides away
-	up := func(id workspace.PaneID) bool { return l.Shown(id) || showing[id] > 0.001 }
+	up := func(id workspace.PaneID) bool {
+		if id == paneList && sh.glide.list.moving {
+			return drawn[id][2] > drawn[id][0]
+		}
+		return l.Shown(id) || showing[id] > 0.001
+	}
 	if railW > 0 {
 		sh.rail(a, dx, railW, H, tbH)
+	}
+	// With the list away, the conversation's top-left corner sits in the
+	// bend of the rail and the titlebar band: round it, and square it again
+	// as the list slides in beside it.
+	sh.chatCorner = 0
+	if railW > 0 && !split {
+		if g := &sh.glide.list; g.moving {
+			sh.chatCorner = r.Px.RadiusMedium * (1 - ease(g.phase/0.65))
+		} else if !up(paneList) {
+			sh.chatCorner = r.Px.RadiusMedium
+		}
 	}
 	for _, id := range panes {
 		if up(id) && !(split && id == paneChat) {
 			op := showing[id]
-			if id == paneChat {
+			if id == paneChat || id == paneList {
 				op = 1
 			}
 			sh.surfaceAt(id, rect(id), op)
@@ -666,10 +755,10 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 	}
 	// The slots build in the window's root, over their panes, so that their
 	// Rects are window coordinates; each pane's title row after its content.
-	if up(paneList) {
+	if up(paneList) && showing[paneList] > 0 {
 		n := e.TabStops()
 		c.PushOpacity(showing[paneList])
-		sh.listIn(rect(paneList), sh.glideFull(paneList), W, H)
+		sh.listIn(rect(paneList), listW, W, H)
 		c.PopOpacity()
 		if e.TabStops() == n {
 			e.TabInBuildOrder()
@@ -680,6 +769,12 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 		sh.splitPanes(a)
 	case l.Shown(paneChat):
 		sh.chat(a, rect(paneChat), open)
+	}
+	// Keyboard activation in a secondary pane can request a switch while
+	// building that pane. Finish its state trade before building its inspector.
+	if ref := s.Req.UsePane; ref != 0 && s.Panes.Pane == state.PaneInfo && s.Panes.InfoView == state.InfoAI {
+		s.Req.UsePane = 0
+		a.UsePane(ref)
 	}
 	if l.Shown(paneSide) {
 		c.PushOpacity(showing[paneSide])
@@ -706,10 +801,12 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 		sh.sideTB.End()
 	}
 	sh.tintPopover() // a space's colours: from its strip cell or the View menu
-	sh.titlebar(a)
+	sh.titlebar(a, railW, tabSplit)
 	// the tabs start over the conversation, after the account block
 	sh.chatTabs(a, tabX0, tabX1, tbH)
-	sh.divider()
+	if !sh.glide.list.moving {
+		sh.divider()
+	}
 	if sliding {
 		// A slide moves what is drawn, so the window takes no press, hover
 		// or scroll until it ends (zf:src/ui/mod.rs slide_shield).
@@ -717,9 +814,51 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 		c.Box(base.Floating|ui.Clickable, "slide shield")
 	}
 
+	sh.overlays()
+}
+
+// aiPage owns all the room beside the rail. The conversation, its tabs
+// and any split remain in place for the return to Chats.
+func (sh *Shell) aiPage(a *state.Account, W, H, tbH float32) {
+	e := &sh.env
+	if sh.aiAcct != a.Serial {
+		sh.closeAI()
+		sh.aiAcct = a.Serial
+	}
+	sh.slide, sh.glide = narrowSlide{}, paneGlide{}
+	sh.chatPane = [4]float32{}
+	e.SetTabbed(false)
+	e.SetContentInset(0)
+	e.TabInBuildOrder()
+	in := e.K.Theme().Surface(theme.SurfacePane, e.K.Inactive()).Inset
+	railW := e.RailWidth(W)
+	sh.rail(a, 0, railW, H, tbH)
+	top := tbH
+	if railW > e.Pt(railPt) && sh.pill.Label == "" {
+		top = 0
+	}
+	r := screen.Rect{X: railW, Y: top, W: max(0, W-railW-in), H: max(0, H-top-in)}
+	if p := sh.Set.AIPage; p != nil {
+		p.Build(e, r)
+	} else {
+		e.Placeholder(r, i18n.T("AI access"))
+	}
+	sh.titlebar(a, railW, false)
+}
+
+func (sh *Shell) closeAI() {
+	if sh.aiAcct != 0 {
+		if p, ok := sh.Set.AIPage.(screen.PaneCloser); ok {
+			p.Closed(&sh.env)
+		}
+		sh.aiAcct = 0
+	}
+}
+
+func (sh *Shell) overlays() {
 	for _, o := range [...]screen.Overlay{sh.Set.Picker, sh.Set.Cropper, sh.Set.StickerMaker, sh.Set.Dialogs, sh.Set.Peek, sh.Set.Spotlight} {
 		if o != nil {
-			o.Build(e)
+			o.Build(&sh.env)
 		}
 	}
 }
@@ -733,19 +872,20 @@ func (sh *Shell) main(a *state.Account, W, H float32) {
 // list opens past its edge (a menu, a popover) is whole.
 func (sh *Shell) listIn(r [4]float32, fullW, W, H float32) {
 	c := sh.env.C()
-	w, fl := W, ui.Flags(0)
+	x, w, fl := float32(0), W, ui.Flags(0)
+	sh.swipeSpaces(r)
 	if r[2]-r[0] < fullW-0.5 {
-		// its edge sweeping (glide.go): the list at its full width, clipped
-		w, fl = r[2], ui.Clip
-		r[2] = r[0] + fullW
+		// The list slides behind the rail. Keep its trailing edge with
+		// the chat, so text and controls never get squeezed or rewrapped.
+		x, w, fl = r[0], r[2]-r[0], ui.Clip
+		r[0], r[2] = w-fullW, w
 	}
 	dx, fade := sh.spaceShift()
 	if dx != 0 {
-		w, fl = r[2], ui.Clip
+		w, fl = min(w, r[2]), ui.Clip
 		r[0], r[2] = r[0]+dx, r[2]+dx
 	}
-	sh.swipeSpaces(r)
-	theme.At(c, 0, 0, w, H)
+	theme.At(c, x, 0, w, H)
 	c.NextOpacity(fade)
 	c.Push(c.Box(base.Floating|fl, "list pane"))
 	sh.list(r)
@@ -841,11 +981,21 @@ func (sh *Shell) chatIn(a *state.Account, r [4]float32, open bool, i int) {
 		foot := r[3] - ch
 		// from the pane's top: its content starts below the title row and
 		// the banner at rest and scrolls up under them (ContentInset)
-		tr := screen.Rect{X: b.X, Y: r[1], W: b.W, H: max(foot-r[1], 0)}
+		y0 := r[1]
+		if i == 0 && sh.lifted {
+			// A title row raised into the band leaves it the window's
+			// chrome: the messages stay on the surface, below it.
+			y0 = sh.chatTop
+		}
+		tr := screen.Rect{X: b.X, Y: y0, W: b.W, H: max(foot-y0, 0)}
 		if conv != nil {
-			e.SetContentInset(top - r[1])
+			e.SetContentInset(top - y0)
+			if i == 0 {
+				e.SetPaneCorner(sh.chatCorner)
+			}
 			conv.Build(e, tr)
 			e.SetContentInset(0)
+			e.SetPaneCorner(0)
 		} else {
 			e.Placeholder(screen.Rect{X: b.X, Y: top, W: b.W, H: max(foot-top, 0)}, "Conversation")
 		}
@@ -868,13 +1018,16 @@ func (sh *Shell) chatIn(a *state.Account, r [4]float32, open bool, i int) {
 			e.TabInBuildOrder()
 		}
 	default:
+		if top == b.Y {
+			top = r[1]
+		}
 		sh.empty(screen.Rect{X: b.X, Y: top, W: b.W, H: r[3] - top})
 	}
 	tb := &sh.chatTB[min(i, len(sh.chatTB)-1)]
 	sh.header(tb, sh.chatLabel[min(i, len(sh.chatLabel)-1)], "Zap", r)
 	if open && conv != nil {
 		conv.Toolbar(e, tb)
-	} else {
+	} else if open {
 		tb.Title()
 	}
 	tb.End()
@@ -982,6 +1135,9 @@ func (sh *Shell) sideButtons(c *ui.Context) {
 // closed, or its chat or account changed.
 func (sh *Shell) paneChanged(a *state.Account) {
 	p := sh.S.Panes.Pane
+	if sh.S.Page == state.PageAI {
+		p = state.PaneNone
+	}
 	if p == sh.lastPane && a.Open == sh.lastChat && a.Index == sh.lastAcct {
 		return
 	}
@@ -1016,9 +1172,7 @@ func paneName(p state.Pane) string {
 	return "Message info"
 }
 
-// empty is the conversation pane with no chat open (zf:src/ui/conversation.rs:
-// 274-315): the logo, ZapFast, where the chats are, and the shortcut hint
-// while the hints show. Upstream draws the two middle lines untranslated.
+// empty gives the unselected conversation a route into an existing or new chat.
 func (sh *Shell) empty(r screen.Rect) {
 	s, e, k := sh.S, &sh.env, sh.env.K
 	c, rr := k.Context(), k.Theme()
@@ -1027,36 +1181,74 @@ func (sh *Shell) empty(r screen.Rect) {
 	if a := s.Acct(); a == nil || a.Model.Chats.Len() == 0 {
 		msg = i18n.T("Your chats appear on the left as they load.")
 	}
+	if s.Panes.ListHidden {
+		msg = ""
+	}
 	c.NextSize(ui.Px(r.W), ui.Px(r.H))
 	c.NextAxis(ui.AxisY)
 	c.NextCross(ui.CrossCenter)
 	c.NextJustify(ui.JustifyCenter)
-	c.NextPadding(0, 0, 0, e.Pt(60)) // upstream's centre is 30 pt up
 	c.NextRole(ui.RoleGroup)
 	c.NextSemName("Zap")
 	c.NextSemValueBytes(base.StrBytes(msg))
 	c.Push(c.Box(0, "empty column"))
-	d := e.Pt(72)
-	c.NextSize(ui.Px(d), ui.Px(d))
-	c.NextBG(rr.Colors[theme.Fill2])
-	c.NextRadius(d / 2)
+	if r.H >= e.Pt(220) {
+		d := e.Pt(52)
+		iw, ih := k.IconSize(sh.ic.logo)
+		c.NextSize(ui.Px(max(d, iw)), ui.Px(max(d, ih)))
+		c.NextAxis(ui.AxisY)
+		c.NextCross(ui.CrossCenter)
+		c.NextJustify(ui.JustifyCenter)
+		c.Push(c.Box(0, "logo"))
+		k.Icon(sh.ic.logo, rr.Colors[theme.Label2])
+		c.Pop()
+		c.NextSize(ui.Px(1), ui.Px(e.Pt(6)))
+		c.Box(0, "logo gap")
+	}
+	rexui.Label(k.Kit, "Zap", rexui.LabelOpts{Style: rexui.TextLargeTitle, Color: rexui.Of(theme.Label2)})
+	if msg != "" {
+		k.NextWidth(ui.Pct(1))
+		k.NextAlign(ui.AlignCenter)
+		rexui.Label(k.Kit, msg, rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
+	}
+	if r.H >= e.Pt(300) {
+		c.NextAnchor(ui.AnchorBottom, 0, e.Pt(22))
+	} else {
+		c.NextSize(ui.Px(1), ui.Px(e.Pt(12)))
+		c.Box(0, "action gap")
+	}
 	c.NextAxis(ui.AxisY)
 	c.NextCross(ui.CrossCenter)
-	c.NextJustify(ui.JustifyCenter)
-	c.Push(c.Box(ui.DrawBackground, "logo"))
-	k.Icon(sh.ic.logo, rr.Colors[theme.Label3])
-	c.Pop()
-	c.NextSize(ui.Px(1), ui.Px(e.Pt(12)))
-	c.Box(0, "logo gap")
-	rexui.Label(k.Kit, "Zap", rexui.LabelOpts{Style: rexui.TextLargeTitle})
-	c.NextSize(ui.Px(1), ui.Px(e.Pt(4)))
-	c.Box(0, "title gap")
-	rexui.Label(k.Kit, msg, rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
+	c.NextSize(ui.Pct(1), ui.Children(1))
+	c.Push(c.Box(0, "empty shortcuts"))
+	create, search := i18n.T("New chat"), i18n.T("Search everything")
+	font := rr.Sizes[theme.SizeLarge].Font.Font
+	axis := ui.AxisX
+	if k.TextWidth(font, create)+k.TextWidth(font, search)+e.Pt(80) > r.W {
+		axis = ui.AxisY
+	}
+	k.NextGap(theme.Space2)
+	k.BeginContainer(axis, ui.CrossCenter, "chat actions", ui.Children(1), ui.Children(1), 0)
+	start := rexui.Button(k.Kit, create, rexui.ButtonOpts{Variant: rexui.ButtonPlain, Size: theme.SizeRegular})
+	e.TabStop(screen.StopEmptyNewChat, start.ID)
+	if start.Clicked {
+		s.OpenDialog(state.Dialog{Kind: state.DialogNewChat})
+	}
+	find := rexui.Button(k.Kit, search, rexui.ButtonOpts{Variant: rexui.ButtonPlain, Size: theme.SizeRegular})
+	e.TabStop(screen.StopEmptySearch, find.ID)
+	if find.Clicked {
+		s.Spotlight = true
+		s.Touch()
+	}
+	k.EndContainer()
 	if s.Settings.ShowShortcutHints {
 		c.NextSize(ui.Px(1), ui.Px(e.Pt(8)))
 		c.Box(0, "hint gap")
-		rexui.Label(k.Kit, sh.emptyHint(), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label3)})
+		k.NextWidth(ui.Pct(1))
+		k.NextAlign(ui.AlignCenter)
+		rexui.Label(k.Kit, sh.emptyHint(), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), Wrap: true})
 	}
+	c.Pop()
 	c.Pop()
 	e.End()
 }
@@ -1073,7 +1265,8 @@ func (sh *Shell) emptyHint() string {
 
 // railStops are the destinations' places in the Tab order.
 var railStops = [...]screen.TabStop{destChats: screen.StopChats, destCalls: screen.StopCalls, destStarred: screen.StopStarred,
-	destArchived: screen.StopArchived, destLocked: screen.StopLocked, destSettings: screen.StopSettings}
+	destArchived: screen.StopArchived, destLocked: screen.StopLocked, destSettings: screen.StopSettings,
+	destSplit: screen.StopSplit, destAI: screen.StopGlobalAI, destSearch: screen.StopGlobalSearch, destFloat: screen.StopFloat, destShortcuts: screen.StopShortcuts}
 
 // The rail's destinations (zf:src/ui/rail.rs:62).
 type destination uint8
@@ -1084,32 +1277,69 @@ const (
 	destStarred
 	destArchived
 	destLocked
+	destSplit
+	destAI
+	destSearch
+	destFloat
+	destShortcuts
 	destSettings
 )
 
 // rail builds the navigation rail on the field: Chats, Calls and Starred at
 // the top below the traffic lights; Archived and Locked while there are
-// such chats, and Settings at the foot (our account is the titlebar's
-// account block). While the list is hidden the chats' avatars fill the space
+// such chats, and Settings at the foot. The expanded rail also holds the
+// account switcher. While the list is hidden the chats' avatars fill the space
 // between (ui/chatlist's Compact).
 func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	s, e, k := sh.S, &sh.env, sh.env.K
 	c := k.Context()
 	sh.count(a)
 	theme.At(c, x, 0, railW, H)
+	slide := &sh.glide.list
+	if slide.moving {
+		c.NextFlags(ui.Clip)
+	}
 	c.NextAxis(ui.AxisY)
-	c.NextCross(ui.CrossCenter)
-	c.Push(c.Box(base.Floating, "rail"))
+	c.NextCross(ui.CrossStart)
+	rail := c.Box(base.Floating, "rail")
+	if k.Theme().Backdrop {
+		rexui.GlassRegion(k.Kit, rail, rexui.GlassSidebar, 0)
+	}
+	c.Push(rail)
+	compact := e.Pt(railPt)
+	if slide.moving && slide.rail > compact {
+		// Keep labels and avatars at their normal sizes. Fade between
+		// the two arrangements instead of truncating names on every frame.
+		if slide.phase >= 0.5 {
+			railW = slide.rail
+			c.PushOpacity(ease((slide.phase - 0.5) / 0.3))
+		} else {
+			railW = compact
+			c.PushOpacity(ease((0.5 - slide.phase) / 0.3))
+		}
+		defer c.PopOpacity()
+	}
 	c.NextSize(ui.Pct(1), ui.Px(tbH))
 	c.Box(0, "lights") // the traffic lights overhang the rail here
 	// Below the lights the rail scrolls when the window is too short for
 	// it, and Tab brings the focused button into view (SH-005,
 	// zf:src/ui/rail.rs:32-33).
 	sh.railScroll.HideBars = true
-	k.NextWidth(ui.Pct(1))
+	k.NextWidth(ui.Px(railW))
 	k.NextHeight(ui.Px(max(H-tbH, 0)))
 	v := k.BeginScroll("Rail", &sh.railScroll, base.ScrollVertical)
+	wide := railW > compact
+	sh.railAccountKey = 0
 	cell := e.Pt(cellPt)
+	if wide {
+		cell = theme.Snap(k.Theme().Window.Sidebar.RowH)
+	}
+	dest := func(d destination, ic icon.ID, name, tip string, lit bool) bool {
+		if wide {
+			return sh.labeledDestination(d, ic, name, tip, lit, railW, cell)
+		}
+		return sh.dest(d, ic, name, tip, lit)
+	}
 	y := float32(0)
 	at := func(focused bool, h float32) {
 		if focused {
@@ -1119,52 +1349,128 @@ func (sh *Shell) rail(a *state.Account, x, railW, H, tbH float32) {
 	}
 	chats := s.Page == state.PageChats
 	// The tooltips are upstream's labels, with the shortcut (rail.rs:286-333).
-	at(sh.dest(destChats, sh.ic.chats, i18n.T("Chats"), c.Fmt().Str(i18n.T("Chats")).Str(" (⌘+Shift+1)").String(), chats && a.Mode == state.ListChats), cell)
-	at(sh.dest(destCalls, sh.ic.calls, i18n.T("Calls"), c.Fmt().Str(i18n.T("Calls")).Str(" (⌘+Shift+2)").String(), s.Page == state.PageCalls), cell)
-	at(sh.dest(destStarred, sh.ic.starred, i18n.T("Starred messages"), "", chats && a.Mode == state.ListStarred), cell)
-	foot := e.K.Theme().Px.Inset // the panes' bottom margin
+	at(dest(destChats, sh.ic.chats, i18n.T("Chats"), c.Fmt().Str(i18n.T("Chats")).Str(" (⌘+Shift+1)").String(), chats && a.Mode == state.ListChats), cell)
+	at(dest(destCalls, sh.ic.calls, i18n.T("Calls"), c.Fmt().Str(i18n.T("Calls")).Str(" (⌘+Shift+2)").String(), s.Page == state.PageCalls), cell)
+	at(dest(destStarred, sh.ic.starred, i18n.T("Starred messages"), "", chats && a.Mode == state.ListStarred), cell)
+	archived := sh.archived > 0 || a.Mode == state.ListArchived
+	locked := sh.locked > 0 || a.Mode == state.ListLocked
+	extra := func() {
+		if archived {
+			at(dest(destArchived, sh.ic.archived, i18n.T("Archived"), "", chats && a.Mode == state.ListArchived), cell)
+		}
+		if locked {
+			at(dest(destLocked, sh.ic.locked, i18n.T("Locked"), "", chats && a.Mode == state.ListLocked), cell)
+		}
+	}
+	if wide {
+		extra()
+		sp := k.Theme().Window.Sidebar
+		h := theme.Snap(sp.HeaderH + sp.GroupGap)
+		c.NextSize(ui.Pct(1), ui.Px(h))
+		c.NextPadding(theme.Snap(sp.HeaderX), theme.Snap(sp.GroupGap), 0, 0)
+		c.NextAxis(ui.AxisX)
+		c.NextCross(ui.CrossCenter)
+		c.Push(c.Box(0, "section"))
+		header := rexui.SidebarLook.Header
+		if k.Inactive() {
+			header = rexui.SidebarLook.HeaderInactive
+		}
+		c.NextFont(k.Theme().Styles[theme.StyleSidebarHeader].Font)
+		c.NextTextColor(header.RGBA(k.Theme()))
+		c.NextSize(ui.TextSize(0), ui.Px(sp.HeaderH))
+		c.NextRole(ui.RoleLabel)
+		c.Box(ui.DrawText, "Zap")
+		c.Pop()
+		at(false, h)
+	}
+	ch, open := a.OpenChatView()
+	if s.Page != state.PageAI && a.SplitOn() {
+		at(dest(destSplit, sh.ic.unsplit, i18n.T("Close the split"), i18n.T("Close the split (⌃⌥U)"), false), cell)
+	} else if s.Page != state.PageAI && !e.Narrow() && (!open || !ch.Locked()) && len(sh.Set.MorePanes) > 0 && sh.Set.Spotlight != nil {
+		at(dest(destSplit, sh.ic.split, i18n.T("Split view"), i18n.T("Open beside the open chat"), s.SplitPicker), cell)
+	}
+	at(dest(destAI, sh.ic.ai, i18n.T("AI settings"), i18n.T("AI access"), s.Page == state.PageAI), cell)
+	// In compact mode leave at least two avatar slots at short heights.
+	if wide || H-y-tbH > e.Pt(340) {
+		at(dest(destSearch, sh.ic.search, i18n.T("Search everything"), c.Fmt().Str(i18n.T("Search everything")).Str(" (⌘K)").String(), s.Spotlight && !s.SplitPicker), cell)
+		if open && !ch.Locked() && chats {
+			at(dest(destFloat, sh.ic.float, i18n.T("Float chat"), c.Fmt().Str(i18n.T("Float the chat over other apps")).Str(" (⌃⌥P)").String(), s.Pip.Acct == a.ID && s.Pip.Ref == a.Open), cell)
+		}
+	}
+	foot := e.K.Theme().Px.Inset
 	bottom := cell + foot
-	if sh.archived > 0 || a.Mode == state.ListArchived {
-		bottom += cell
+	if wide {
+		bottom += cell + e.Pt(40)
+	} else {
+		bottom += cell // the account
+		if archived {
+			bottom += cell
+		}
+		if locked {
+			bottom += cell
+		}
 	}
-	if sh.locked > 0 || a.Mode == state.ListLocked {
-		bottom += cell
-	}
-	mid := H - tbH - 3*cell - bottom
+	mid := H - tbH - y - bottom
 	// The rail's empty middle: a double click shows or hides the chat list
 	// (the avatars of a hidden list over it take their own presses).
-	if s.Panes.ListHidden && sh.Set.ChatList != nil && mid > e.Pt(64) {
+	if s.Page == state.PageAI {
+		c.NextSize(ui.Pct(1), ui.Px(max(mid, 0)))
+		c.Box(0, "spacer")
+	} else if !wide && (sh.listHidden() || slide.moving) && sh.Set.ChatList != nil && mid > e.Pt(64) {
+		dh := e.Pt(9)
+		sh.railDivider(dh)
+		at(false, dh)
+		mid -= dh
 		c.NextSize(ui.Pct(1), ui.Px(mid))
 		// (the pictures' list over it has its own empty part, chatlist)
 		sh.toggleOnDoubleClick(c.Box(ui.Clickable, "compact"))
 		if sh.compact != nil {
-			// in the rail's scrolled content, under its three destinations
-			sh.compact.Compact(e, screen.Rect{X: x, Y: 3 * cell, W: railW, H: mid})
+			if slide.moving {
+				c.PushOpacity(ease(1 - slide.phase/0.4))
+			}
+			// in the rail's scrolled content, under its destinations
+			sh.compact.Compact(e, screen.Rect{X: x, Y: y, W: railW, H: mid})
+			if slide.moving {
+				c.PopOpacity()
+			}
 		}
 	} else {
 		c.NextSize(ui.Pct(1), ui.Px(max(mid, 0)))
 		c.NextRole(ui.RoleGroup)
-		c.NextSemName(railHint(s.Panes.ListHidden))
+		c.NextSemName(railHint(sh.listHidden()))
 		sh.toggleOnDoubleClick(c.Box(ui.Clickable, "spacer"))
 	}
 	at(false, max(mid, 0))
-	if sh.archived > 0 || a.Mode == state.ListArchived {
-		at(sh.dest(destArchived, sh.ic.archived, i18n.T("Archived"), "", chats && a.Mode == state.ListArchived), cell)
-	}
-	if sh.locked > 0 || a.Mode == state.ListLocked {
-		at(sh.dest(destLocked, sh.ic.locked, i18n.T("Locked"), "", chats && a.Mode == state.ListLocked), cell)
+	if !wide {
+		extra()
+	} else {
+		at(dest(destShortcuts, sh.ic.shortcuts, i18n.T("Keyboard shortcuts"), i18n.T("Keyboard shortcuts (? when not typing)"), false), cell)
 	}
 	// Upstream leaves these two untranslated (rail.rs:325-331).
 	settingsTip := c.Fmt().Str(i18n.T("Settings")).Str(" (⌘+,)").String()
 	if s.Win.Open[state.WinSettings] {
 		settingsTip = c.Fmt().Str(i18n.T("Close settings")).Str(" (⌘+,)").String()
 	}
-	at(sh.dest(destSettings, sh.ic.settings, i18n.T("Settings"), settingsTip, s.Win.Open[state.WinSettings]), cell)
+	at(dest(destSettings, sh.ic.settings, i18n.T("Settings"), settingsTip, s.Win.Open[state.WinSettings]), cell)
+	if wide {
+		at(sh.railAccount(a, railW, e.Pt(40)), e.Pt(40))
+	} else {
+		at(sh.compactAccount(a), cell)
+	}
 	c.NextSize(ui.Pct(1), ui.Px(foot))
 	c.Box(0, "foot")
 	k.CloseScrollContent(&v)
 	k.CloseScroll(&v)
 	c.Pop()
+}
+
+// liftChat reports whether the chat's title row may share the titlebar
+// band once the list is hidden: Chats with a chat open beside a rail, no
+// tabs or update button in the band, and one chat pane (a split's panes
+// keep their rows under the band).
+func (sh *Shell) liftChat(a *state.Account, railW float32, narrow, untabbed bool) bool {
+	_, open := a.OpenChatView()
+	return untabbed && open && railW > 0 && !narrow && !a.SplitOn() && sh.S.Page == state.PageChats
 }
 
 // railHint names the rail's empty part: what a double click there does.
@@ -1179,8 +1485,7 @@ func railHint(hidden bool) string {
 // on box id, an empty part of the sidebar.
 func (sh *Shell) toggleOnDoubleClick(id ui.ID) {
 	if sh.env.C().Signal(id).DoubleClicked {
-		sh.S.Panes.ListHidden = !sh.S.Panes.ListHidden
-		sh.S.Touch()
+		sh.showList(sh.listHidden())
 	}
 }
 
@@ -1368,66 +1673,45 @@ func (sh *Shell) myPicture(a *state.Account, px int32) img.Handle {
 	return h
 }
 
-// unreadElsewhere is how many unread chats the accounts not on screen have
-// (acct.UnreadElsewhere), counted again when their chats change or the
-// minute turns (mutes run out).
+// unreadElsewhere is the account switcher's unread count.
 func (sh *Shell) unreadElsewhere() int {
-	s := sh.S
-	if len(s.Accounts) < 2 {
-		return 0
-	}
-	now := s.Now().Unix()
-	key := uint64(s.Active)<<56 ^ uint64(len(s.Accounts))<<48 ^ uint64(now/60)
-	for i, a := range s.Accounts {
-		if i != s.Active {
-			key = key*31 + uint64(a.Model.Chats.Gen())
-		}
-	}
-	if !sh.elsewhere.ok || sh.elsewhere.key != key {
-		sh.elsewhere.ok, sh.elsewhere.key, sh.elsewhere.n = true, key, acct.UnreadElsewhere(s, now)
-	}
-	return sh.elsewhere.n
+	return acct.UnreadElsewhere(sh.S, sh.S.Now().Unix())
 }
 
-// count counts the archived and locked chats when the list changed.
+// count shares the active account's counts with the Dock and switcher.
 func (sh *Shell) count(a *state.Account) {
-	g := a.Model.Chats.Gen()
-	if g == sh.counted && a.Serial == sh.countedAcct && sh.builds > 1 {
-		return
-	}
-	sh.counted, sh.countedAcct, sh.archived, sh.archivedUnread, sh.locked = g, a.Serial, 0, 0, 0
-	for _, ref := range a.Model.Chats.Order() {
-		ch := a.Model.Chats.At(ref)
-		if ch.Locked() {
-			sh.locked++
-		} else if ch.Archived() {
-			sh.archived++
-			if ch.Unread() > 0 {
-				sh.archivedUnread++ // the Archived badge (app.rs archived_unread)
-			}
-		}
-	}
+	c := a.ChatCounts(sh.S.Now().Unix())
+	sh.railUnread, sh.archived, sh.archivedUnread, sh.locked = c.Unread, c.Archived, c.ArchivedUnread, c.Locked
 }
+
+var currentDestination = func() rexui.ButtonRecipe {
+	recipe := rexui.IconButtonRecipes[rexui.IconBorderless]
+	recipe.Label = rexui.Of(theme.Accent)
+	recipe.LabelPressed = recipe.Label
+	return recipe
+}()
 
 // dest builds one destination: its icon on a plate that is lit while the
 // window shows it, with tip as its tooltip ("": the name); Archived carries
 // how many archived chats are unread.
 func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (focused bool) {
-	s, e, k := sh.S, &sh.env, sh.env.K
+	e, k := &sh.env, sh.env.K
 	c, r := k.Context(), k.Theme()
 	c.NextSize(ui.Pct(1), ui.Px(e.Pt(cellPt)))
 	c.NextCross(ui.CrossCenter)
 	c.NextJustify(ui.JustifyCenter)
-	c.Push(c.Box(0, name+"###cell"))
+	c.Push(c.Box(0, name))
 	plate := e.Pt(platePt)
 	c.NextSize(ui.Px(plate), ui.Px(plate))
 	c.NextCross(ui.CrossCenter)
 	c.NextJustify(ui.JustifyCenter)
 	c.NextRadius(plate / 2) // round, as Rex's icon buttons
 	flags := ui.Flags(0)
+	opts := rexui.IconButtonOpts{Variant: rexui.IconBorderless, Size: theme.SizeLarge}
 	if lit {
-		c.NextBG(r.Colors[theme.Fill2])
+		c.NextBG(rexui.ChatRowLook.Selected.RGBA(r))
 		flags = ui.DrawBackground
+		opts.Recipe = &currentDestination
 	}
 	c.Push(c.Box(flags, "plate"))
 	var st ui.SemState
@@ -1436,7 +1720,7 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 	}
 	c.NextSemState(st)
 	k.NextSize(ui.Px(plate), ui.Px(plate)) // the whole plate answers, not its glyph
-	sig := rexui.IconButton(k.Kit, ic, name, rexui.IconButtonOpts{Variant: rexui.IconBorderless, Size: theme.SizeLarge})
+	sig := rexui.IconButton(k.Kit, ic, name, opts)
 	if tip == "" {
 		tip = name
 	}
@@ -1453,15 +1737,20 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 	e.TabStop(railStops[d], sig.ID)
 	c.Pop()
 	c.Pop()
-	if !clicked {
-		return focused
+	if clicked {
+		sh.activateDestination(d)
 	}
+	return focused
+}
+
+func (sh *Shell) activateDestination(d destination) {
+	s := sh.S
 	a := s.Acct()
 	switch d {
 	case destChats:
 		s.Page = state.PageChats
 		a.SetMode(state.ListChats)
-		s.Panes.ListHidden = false // Chats shows the chats, wherever the list went
+		sh.showList(true) // Chats shows the chats, wherever the list went
 	case destCalls:
 		s.Page = state.PageCalls
 	case destStarred:
@@ -1476,11 +1765,27 @@ func (sh *Shell) dest(d destination, ic icon.ID, name, tip string, lit bool) (fo
 		} else {
 			s.OpenDialog(state.Dialog{Kind: state.DialogUnlockLockedChats})
 		}
+	case destSplit:
+		if a.SplitOn() {
+			a.CloseSplit()
+		} else {
+			sh.pickSplit()
+		}
+	case destAI:
+		e := &sh.env
+		s.OpenAI(a, 0)
+		w, _ := e.C().Size()
+		s.AIList = e.AINarrow(float32(w) - e.Pt(railPt) - e.K.Theme().Surface(theme.SurfacePane, e.K.Inactive()).Inset)
+	case destSearch:
+		s.Spotlight, s.SplitPicker = true, false
+	case destFloat:
+		s.FloatChat(a, a.Open)
+	case destShortcuts:
+		s.OpenDialog(state.Dialog{Kind: state.DialogShortcuts})
 	case destSettings:
 		s.OpenWindow(state.WinSettings)
 	}
 	s.Touch()
-	return focused
 }
 
 // accounts shows the account switcher at anchor.
@@ -1570,18 +1875,6 @@ type myAvatar struct {
 	key         img.Key
 }
 
-// bannerAction is the banner button's label for the action it stands for
-// ("Retry", "Update"), which the caller still switches on in English.
-func bannerAction(action string) string {
-	switch action {
-	case "Retry":
-		return i18n.T("Retry")
-	case "Update":
-		return i18n.T("Update")
-	}
-	return action
-}
-
 // fillInt appends tmpl to f with key replaced by n, without a string for n.
 func fillInt(f *ui.Fmt, tmpl, key string, n int) *ui.Fmt {
 	for len(tmpl) > 0 {
@@ -1615,8 +1908,8 @@ const bannerGrace = 1_500_000_000
 
 // bannerHeld reports whether the banner is held back this frame: the account
 // is connecting, or loading its chats or history, and has been for less than
-// bannerGrace. A warning, an error or an update shows at once.
-func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
+// bannerGrace. A warning or an error shows at once.
+func (sh *Shell) bannerHeld(a *state.Account) bool {
 	c := sh.env.K.Context()
 	syncing, _, _ := a.Model.Syncing()
 	passing := false
@@ -1624,7 +1917,7 @@ func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
 	case abi.LinkStatusTagStarting, abi.LinkStatusTagConnecting:
 		passing = true
 	case abi.LinkStatusTagConnected:
-		passing = (syncing || !a.Model.Chats.Loaded()) && !update
+		passing = syncing || !a.Model.Chats.Loaded()
 	}
 	now := c.Input().Time
 	if !passing || now == 0 {
@@ -1645,22 +1938,18 @@ func (sh *Shell) bannerHeld(a *state.Account, update bool) bool {
 }
 
 // banner is the line under the open chat's header, or over the empty pane,
-// at r (its height is the banner's): history loading, a newer version, the
-// connection. Upstream draws it there when the window's buttons share the
+// at r (its height is the banner's): history loading and the connection.
+// Upstream draws it there when the window's buttons share the
 // headers' edge, as on macOS (zf:src/ui/mod.rs:88-91, :507-611,
 // zf:src/ui/conversation.rs:62-108); its words are English there too. It
 // returns the height it took (last frame's, laid out).
 func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
-	s, e, k := sh.S, &sh.env, sh.env.K
+	e, k := &sh.env, sh.env.K
 	c := k.Context()
 	l := &a.Model.Link
 	f := c.Fmt()
 	level, action := rexui.BannerInfo, ""
 	syncing, pct, hasPct := a.Model.Syncing()
-	version, update := "", false
-	if u := sh.updates; u != nil {
-		version, update = u.Available()
-	}
 	switch l.Status() {
 	case abi.LinkStatusTagConnected:
 		switch {
@@ -1668,8 +1957,6 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 			f = fillInt(f, i18n.T("Loading chat history… {percent}%"), "{percent}", pct)
 		case syncing || !a.Model.Chats.Loaded():
 			f = f.Str(i18n.T("Loading chat history…"))
-		case update:
-			f, action = fillStr(f, i18n.T("Zap {version} is available"), "{version}", version), "Update"
 		default:
 			sh.bannerOn = false
 			return 0
@@ -1678,15 +1965,15 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 		f = f.Str(i18n.T("Connecting to WhatsApp…"))
 	case abi.LinkStatusTagDisconnected:
 		f = fillStr(f, i18n.T("Offline ({reason}). Reconnecting…"), "{reason}", model.S(l.Reason()))
-		level, action = rexui.BannerWarning, "Retry"
+		level, action = rexui.BannerWarning, i18n.T("Retry")
 	case abi.LinkStatusTagFailed:
 		f = f.Str(model.S(l.Error()))
-		level, action = rexui.BannerError, "Retry"
+		level, action = rexui.BannerError, i18n.T("Retry")
 	default: // Unlinked, LoggedOut
 		f = f.Str(i18n.T("Not linked to a phone"))
 		level = rexui.BannerWarning
 	}
-	if sh.bannerHeld(a, update) {
+	if sh.bannerHeld(a) {
 		sh.bannerOn = false
 		return 0
 	}
@@ -1705,13 +1992,8 @@ func (sh *Shell) banner(a *state.Account, r screen.Rect) float32 {
 	id := c.Box(base.Floating, "banner")
 	sh.bannerKey = c.KeyOf(id)
 	c.Push(id)
-	if rexui.Banner(k.Kit, title, rexui.BannerOpts{Level: level, Action: bannerAction(action)}).Action {
-		switch action {
-		case "Retry":
-			a.Send(a.Cmd(abi.CommandTagReconnect))
-		case "Update":
-			s.OpenWindow(state.WinSettings)
-		}
+	if rexui.Banner(k.Kit, title, rexui.BannerOpts{Level: level, Action: action}).Action {
+		a.Send(a.Cmd(abi.CommandTagReconnect))
 	}
 	c.Pop()
 	return h
@@ -1836,6 +2118,7 @@ func (sh *Shell) WindowClosed(id uint32) bool {
 // mainClosed is the main window gone (⌘W, the close button, quitting): it
 // no longer has the focus, and its image cache goes (Init makes another).
 func (sh *Shell) mainClosed() {
+	sh.closeAI()
 	sh.placed = false // put back where it was when it opens again
 	// Closing the window hides the locked chats again (LK-006;
 	// zf:src/app.rs window_gone): the folder, its prompt and its chat.
@@ -1903,6 +2186,10 @@ func (sh *Shell) escape(a *state.Account) {
 	switch {
 	case s.AccountMenu:
 		s.AccountMenu = false
+	case s.Page == state.PageAI && s.AIChat != 0 && !s.AIList:
+		s.AIChat, s.AIList = 0, true
+	case s.Page == state.PageAI:
+		s.Page = state.PageChats
 	case s.Panes.Pane != state.PaneNone:
 		s.Panes.Pane = state.PaneNone
 	case s.Page != state.PageChats || a.Mode != state.ListChats:

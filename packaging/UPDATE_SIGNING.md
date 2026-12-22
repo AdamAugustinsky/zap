@@ -29,8 +29,15 @@ read `https://github.com/AdamAugustinsky/zap/releases/latest/download`, the
 latest GitHub release's assets (`gnui/ui/settings/feed_release.go`);
 development builds read none. `ZAPFAST_UPDATE_FEED` names another feed (set
 but empty: none), and Settings → Updates then says it is a test feed. When a
-newer version is offered, the titlebar shows an update button, which downloads
-it and then restarts into it.
+newer version is offered, the titlebar lets the user download it, shows
+progress and waits for the user to choose **Restart to update**. A retry
+checks the feed again before downloading.
+
+Locally signed builds cannot replace themselves with a Developer ID release.
+**Update options…** opens Settings → Updates. **Download from GitHub** opens
+the official `Zap.dmg` asset directly. To switch signers, quit Zap, open
+the disk image and drag Zap into Applications. macOS may ask for Keychain
+access on the first launch.
 
 ```json
 {"version": "0.20.0", "url": "<release page>", "notes": "…",

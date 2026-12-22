@@ -1,36 +1,23 @@
 package shell
 
 import (
-	"unicode/utf8"
-
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
 	"gonativeui/widget/base"
 	"gonativeui/widget/workspace"
 
-	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
-	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
-// The main window is Rex's (gonativeui D17): the field shows round the panes,
-// Inset from the window's edges and Gutter between them, under the titlebar
-// band. Each pane is a glass surface with its title row at its top: opaque
-// while it is the one in use, translucent over the field otherwise. Where
-// the panes lie and which is in use is a workspace layout, list | (chat |
-// side); the rail and the titlebar band are not panes.
+// The list and conversation meet at a thin divider. Wide windows put
+// the account in the navigation sidebar, leaving the list full height.
 
-// accountChipPt is the width of the titlebar's account block: our picture,
-// name and number, as Rex's host block.
-const accountChipPt = 200
-
-// trafficPt is the band's room for the window's buttons, before the account
-// block.
-const trafficPt = 80
+// trafficPt is the band's room for the window's buttons.
+const trafficPt = 96
 
 // The main window's panes. Their slots in the layout (Slot) are also their
 // surfaces' cache slots (theme.Surface.Slot).
@@ -40,8 +27,6 @@ const (
 	paneSide                             // the side pane (info, search, starred…)
 	numPanes                             // the split view's other panes follow (splitID)
 )
-
-var paneFocusKey = ui.HashString(0, "zapfast/pane focus")
 
 // newPanes is the main window's layout: the list, at its width from the
 // settings, before the conversation, and the side pane, closed, after it.
@@ -64,7 +49,8 @@ func newPanes() (workspace.Layout, uint32) {
 // which pane a narrow window shows alone. Every call is idempotent.
 func (sh *Shell) syncPanes(ref model.ChatRef, open, narrow bool) {
 	s, e, l := sh.S, &sh.env, &sh.panes
-	l.SetFixed(paneList, s.Settings.SidebarWidth)
+	w, _ := e.C().Size()
+	l.SetFixed(paneList, e.ListWidth(float32(w)))
 	l.SetHidden(paneList, s.Panes.ListHidden)
 	side := s.Panes.Pane != state.PaneNone && open
 	l.SetHidden(paneSide, !side)
@@ -131,8 +117,7 @@ func (sh *Shell) keepFocus(was workspace.PaneID) {
 
 // headerH is a pane's title row, pixels.
 func (sh *Shell) headerH() float32 {
-	k := sh.env.K
-	return theme.Snap(k.Theme().Surface(theme.SurfacePane, k.Inactive()).Header)
+	return sh.toolbarH()
 }
 
 // body is the part of pane rect r under its title row.
@@ -141,27 +126,62 @@ func (sh *Shell) body(r [4]float32) screen.Rect {
 	return screen.Rect{X: r[0], Y: r[1] + hh, W: r[2] - r[0], H: max(r[3]-r[1]-hh, 0)}
 }
 
-// surface builds pane p's glass at r, its focus animating toward whether it
-// is the pane in use. The pane's content builds after it, over it, in window
-// coordinates (the slots' Rects).
+// Draw flat, edge-to-edge columns, keeping the field visible in the gutters.
 func (sh *Shell) surface(p workspace.PaneID, r [4]float32) { sh.surfaceAt(p, r, 1) }
 
-// surfaceAt is surface at opacity op: a pane gliding in or away (glide.go).
-// Its focus eases at the theme's dimming rate, as rexui's pane card's does.
+// chatFill is the conversation pane's colour: the field's tint while no
+// chat is open.
+func (sh *Shell) chatFill() uint32 {
+	th := sh.env.K.Theme()
+	fill := th.Colors[theme.Pane]
+	if sh.focusChat == 0 && sh.S.Page == state.PageChats {
+		fill = theme.MixRGBA(fill, th.Colors[theme.Field], 0.62)
+	}
+	return fill
+}
+
 func (sh *Shell) surfaceAt(p workspace.PaneID, r [4]float32, op float32) {
 	k := sh.env.K
 	c, th := k.Context(), k.Theme()
-	target := float32(0)
-	if p == sh.panes.Focus() && !k.Inactive() {
-		target = 1
+	fill := th.Colors[theme.Pane]
+	if p == paneChat {
+		fill = sh.chatFill()
 	}
-	s := theme.Surface{
-		Key: sh.panes.PaneKey(p), Slot: sh.panes.Slot(p), Rect: r,
-		Focus: c.AnimateValue(ui.KeyN(paneFocusKey, uint64(p)), target, th.Motion.Dim), Opacity: op, Top: true,
+	drag := sh.headerH()
+	if p == paneChat && sh.lifted {
+		// The lifted title row sits on the titlebar band, the same chrome
+		// as the rail and the tab bar; the chat's surface starts below it,
+		// and grows back up as the list slides in.
+		top := drag
+		if g := &sh.glide.list; g.moving {
+			top = theme.Snap(theme.Lerp(drag, r[1], ease((g.phase-0.45)/0.55)))
+		}
+		r[1], drag = max(r[1], top), 0
 	}
-	th.Chrome.SurfaceShadow(c, th, s)
-	kg := th.Chrome.BeginSurface(c, th, s)
-	th.Chrome.EndSurface(c, th, s, kg)
+	if p == paneChat {
+		sh.chatTop = r[1]
+	}
+	theme.At(c, r[0], r[1], r[2]-r[0], r[3]-r[1])
+	// The inspector is a full-height split-view material. Keep both
+	// reading columns opaque, even when the window loses focus.
+	if p == paneSide && len(sh.S.Settings.CustomTheme) == 0 {
+		fill = th.Surface(theme.SurfaceInspector, k.Inactive()).Color
+		if th.Backdrop {
+			fill = rexui.GlassFill(k.Kit, rexui.GlassInspector)
+		}
+	}
+	c.NextOpacity(op)
+	c.NextFlags(base.Floating)
+	k.NextSize(ui.Px(r[2]-r[0]), ui.Px(r[3]-r[1]))
+	if p == paneChat && sh.chatCorner > 0 {
+		c.NextRadii(sh.chatCorner, 0, 0, 0)
+	}
+	flat := rexui.FlatPane{Fill: rexui.OfRGBA(fill), Drag: drag / k.Scale()}
+	pc := rexui.BeginPaneCard(k.Kit, rexui.PaneCardOpts{Key: sh.panes.PaneKey(p), Flat: &flat})
+	rexui.EndPaneCard(k.Kit, &pc)
+	if p == paneSide && th.Backdrop {
+		rexui.GlassRegion(k.Kit, pc.ID, rexui.GlassInspector, 0)
+	}
 }
 
 // divider is the grab area of the list's divider, whose drag (Update)
@@ -188,159 +208,166 @@ func (sh *Shell) divider() {
 // header opens pane r's title row on tb, which lives on the shell: the slots
 // take a pointer to it through an interface, which a local would escape by.
 func (sh *Shell) header(tb *rexui.Toolbar, label, title string, r [4]float32) {
+	style := ToolbarStyle
+	// A split's narrow conversation gets compact groups while retaining
+	// the same header baseline as the list and inspector.
+	if tb != &sh.listTB && tb != &sh.sideTB && r[2]-r[0] < sh.env.Pt(440) {
+		style = theme.ToolbarCompact
+	}
+	// A row raised into the titlebar band starts after the list's toggle.
+	x0 := r[0]
+	if sh.lifted && tb == &sh.chatTB[0] {
+		x0 = max(x0, sh.bandEnd())
+	}
+	// The toolbar covers the pane's drag strip. Let the band itself move
+	// the window, leaving its buttons and splitters in front of it.
+	sh.env.C().NextFlags(ui.WindowDrag)
 	*tb = rexui.BeginToolbar(sh.env.K.Kit, label, rexui.ToolbarOpts{
-		Style: ToolbarStyle, Title: title, Header: [4]float32{r[0], r[1], r[2], r[1] + sh.headerH()},
+		Style: style, ContentEdge: true, Title: title, Header: [4]float32{x0, r[1], r[2], r[1] + sh.headerH()},
 	})
 }
 
-// titlebar builds the band over the panes: the window's buttons, then the
-// account block (our picture, name and number, which opens the switcher).
-func (sh *Shell) titlebar(a *state.Account) {
+// titlebar builds the band over the panes: the window's buttons and the
+// list's toggle, then the tabs. The account is at the rail's foot.
+func (sh *Shell) titlebar(a *state.Account, railW float32, tabSplit bool) {
 	s, e := sh.S, &sh.env
-	sh.tb = rexui.BeginToolbar(e.K.Kit, "Toolbar", rexui.ToolbarOpts{Style: ToolbarStyle, Traffic: sh.Traffic})
+	slide := &sh.glide.list
+	wide := railW > e.Pt(railPt) && (!slide.moving || slide.phase >= 0.45)
+	var width float32
+	if wide {
+		width = max(railW, e.Pt(trafficPt+sidebarItemPt))
+	} else if sh.lifted {
+		width = sh.bandEnd() // the chat's title row has the rest
+	}
+	// Above the sidebar the system can host the capsule. Elsewhere the
+	// toolbar is over our own pixels and draws the measured glass treatment.
+	native := wide && !e.K.Inactive() && e.K.Theme().Backdrop
+	sh.tb = rexui.BeginToolbar(e.K.Kit, "Toolbar", rexui.ToolbarOpts{Style: ToolbarStyle, Traffic: sh.Traffic, Width: width, ContentEdge: !native})
 	tb := &sh.tb
-	tb.BeginCustom(i18n.T("Accounts")+"###account", ui.Px(e.Pt(accountChipPt)))
-	key := sh.accountChip(a, tb.Height())
-	tb.EndCustom()
-	// The list's toggle (⌘B) keeps one place, beside the account, whether
+	// The switcher opens from the rail's account, built before the band;
+	// without a rail this frame (a narrow window's chat alone) it waits.
+	key := sh.railAccountKey
+	sh.railAccountKey = 0
+	// The list's toggle (⌘B) stays beside the traffic lights whether
 	// the list is shown or hidden, so it is where the list went: a narrow
 	// window has no list to hide (its rail and Back lead to the list).
 	if sh.sidebarW() > 0 {
 		tip := i18n.T("Hide the chat list (⌘B)")
-		if s.Panes.ListHidden {
+		if sh.listHidden() {
 			tip = i18n.T("Show the chat list (⌘B)")
 		}
-		it := tb.Item(sh.ic.sidebar, tip)
+		var it base.Signal
+		// This short band contains exactly one button. A standard toolbar
+		// would reserve a second slot for overflow and hide the only item.
+		if width > 0 && width < e.Pt(trafficPt+2*sidebarItemPt) {
+			tb.BeginCustom("sidebar toggle", ui.Px(e.K.Theme().Window.Toolbars[ToolbarStyle].ItemW))
+			e.C().NextCenter()
+			it = rexui.IconButton(e.K.Kit, sh.ic.sidebar, tip, rexui.IconButtonOpts{Variant: rexui.IconToolbar, Size: theme.SizeXLarge})
+			rexui.Tooltip(e.K.Kit, it.ID, tip)
+			tb.EndCustom()
+		} else {
+			it = tb.Item(sh.ic.sidebar, tip)
+		}
 		e.TabStop(screen.StopSidebar, it.ID)
 		if it.Clicked {
-			s.Panes.ListHidden = !s.Panes.ListHidden
-			s.Touch()
+			sh.showList(sh.listHidden())
 		}
 	}
+	if wide && (e.Tabbed() || sh.pill.Label != "") {
+		tb.End()
+		c := e.C()
+		w, _ := c.Size()
+		x := max(width, sh.chatPane[0])
+		c.NextFlags(ui.WindowDrag)
+		*tb = rexui.BeginToolbar(e.K.Kit, "Open chats", rexui.ToolbarOpts{Style: ToolbarStyle, ContentEdge: true, Header: [4]float32{x, 0, float32(w), sh.toolbarH()}})
+	}
 	tb.Flexible()
+	if tabSplit {
+		name, ic := i18n.T("Split with the next tab"), sh.ic.split
+		if a.SplitOn() {
+			name, ic = i18n.T("Add to split"), sh.ic.addPane
+		}
+		it := tb.Item(ic, name)
+		e.TabStop(screen.StopAddPane, it.ID)
+		if it.Clicked {
+			if a.SplitOn() {
+				sh.pickSplit()
+			} else {
+				sh.splitWithTab(a)
+			}
+		}
+	}
 	sh.updatePill(tb)
 	tb.End()
-	if s.AccountMenu {
-		sh.accounts(sh.anchorOf(key, screen.Rect{X: e.Pt(trafficPt), Y: e.Pt(9), W: e.Pt(accountChipPt), H: e.Pt(28)}))
+	if s.AccountMenu && key != 0 {
+		sh.accounts(sh.anchorOf(key, screen.Rect{}))
 	}
 }
 
-// updatePill is the titlebar's update button at the band's end, as
-// Ghostty's: "Update to 1.2", then the download's progress, then "Restart to
-// update" (screen.UpdatePill). Where the update needs Settings (this copy
-// cannot replace itself, say) it opens Settings, as the banner's Update.
+// updatePill is the sole update control in the main window. In-flight
+// work is a status label, so a press cannot turn into a restart.
 func (sh *Shell) updatePill(tb *rexui.Toolbar) {
-	s, e, k := sh.S, &sh.env, sh.env.K
-	label := sh.pillLabel()
-	if label == "" {
-		sh.pillKey = 0
+	p, e := sh.pill, &sh.env
+	if p.Label == "" {
 		return
 	}
-	c := k.Context()
-	tb.BeginCustom("###update", ui.Px(sh.pillW(label)))
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextSize(ui.Pct(1), ui.Pct(1))
-	c.Push(c.Box(0, "update row"))
-	sig := rexui.Button(k.Kit, label, rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeSmall})
-	c.Pop()
+	k := e.K.Kit
+	tb.BeginCustom("###update", ui.Px(sh.pillW()))
+	e.C().NextCenter()
+	if p.Press == nil {
+		rexui.Label(k, p.Label, rexui.LabelOpts{Style: rexui.TextCallout})
+	} else {
+		sig := rexui.Button(k, p.Label, rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeLarge})
+		e.TabStop(screen.StopUpdate, sig.ID)
+		if p.Hint != "" {
+			rexui.Tooltip(k, sig.ID, p.Hint)
+		}
+		if sig.Clicked {
+			p.Press()
+		}
+	}
 	tb.EndCustom()
-	sh.pillKey = c.KeyOf(sig.ID)
-	e.TabStop(screen.StopUpdate, sig.ID)
-	if sig.Clicked && !sh.pills.PressPill() {
-		s.OpenWindow(state.WinSettings)
-	}
 }
 
-// pillLabel is the update button's label, "" when there is none.
-func (sh *Shell) pillLabel() string {
-	if sh.pills == nil || sh.S.Lock.Locked {
-		return ""
+// Measure this frame's label so a state or language change cannot put
+// the button under the tabs, even for the first frame.
+func (sh *Shell) pillW() float32 {
+	k := sh.env.K
+	size := k.Theme().Sizes[theme.SizeLarge]
+	font := size.Font.Font
+	if sh.pill.Press == nil {
+		font = k.Theme().Styles[theme.StyleCallout].Font
 	}
-	return sh.pills.Pill()
+	return theme.Snap(k.TextWidth(font, sh.pill.Label) + 2*size.PadX)
 }
 
-// pillW is the update button's width, pixels: last frame's, else one
-// estimated from its label for the frame it appears in.
-func (sh *Shell) pillW(label string) float32 {
-	if r := sh.env.K.Context().RectOf(sh.pillKey); sh.pillKey != 0 && r[2] > r[0] {
-		return r[2] - r[0]
-	}
-	return sh.env.Pt(float32(utf8.RuneCountInString(label))*6.5 + 2*10)
-}
-
-// pillRoom is what the update button takes from the end of the titlebar,
-// pixels, for the chat tabs, which end before it: 0 with no button.
 func (sh *Shell) pillRoom() float32 {
-	label := sh.pillLabel()
-	if label == "" {
+	if sh.pill.Label == "" {
 		return 0
 	}
-	return sh.pillW(label) + sh.env.Pt(pillGapPt)
+	// The toolbar already spends WideGap on its trailing inset. Reserve
+	// a separate gap before the button when tabs run right up to it.
+	capsule := sh.env.K.Theme().Window.Capsule
+	return sh.pillW() + capsule.WideGap + capsule.Gap
 }
-
-// pillGapPt is the space between the chat tabs and the update button.
-const pillGapPt = 8
 
 // sidebarW is the room the list's toggle takes in the titlebar after the
 // account block, pixels: none in a narrow window or on a page without the
-// chat list (Calls).
+// chat list.
 func (sh *Shell) sidebarW() float32 {
 	s, e := sh.S, &sh.env
-	if e.Narrow() || s.Page == state.PageCalls {
+	if e.Narrow() || s.Page != state.PageChats {
 		return 0
 	}
 	return e.Pt(sidebarItemPt)
 }
 
-// sidebarItemPt is the toggle's toolbar item and the space after it.
-const sidebarItemPt = 28 + 8
+// bandEnd is where the window's buttons and the list's toggle end in the
+// titlebar band, pixels.
+func (sh *Shell) bandEnd() float32 { return sh.env.Pt(trafficPt) + sh.sidebarW() }
 
-// accountChip is the titlebar's account block, h high: one button, our
-// picture with the dot of unread chats elsewhere, our name over our number.
-func (sh *Shell) accountChip(a *state.Account, h float32) ui.Key {
-	s, e, k := sh.S, &sh.env, sh.env.K
-	c := k.Context()
-	p := k.PressState("Accounts", base.HoverOn)
-	p.Name = i18n.T("Switch account") // zf:src/ui/accounts.rs:33
-	k.BeginPress(&p, ui.RoleButton, ui.Pct(1), ui.Px(h), 0, nil)
-	name := a.Model.Me.Name()
-	phone := model.Phone(a.Model.Me.ID())
-	if len(name) == 0 {
-		name = phone
-	}
-	size := e.Pt(26)
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextGap(e.Pt(8))
-	c.NextSize(ui.Pct(1), ui.Pct(1))
-	c.Push(c.Box(0, "chip"))
-	c.NextSize(ui.Px(size), ui.Px(size))
-	c.Push(c.Box(0, "picture"))
-	rexui.Avatar(k.Kit, model.S(name), rexui.AvatarOpts{Size: 26, Image: sh.myPicture(a, int32(size)), Backdrop: rexui.Of(theme.Field)})
-	sh.elsewhereDot()
-	c.Pop()
-	c.NextAxis(ui.AxisY)
-	c.NextSize(ui.Pct(1), ui.Children(0))
-	c.Push(c.Box(0, "names"))
-	k.NextWidth(ui.Pct(1))
-	rexui.LabelBytes(k.Kit, name, rexui.LabelOpts{Style: rexui.TextHeadline})
-	if len(phone) > 0 && len(a.Model.Me.Name()) > 0 {
-		k.NextWidth(ui.Pct(1))
-		sh.phone = format.AppendPhone(sh.phone[:0], model.S(phone))
-		// Rex's host block sets the number in its metadata's face
-		rexui.LabelBytes(k.Kit, sh.phone, rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2), MetaPt: ztheme.T.MetaPt})
-	}
-	c.Pop()
-	c.Pop()
-	sig := k.EndPress(&p)
-	e.TabStop(screen.StopProfile, sig.ID)
-	if sig.Clicked {
-		s.AccountMenu = !s.AccountMenu
-		s.Touch()
-	}
-	return p.Key
-}
+// sidebarItemPt is the toggle's toolbar item and the space after it.
+const sidebarItemPt = 36 + 8
 
 // elsewhereDot marks the picture being built when another account has
 // unread chats, ringed in the field's colour so it reads on any picture.

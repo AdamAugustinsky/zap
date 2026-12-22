@@ -218,6 +218,14 @@ func (e *Engine) incoming(evt *events.Message) error {
 		return nil
 	}
 	chat, sender := e.chatID(evt.Info), e.senderID(evt.Info)
+	if edit := editOf(evt, chat, sender); edit != nil {
+		changed, err := e.applyEdit(edit)
+		if changed {
+			e.emitMessage(chat, edit.target)
+			e.emitChat(chat)
+		}
+		return err
+	}
 	if x := unwrap(evt.Message); x != nil {
 		e.timerOf(chat, x, evt.Info)
 	}
@@ -277,19 +285,6 @@ func (e *Engine) incoming(evt *events.Message) error {
 		e.emitChat(chat)
 		return nil
 	}
-	if m.Edited {
-		if !existed {
-			return nil
-		}
-		if err := e.arch.UpdateMessage(chat, m.ID, func(old *store.Message) {
-			old.Text, old.Edited, old.Mentions, old.LinkPreview = m.Text, true, m.Mentions, m.LinkPreview
-		}); err != nil {
-			return err
-		}
-		e.emitMessage(chat, m.ID)
-		e.emitChat(chat)
-		return nil
-	}
 	return e.keep(m, evt.Info, existed, existed && old.Kind == kindWaiting && !e.asked[[2]string{chat, m.ID}])
 }
 
@@ -328,6 +323,11 @@ func (e *Engine) keep(m store.Message, info types.MessageInfo, existed, waited b
 		return err
 	}
 	e.retireCallTwins(m)
+	if m.Kind != kindWaiting {
+		if err := e.settleEdits(chat, []string{m.ID}); err != nil {
+			slog.Warn("zapfast wa: a waiting edit was not stored", "err", err)
+		}
+	}
 	// The phone may have read it, and reacted, before it reached us.
 	read := e.settleEarly(m)
 	stored, err := e.arch.Message(chat, m.ID)
@@ -409,6 +409,11 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 	default:
 		return nil
 	}
+	// Our own read on another device is a plain read (or played) when our
+	// read receipts are on; read-self is only sent when they are off.
+	if evt.IsFromMe && status >= 2 {
+		return e.readElsewhere(evt)
+	}
 	chat := e.canonical(evt.Chat)
 	sender := chat
 	if !evt.Sender.IsEmpty() && evt.IsGroup {
@@ -420,15 +425,13 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 	}
 	var newest int64
 	for _, id := range evt.MessageIDs {
-		known, err := e.fileReceipt(chat, id, sender, status, at, evt.IsGroup)
+		m, known, err := e.arch.ApplyReceipt(chat, id, sender, status, at, evt.IsGroup)
 		if err != nil {
 			return err
 		}
 		if known {
-			if m, err := e.arch.Message(chat, id); err == nil {
-				newest = max(newest, m.Timestamp)
-			}
-			e.emitMessage(chat, id)
+			newest = max(newest, m.Timestamp)
+			e.emitMessageUpdated(m)
 			if e.watch != nil && string(e.watch.Chat) == chat && string(e.watch.Message) == id {
 				e.emitReceipts()
 			}
@@ -445,35 +448,14 @@ func (e *Engine) receipt(evt *events.Receipt) error {
 			return err
 		}
 		for _, id := range ids {
-			if known, err := e.fileReceipt(chat, id, sender, status, at, false); err != nil {
+			if m, known, err := e.arch.ApplyReceipt(chat, id, sender, status, at, false); err != nil {
 				return err
 			} else if known {
-				e.emitMessage(chat, id)
+				e.emitMessageUpdated(m)
 			}
 		}
 	}
 	return nil
-}
-
-// fileReceipt records one recipient's receipt of our message and moves its
-// ticks; false when the message is not ours, not here, or the recipient
-// is not in its audience.
-func (e *Engine) fileReceipt(chat, id, sender string, status int, at int64, group bool) (bool, error) {
-	level, known, err := e.arch.ReceiptAt(chat, id, sender, status, at, group)
-	if err != nil || !known {
-		return false, err
-	}
-	names := []string{"sent", "delivered", "read", "played"}
-	err = e.arch.UpdateMessage(chat, id, func(m *store.Message) {
-		rank := map[string]int{"pending": -1, "failed": -1, "sent": 0, "delivered": 1, "read": 2, "played": 3}
-		if m.FromMe && level > rank[m.Status] {
-			m.Status = names[level]
-		}
-	})
-	if noRows(err) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // readElsewhere is our own read receipt from another device: the chat is

@@ -19,9 +19,12 @@ import (
 )
 
 const (
-	cardWidth = 460 // points
-	qrSide    = 260
-	minDigits = 7 // the shortest number "Get a code" takes
+	cardWidth   = 440 // points
+	qrCardWidth = 736
+	cardPad     = 16 // in addition to the native card inset
+	qrGap       = 20
+	qrSide      = 260
+	minDigits   = 7 // the shortest number "Get a code" takes
 )
 
 func tr(s string) string { return i18n.T(s) }
@@ -62,29 +65,46 @@ func (s *Screen) Init(e *screen.Env) error {
 	return nil
 }
 
-// Build builds the linking screen at r: the centred card with the logo's
-// name, a line under it and, by the account's link status, what to do next.
+// Build keeps the instructions beside the QR when both fit, and lets the
+// card scroll as one column in a small window.
 func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	k := e.K
+	a := e.Acct()
+	if a != nil && a.Serial != s.acct {
+		s.acct = a.Serial
+		s.phoning, s.focusPhone, s.confirmStart = false, false, false
+		s.phone.Reset()
+	}
+	wideQR := false
+	if a != nil && a.Err == "" && !s.phoning && a.Model.Link.Status() == abi.LinkStatusTagUnlinked && r.W >= e.Pt(600) {
+		_, qr := a.Model.Link.QR()
+		_, code := a.Model.Link.PairCode()
+		_, phone := a.Model.Link.PairingPhone()
+		if qr && !code && !phone {
+			// Leave the translated link its measured width; it cannot wrap.
+			width := min(e.Pt(qrCardWidth), r.W-2*e.Pt(edge))
+			textWidth := width - e.Pt(qrSide+qrGap+2*(rexui.CardLook.Pad+cardPad))
+			linkWidth := k.TextWidth(k.Theme().Styles[theme.StyleBody].Font, tr("Link with phone number instead"))
+			wideQR = textWidth >= linkWidth
+		}
+	}
+	width := e.Pt(cardWidth)
+	if wideQR {
+		width = e.Pt(qrCardWidth)
+	}
 	e.Begin(r, "Login")
 	s.scroll.Begin(e, r, "Login")
-	k.NextWidth(ui.Px(min(e.Pt(cardWidth), max(r.W-e.Pt(24), 0))))
+	k.NextWidth(ui.Px(min(width, max(r.W-2*e.Pt(edge), 0))))
 	s.card = rexui.BeginCard(k.Kit, "card", rexui.CardOpts{Variant: rexui.CardBox})
-	k.NextPad(20)
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisY, ui.CrossCenter, "body", ui.Pct(1), ui.Children(1), 0)
-	// the spaces are tight enough for the card, the QR code with it, to fit
-	// a window of the default 1100 x 720 points with its gutter
-	Mark(e)
-	rexui.Label(k.Kit, "Zap", rexui.LabelOpts{Style: rexui.TextTitle1})
-	rexui.Label(k.Kit, tr("A native WhatsApp client."), rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
-	k.Space(4)
-	s.body(e)
+	k.NextPad(cardPad)
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "body", ui.Pct(1), ui.Children(1), 0)
+	s.body(e, wideQR)
 	s.choices(e)
-	k.Space(2)
+	rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
 	rexui.Label(k.Kit, tr("Unofficial client. Using it may be against WhatsApp's terms of service."),
-		rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2), Wrap: true})
-	k.EndContainer() // body
+		rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), Wrap: true})
+	k.EndContainer()
 	rexui.EndCard(k.Kit, &s.card)
 	s.scroll.End(e)
 	s.dialogs(e)
@@ -92,17 +112,12 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 }
 
 // body is the card's content by the link status.
-func (s *Screen) body(e *screen.Env) {
+func (s *Screen) body(e *screen.Env, wideQR bool) {
 	k := e.K
 	a := e.Acct()
 	if a == nil {
 		busy(e, tr("Connecting to WhatsApp…"))
 		return
-	}
-	if a.Serial != s.acct {
-		s.acct = a.Serial
-		s.phoning, s.focusPhone, s.confirmStart = false, false, false
-		s.phone.Reset()
 	}
 	if a.Err != "" {
 		s.failed(e, a, a.Err)
@@ -133,7 +148,7 @@ func (s *Screen) body(e *screen.Env) {
 		case hasPhone:
 			busy(e, i18n.Format(tr("Requesting a code for +{phone}…"), "{phone}", model.S(phone)))
 		case hasQR:
-			s.qrView(e, a, qrp)
+			s.qrView(e, a, qrp, wideQR)
 		default:
 			busy(e, tr("Waiting for a code from WhatsApp…"))
 		}
@@ -186,19 +201,38 @@ func send(a *state.Account, tag abi.CommandTag) {
 // step is one numbered line of the instructions.
 func step(e *screen.Env, n int, text string) {
 	k := e.K
-	k.NextGap(4)
-	k.BeginContainer(ui.AxisX, ui.CrossCenter, text, ui.Pct(1), ui.Children(1), 0)
+	k.NextGap(8)
+	k.BeginContainer(ui.AxisX, ui.CrossStart, text, ui.Pct(1), ui.Children(1), 0)
 	rexui.Label(k.Kit, e.C().Fmt().Int(n).Str(".").String(), rexui.LabelOpts{Style: rexui.TextSemibold, Color: rexui.Of(theme.Accent)})
-	rexui.Label(k.Kit, text, rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
+	k.NextWidth(ui.Pct(1).Strict(0))
+	rexui.Label(k.Kit, text, rexui.LabelOpts{Wrap: true})
 	k.EndContainer()
 }
 
 // qrView is the QR code to scan and the three steps, with the way to link by
 // phone number instead.
-func (s *Screen) qrView(e *screen.Env, a *state.Account, payload []byte) {
+func (s *Screen) qrView(e *screen.Env, a *state.Account, payload []byte, wide bool) {
 	k := e.K
+	axis := ui.AxisY
+	if wide {
+		axis = ui.AxisX
+	}
+	k.NextGap(qrGap)
+	k.BeginContainer(axis, ui.CrossCenter, "link-qr", ui.Pct(1), ui.Children(1), 0)
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "instructions", ui.Pct(1).Strict(0), ui.Children(1), 0)
+	Header(e, tr("Link this computer"))
+	k.Space(4)
+	step(e, 1, tr("Open WhatsApp on your phone"))
+	step(e, 2, tr("Tap Menu or Settings, then Linked devices"))
+	step(e, 3, tr("Tap Link a device and point the phone at this code"))
+	k.Space(4)
+	if rexui.Link(k.Kit, tr("Link with phone number instead"), rexui.LinkOpts{}).Clicked {
+		s.phoning, s.focusPhone = true, true
+		s.phone.Reset()
+	}
+	k.EndContainer()
 	c := e.C()
-	rexui.Label(k.Kit, tr("Link this computer"), rexui.LabelOpts{Style: rexui.TextHeadline})
 	// Link.Gen is the account's own: another account's may be the same.
 	if g := a.Model.Link.Gen(); !s.coded || g != s.codeGen || a.Serial != s.codeAcct {
 		s.coded, s.codeGen, s.codeAcct = true, g, a.Serial
@@ -212,22 +246,14 @@ func (s *Screen) qrView(e *screen.Env, a *state.Account, payload []byte) {
 	} else {
 		k.Icon(s.alertIc, k.Theme().Colors[theme.Red])
 	}
-	k.Space(4)
-	step(e, 1, tr("Open WhatsApp on your phone"))
-	step(e, 2, tr("Tap Menu or Settings, then Linked devices"))
-	step(e, 3, tr("Tap Link a device and point the phone at this code"))
-	k.Space(8)
-	if rexui.Link(k.Kit, tr("Link with phone number instead"), rexui.LinkOpts{}).Clicked {
-		s.phoning, s.focusPhone = true, true
-		s.phone.Reset()
-	}
+	k.EndContainer()
 }
 
 // pairCode is the eight-character code to type on the phone, with its steps.
 func (s *Screen) pairCode(e *screen.Env, code, phone []byte, hasPhone bool) {
 	k := e.K
 	c := e.C()
-	rexui.Label(k.Kit, tr("Enter this code on your phone"), rexui.LabelOpts{Style: rexui.TextHeadline})
+	Header(e, tr("Enter this code on your phone"))
 	if hasPhone {
 		rexui.Label(k.Kit, i18n.Format(tr("for +{phone}"), "{phone}", model.S(phone)), rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
 	}
@@ -240,23 +266,25 @@ func (s *Screen) pairCode(e *screen.Env, code, phone []byte, hasPhone bool) {
 	}
 	shown := f.String()
 	r := k.Theme()
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "pairing-code", ui.Pct(1), ui.Children(1), 0)
 	c.NextBG(r.Colors[theme.Fill3])
 	c.NextRadius(e.Pt(10))
-	k.NextPadding(24, 12, 24, 12)
+	k.NextPadding(12, 8, 12, 8)
 	k.BeginContainer(ui.AxisY, ui.CrossCenter, "code", ui.Children(1), ui.Children(1), ui.DrawBackground)
 	rexui.Label(k.Kit, shown, rexui.LabelOpts{Style: rexui.TextTitle1, MonoPt: 22})
 	k.EndContainer()
-	k.Space(4)
-	step(e, 1, tr("Open WhatsApp on your phone"))
-	step(e, 2, tr("Tap Menu or Settings, then Linked devices"))
-	step(e, 3, tr("Tap Link a device, then Link with phone number instead"))
-	k.Space(8)
 	if rexui.ButtonIcon(k.Kit, s.copy, tr("Copy code"), rexui.ButtonOpts{Size: theme.SizeLarge}).Clicked {
 		if c.ClipboardSet != nil {
 			c.ClipboardSet(code)
 		}
 		e.S.Toast([]byte(tr("Copied")), false)
 	}
+	k.EndContainer() // pairing code and its copy action
+	k.Space(4)
+	step(e, 1, tr("Open WhatsApp on your phone"))
+	step(e, 2, tr("Tap Menu or Settings, then Linked devices"))
+	step(e, 3, tr("Tap Link a device, then Link with phone number instead"))
 }
 
 // phoneEntry asks for the number to pair with: its country code, no plus or
@@ -265,7 +293,7 @@ func (s *Screen) pairCode(e *screen.Env, code, phone []byte, hasPhone bool) {
 func (s *Screen) phoneEntry(e *screen.Env, a *state.Account) {
 	k := e.K
 	c := e.C()
-	rexui.Label(k.Kit, tr("Link with a phone number"), rexui.LabelOpts{Style: rexui.TextHeadline})
+	Header(e, tr("Link with a phone number"))
 	rexui.Label(k.Kit, tr("Enter the WhatsApp phone number with its country code. Do not include a plus sign or leading zero. You will get a code to enter on the phone."),
 		rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
 	k.Space(4)

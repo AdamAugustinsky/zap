@@ -161,6 +161,7 @@ func (p *Page) Build(e *screen.Env, r screen.Rect) {
 	p.lastFrame, p.lastAcct = c.Frame(), a.Serial
 	if ac.newCall != p.wasNew {
 		p.wasNew = ac.newCall
+		p.focusFind = ac.newCall
 		p.find.SetString("")
 	}
 	p.takeKeys(e, ac)
@@ -211,7 +212,6 @@ func (p *Page) takeKeys(e *screen.Env, ac *acct) {
 
 func (p *Page) showNewCall(ac *acct, on bool) {
 	ac.newCall = on
-	p.focusFind = on
 	p.h.gen++
 }
 
@@ -238,14 +238,14 @@ func (p *Page) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	tb.BeginCustom("list title", ui.Pct(1))
 	r := k.Theme()
-	st := &r.Styles[theme.StyleHeadline]
-	theme.At(c, 0, theme.Snap((tb.Height()-st.Line)/2), 0, st.Line)
+	st := &r.Styles[theme.StyleToolbarTitle]
+	c.NextCenter()
 	c.NextSize(ui.Pct(1), ui.Px(st.Line))
 	c.NextFont(st.Font)
 	c.NextTextColor(rexui.ToolbarLook.Title.RGBA(r))
 	c.NextRole(ui.RoleLabel)
 	c.NextSemName(title)
-	c.BoxKeyed(ui.DrawText|ui.FadeOverflowX|base.Floating, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
+	c.BoxKeyed(ui.DrawText|base.Floating, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
 	tb.EndCustom()
 	if ac.newCall {
 		return
@@ -446,22 +446,11 @@ func (p *Page) historyRow(e *screen.Env, a *state.Account, ac *acct, lst *base.L
 	if en.missed() && !(rs.Selected && rs.Emphasised) {
 		nameC = rexui.DangerText.RGBA(th) // a missed call's name is red, as on the phone, in a red that reads
 	}
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextGap(e.Pt(8))
-	c.NextSize(ui.Pct(1), ui.Children(1))
-	c.Push(c.Box(0, "line1"))
 	hs := &th.Styles[theme.StyleBodySemibold]
 	c.NextSize(ui.Pct(1), ui.Px(hs.Line))
 	c.NextFont(hs.Font)
 	c.NextTextColor(nameC)
 	c.BoxKeyed(ui.DrawText|ui.EllipsisOverflowX, ui.KeyN(rs.Key, 1), name)
-	cs := &th.Styles[theme.StyleCaption1]
-	c.NextSize(ui.TextSize(0), ui.Px(cs.Line))
-	c.NextFont(rexui.MetaFont(k.Kit, ztheme.T.MetaPt)) // Rex's metadata, as the chat list's times
-	c.NextTextColor(fg2)
-	c.BoxKeyed(ui.DrawText, ui.KeyN(rs.Key, 2), rw.stamp.of(p.rb))
-	c.Pop()
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
 	c.NextGap(e.Pt(4))
@@ -488,6 +477,18 @@ func (p *Page) historyRow(e *screen.Env, a *state.Account, ac *acct, lst *base.L
 	c.BoxKeyed(ui.DrawText|ui.EllipsisOverflowX, ui.KeyN(rs.Key, 3), rw.summary.of(p.rb))
 	c.Pop()
 	c.Pop()
+	// Keep the timestamp and the callback on one trailing edge. At the
+	// usual sidebar width this leaves the full name and summary their column.
+	c.NextAxis(ui.AxisY)
+	c.NextCross(ui.CrossEnd)
+	c.NextGap(e.Pt(4))
+	c.NextSize(ui.Children(1), ui.Children(1))
+	c.Push(c.Box(0, "call details"))
+	cs := &th.Styles[theme.StyleCaption1]
+	c.NextSize(ui.TextSize(0), ui.Px(cs.Line))
+	c.NextFont(rexui.MetaFont(k.Kit, ztheme.T.MetaPt)) // Rex's metadata, as the chat list's times
+	c.NextTextColor(fg2)
+	c.BoxKeyed(ui.DrawText, ui.KeyN(rs.Key, 2), rw.stamp.of(p.rb))
 	// One-to-one calls only: a group call, or a link's, has no way back
 	// from here.
 	if !en.group && !link {
@@ -508,6 +509,7 @@ func (p *Page) historyRow(e *screen.Env, a *state.Account, ac *acct, lst *base.L
 		c.NextSize(ui.Px(e.Pt(30)), ui.Px(e.Pt(30)))
 		c.Box(0, "noback")
 	}
+	c.Pop()
 }
 
 // rowColors are a row's fill and text colours: the sidebar's selection.

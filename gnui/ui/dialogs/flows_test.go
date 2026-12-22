@@ -40,6 +40,9 @@ func TestNewContactWithoutNameMessagesOnly(t *testing.T) {
 	r := newRig(t, baseEvents()...)
 	r.open(state.Dialog{Kind: state.DialogNewContact})
 	r.typeInto("Phone number", "+442079460958")
+	if r.has(ui.RoleButton, "Save contact") {
+		t.Fatal("Save is offered for a number that can only be messaged")
+	}
 	r.click(ui.RoleButton, "Message")
 	got := r.sent(abi.CommandTagNewContact)
 	if len(got) != 1 || got[0].NewContact.HasFullName {
@@ -96,13 +99,15 @@ func TestPollNeedsQuestionAndAnswers(t *testing.T) {
 	}
 	r.Play(widgettest.Click(ui.RoleTextField, "Answer 2"), widgettest.Key('A', ui.ModSuper), widgettest.Type("Salad"))
 	r.Frames(2)
+	r.click(ui.RoleButton, "Add answer")
+	r.Play(widgettest.Type("Pasta"), widgettest.Idle(2))
 	r.click(ui.RoleButton, "Send poll")
 	got := r.sent(abi.CommandTagCreatePoll)
 	if len(got) != 1 {
 		t.Fatalf("sent %v\n%s", r.f.SentTags(), widgettest.Dump(r.Tree()))
 	}
 	d := got[0].CreatePoll.Draft
-	if string(d.Question) != "Lunch?" || len(d.Options) != 2 || string(d.Options[0]) != "Soup" || string(d.Options[1]) != "Salad" {
+	if string(d.Question) != "Lunch?" || len(d.Options) != 3 || string(d.Options[0]) != "Soup" || string(d.Options[1]) != "Salad" || string(d.Options[2]) != "Pasta" {
 		t.Errorf("draft %+v", d)
 	}
 }

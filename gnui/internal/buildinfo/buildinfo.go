@@ -35,8 +35,7 @@ type Info struct {
 	Go, Tags                        string // the toolchain and the -tags it built with
 	// DevSigned: the packaging script signed this build with the
 	// framework's development identity (gnui-dev, made on the Mac that
-	// built it), which no published release carries, so only a rebuild
-	// replaces it.
+	// built it). Switching to a published release requires a manual install.
 	DevSigned bool
 }
 

@@ -74,8 +74,7 @@ func (osSelf) LastResult() selfupdate.Result { return selfupdate.LastResult() }
 // app/selfupdate.
 func (u *Updates) SetSystem(s SelfUpdater) { u.mu.Lock(); u.sys = s; u.mu.Unlock() }
 
-// SetQuit sets what quits the app through its normal path (the OnQuit hooks
-// run, the settings are written); Screen.Init gives it the app's RequestQuit.
+// SetQuit replaces the normal quit request in tests.
 func (u *Updates) SetQuit(f func()) { u.mu.Lock(); u.quit = f; u.mu.Unlock() }
 
 // The reasons a copy cannot update itself: upstream's wording
@@ -91,7 +90,7 @@ const (
 	whyInspect      = "Cannot inspect this installation: {reason}"
 	whyNotWritable  = "Zap cannot replace itself here. Move it to a folder you can write to, such as Applications, or use the download page."
 	whyNotSigned    = "This copy of Zap has no publisher signature, so an update cannot be checked against it. Use the download page."
-	whyDevSigned    = "This copy of Zap was built on this Mac, so it updates by being rebuilt, not from a release."
+	whyDevSigned    = "This local build can’t update itself. Download Zap.dmg, quit Zap, then drag Zap into Applications."
 	whyNotNewer     = "This update is not newer than the version you are running."
 	whyRejected     = "The update was not installed: {reason}"
 	whyPrepare      = "Could not prepare the update: {reason}"

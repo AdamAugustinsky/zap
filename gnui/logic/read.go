@@ -49,25 +49,26 @@ func (l *Logic) markRead(a *state.Account, chat []byte) {
 	l.clearNotices(a, chat)
 }
 
-// focusFrame marks the open chat read when the window regains the focus
+// focusFrame marks the open chat read when the conversation comes back
+// on screen or the window regains the focus
 // (zf:src/app.rs:9136-9146), and tells each core whether the person is
 // looking at it, so the phone keeps its notifications while they are not
 // (zf:src/app.rs:8425-8436).
 func (l *Logic) focusFrame(s *state.State) {
 	looking := s.Focused && !s.Lock.Locked
-	if looking && !l.focused {
-		if a := s.Acct(); a != nil && (s.Page == state.PageChats || s.Page == state.PageCalls) {
-			if c, ok := a.OpenChatView(); ok && c.Unread() > 0 {
+	a := s.Acct()
+	viewing := a != nil && reading(s, a)
+	if viewing && !l.focused {
+		if c, ok := a.OpenChatView(); ok && c.Unread() > 0 {
+			l.markRead(a, c.ID())
+		}
+		for _, ref := range a.Panes() { // the split view's other panes
+			if c, ok := a.Model.Chats.Get(ref); ok && ref != a.Open && c.Unread() > 0 && !(c.Locked() && a.Mode != state.ListLocked) {
 				l.markRead(a, c.ID())
-			}
-			for _, ref := range a.Panes() { // the split view's other panes
-				if c, ok := a.Model.Chats.Get(ref); ok && ref != a.Open && c.Unread() > 0 && !(c.Locked() && a.Mode != state.ListLocked) {
-					l.markRead(a, c.ID())
-				}
 			}
 		}
 	}
-	l.focused = looking
+	l.focused = viewing
 	// The floating chat is read when its window takes the focus.
 	p := &s.Pip
 	pip := p.Focused && !p.Mini && !s.Lock.Locked

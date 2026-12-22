@@ -38,6 +38,7 @@ type Env struct {
 	narrow bool
 	tabbed bool
 	inset  float32
+	corner float32
 }
 
 // Narrow reports whether the main window is narrow: the list and what it
@@ -47,6 +48,12 @@ func (e *Env) Narrow() bool { return e.narrow }
 
 // SetNarrow is the shell's: it says whether the window is narrow this frame.
 func (e *Env) SetNarrow(on bool) { e.narrow = on }
+
+// AINarrow reports whether the space beside the rail can fit only one
+// of the AI page's panes (a 260 pt chooser and a 360 pt editor).
+func (e *Env) AINarrow(contentWidth float32) bool {
+	return contentWidth < e.Pt(260+360)+e.K.Theme().Surface(theme.SurfacePane, e.K.Inactive()).Gutter
+}
 
 // Tabbed reports whether the titlebar's tabs are up this frame: the open
 // chat's name is its tab's then, and its header need not say it again.
@@ -64,11 +71,37 @@ func (e *Env) ContentInset() float32 { return e.inset }
 // runs under its pane's title row.
 func (e *Env) SetContentInset(px float32) { e.inset = max(px, 0) }
 
+// PaneCorner is the radius, in pixels, of the top-left corner of the pane
+// the slot being built fills (0: square); what it draws at the pane's top
+// edge rounds that corner the same way.
+func (e *Env) PaneCorner() float32 { return e.corner }
+
+// SetPaneCorner is the shell's: it says how round the pane the slot it
+// builds next has its top-left corner.
+func (e *Env) SetPaneCorner(px float32) { e.corner = max(px, 0) }
+
 // C is the window's ui context.
 func (e *Env) C() *ui.Context { return e.K.Context() }
 
 // Acct is the account on screen (nil before there is one).
 func (e *Env) Acct() *state.Account { return e.S.Acct() }
+
+// RailWidth keeps room for the conversation when an inspector opens.
+func (e *Env) RailWidth(w float32) float32 {
+	if !e.S.Panes.ListHidden && w >= e.Pt(960) && (e.S.Panes.Pane == state.PaneNone || w >= e.Pt(1200)) {
+		return max(e.Pt(160), min(theme.Snap(w*0.145), e.Pt(260)))
+	}
+	return e.Pt(52)
+}
+
+// ListWidth returns points, matching the workspace divider's saved units.
+// Until resized by hand the chat list takes a quarter of the window.
+func (e *Env) ListWidth(w float32) float32 {
+	if width := e.S.Settings.SidebarWidth; width > 0 {
+		return width
+	}
+	return min(float32(520), max(float32(260), theme.Snap(w*0.248/e.K.Scale())))
+}
 
 // Pt converts points to pixels at the window's scale.
 func (e *Env) Pt(pt float32) float32 { return theme.Snap(pt * e.K.Scale()) }
@@ -172,10 +205,9 @@ type Popover interface {
 	Build(e *Env, anchor Rect)
 }
 
-// PaneCloser is implemented by a side pane (or the Calls content) that ends
-// something when it stops showing: Closed runs once, in the main window's
-// frame, when the pane closes or its chat changes (msginfo stops watching
-// receipts).
+// PaneCloser ends work when a pane stops showing. Closed runs once when
+// the pane closes, or its account or chat changes (msginfo stops watching
+// receipts). The AI page also closes when the main window goes away.
 type PaneCloser interface {
 	Closed(e *Env)
 }
@@ -212,25 +244,19 @@ type Guard interface {
 	Event(s *state.State, e *app.Event) bool
 }
 
-// Updater is the updater's daily check (ui/settings's Updates): the shell
-// calls it once per main-window frame, and while no window is open.
+// Updater runs the daily check even while no window is open. The main
+// window takes one snapshot of the titlebar control per frame.
 type Updater interface {
+	Attach(s *state.State)
 	CheckIfDue(s *state.Settings)
+	Pill() UpdatePill
 }
 
-// UpdateNotice is an Updater that says which newer version a check found:
-// the banner over the chat reads "ZapFast X is available", with Update.
-type UpdateNotice interface {
-	Available() (version string, ok bool)
-}
-
-// UpdatePill is an Updater that offers the titlebar's update button, as
-// Ghostty's: Pill is its label, "" for none; PressPill downloads the update
-// or restarts into it, and reports false when the update needs Settings
-// instead (the shell then opens it).
-type UpdatePill interface {
-	Pill() string
-	PressPill() bool
+// UpdatePill keeps the action paired with the label the user clicked.
+// An empty label hides it. A nil action is progress, never a restart.
+type UpdatePill struct {
+	Label, Hint string
+	Press       func()
 }
 
 // The viewer window's View menu zooms the picture, as upstream's ⌘+ ⌘- ⌘0
@@ -313,6 +339,7 @@ type Set struct {
 	Composer     ComposerPane // ui/composer
 	Info         SidePane     // ui/info
 	MessageInfo  SidePane     // ui/msginfo
+	AIPage       Pane         // AI access: the full content beside the rail
 	CallsPage    Pane         // ui/calls: the Calls page's history
 	// CallsContent is the Calls page's content pane while no chat is open
 	// ("Start call", CA-023): ui/calls.

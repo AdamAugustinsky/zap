@@ -245,6 +245,16 @@ func TestTheRoster(t *testing.T) {
 	}
 }
 
+func TestAccountSettingsDropSavedChannelGrants(t *testing.T) {
+	var file accountFile
+	if err := json.Unmarshal([]byte(`{"ai_access":{"3@newsletter":{"write":true,"auto":true},"2@g.us":{"write":true}}}`), &file); err != nil {
+		t.Fatal(err)
+	}
+	if grants := file.settings().AI; len(grants) != 1 || !grants["2@g.us"].Write {
+		t.Fatalf("expected only the group's grant, got %+v", grants)
+	}
+}
+
 func TestAccountSettings(t *testing.T) {
 	for _, c := range []struct {
 		l             NotificationLimit
@@ -310,5 +320,21 @@ func TestTheStateSavesWhatChanged(t *testing.T) {
 	a2 := s2.AddAccount("1", nil, nil)
 	if s2.Settings.EnterSends || a2.Filter != FilterUnread || s2.Roster().Active != "2" {
 		t.Errorf("reloaded: enter %v filter %v roster %+v", s2.Settings.EnterSends, a2.Filter, s2.Roster())
+	}
+}
+
+func TestDefaultChatListWidthMigration(t *testing.T) {
+	for _, tc := range []struct {
+		json string
+		want float32
+	}{
+		{`{"version":1,"sidebar_width":300}`, 0},
+		{`{"version":1,"sidebar_width":382}`, 382},
+		{`{"version":2,"sidebar_width":300}`, 300},
+	} {
+		got, _ := loadFrom(t, tc.json)
+		if got.SidebarWidth != tc.want {
+			t.Fatalf("%s: got %v", tc.json, got.SidebarWidth)
+		}
 	}
 }

@@ -333,7 +333,7 @@ func (sh *Shell) Commands(e *screen.Env) {
 		switch {
 		case s.Win.Open[state.WinSettings] && e.A != sh.a:
 			s.Req.FindSettings = true
-		case main && a.Open != 0 && !a.LockedAway(a.Open):
+		case main && s.Page != state.PageAI && a.Open != 0 && !a.LockedAway(a.Open):
 			s.Req.FindInChat = true
 		default:
 			s.Req.FocusSearch = true
@@ -346,41 +346,14 @@ func (sh *Shell) Commands(e *screen.Env) {
 	// The chat's own shortcuts wait while something sits over it: a
 	// dialog, the picker, a reaction, a recording (keys.rs:67-80, :589-619).
 	busy := s.Dialog.Open() || s.Panes.Picker != state.PickerNone || s.Panes.ReactTarget.Open() || s.InUse()
-	sh.noChatPaste(e, a)
 	if k.Command(CmdNewChat) {
 		s.OpenDialog(state.Dialog{Kind: state.DialogNewChat})
 		sh.raiseMain()
 	}
-	if k.Command(CmdToggleSidebar) {
-		s.Panes.ListHidden = !s.Panes.ListHidden
-		s.Touch()
+	if s.Page != state.PageAI {
+		sh.chatCommands(e, a, busy)
 	}
-	if k.Command(CmdSplit) && main {
-		sh.splitWithTab(a)
-	}
-	if k.Command(CmdUnsplit) {
-		a.CloseSplit()
-	}
-	switch {
-	case k.Command(CmdPrevPane):
-		sh.stepPane(a, -1, false)
-	case k.Command(CmdNextPane):
-		sh.stepPane(a, 1, false)
-	case k.Command(CmdPaneLeft):
-		sh.stepPane(a, -1, true)
-	case k.Command(CmdPaneRight):
-		sh.stepPane(a, 1, true)
-	}
-	if (k.Command(CmdSpaceColour) || s.Req.SpaceColour) && main {
-		s.Req.SpaceColour = false
-		sh.openTint(state.Space{Acct: a.Index, Folder: a.SpaceFolder})
-	}
-	if k.Command(CmdFloat) {
-		if ch, ok := a.OpenChatView(); ok {
-			s.FloatChat(a, ch.Ref())
-		}
-	}
-	if k.Command(CmdSpotlight) && main {
+	if k.Command(CmdSpotlight) {
 		s.Spotlight = !s.Spotlight
 		s.Touch()
 	}
@@ -388,16 +361,7 @@ func (sh *Shell) Commands(e *screen.Env) {
 		s.Page = state.PageChats
 		a.SetMode(state.ListChats)
 		s.Req.FocusSearch = true
-		s.Panes.ListHidden = false
-		s.Touch()
-	}
-	if k.Command(CmdFocusComposer) && !busy {
-		s.Req.FocusComposer = true
-		s.Touch()
-	}
-	if k.Command(CmdJumpToBottom) {
-		s.Req.JumpToBottom = true
-		s.Touch()
+		sh.showList(true)
 	}
 	if k.Command(CmdChats) {
 		s.Page = state.PageChats
@@ -407,19 +371,6 @@ func (sh *Shell) Commands(e *screen.Env) {
 	if k.Command(CmdCalls) {
 		s.Page = state.PageCalls
 		s.Touch()
-	}
-	step := 0
-	if k.Command(CmdPrevChat) || k.Command(CmdPrevChatWA) {
-		step = -1
-	}
-	if k.Command(CmdNextChat) || k.Command(CmdNextChatWA) {
-		step = 1
-	}
-	if step == 0 {
-		step = fieldAltStep(k.Context())
-	}
-	if step != 0 {
-		sh.stepChat(a, step)
 	}
 	// ⌘1–9: the titlebar's tabs, as a browser's (Zap's own: upstream's
 	// opened the list's chats by place, which the tabs hold now)
@@ -440,6 +391,73 @@ func (sh *Shell) Commands(e *screen.Env) {
 			}
 		}
 	}
+	if k.Command(CmdNextAccount) && len(s.Accounts) > 1 && !busy && !s.AddingAccount {
+		s.SwitchAccount((s.Active + 1) % len(s.Accounts))
+	}
+	// Keep the View menu and keyboard routing in sync. Disabled shortcuts
+	// such as option-arrow are still available to the AI text fields.
+	showChats := s.Page != state.PageAI
+	for _, id := range [...]menu.ID{CmdToggleSidebar, CmdSplit, CmdUnsplit, CmdPrevPane, CmdNextPane, CmdPaneLeft, CmdPaneRight, CmdFloat, CmdSpaceColour,
+		CmdFocusComposer, CmdPrevChat, CmdNextChat, CmdPrevChatWA, CmdNextChatWA, CmdJumpToBottom, CmdArchive} {
+		sh.model.SetEnabled(id, showChats)
+	}
+	sh.model.SetChecked(CmdToggleSidebar, showChats && !sh.listHidden())
+}
+
+// chatCommands act on the visible conversation or its layout. While
+// editing AI access the chat behind the page must never receive them.
+func (sh *Shell) chatCommands(e *screen.Env, a *state.Account, busy bool) {
+	k, s := e.K, sh.S
+	sh.noChatPaste(e, a)
+	if k.Command(CmdToggleSidebar) {
+		sh.showList(sh.listHidden())
+	}
+	if k.Command(CmdSplit) {
+		sh.splitWithTab(a)
+	}
+	if k.Command(CmdUnsplit) {
+		a.CloseSplit()
+	}
+	switch {
+	case k.Command(CmdPrevPane):
+		sh.stepPane(a, -1, false)
+	case k.Command(CmdNextPane):
+		sh.stepPane(a, 1, false)
+	case k.Command(CmdPaneLeft):
+		sh.stepPane(a, -1, true)
+	case k.Command(CmdPaneRight):
+		sh.stepPane(a, 1, true)
+	}
+	if k.Command(CmdSpaceColour) || s.Req.SpaceColour {
+		s.Req.SpaceColour = false
+		sh.openTint(state.Space{Acct: a.Index, Folder: a.SpaceFolder})
+	}
+	if k.Command(CmdFloat) {
+		if ch, ok := a.OpenChatView(); ok {
+			s.FloatChat(a, ch.Ref())
+		}
+	}
+	if k.Command(CmdFocusComposer) && !busy {
+		s.Req.FocusComposer = true
+		s.Touch()
+	}
+	if k.Command(CmdJumpToBottom) {
+		s.Req.JumpToBottom = true
+		s.Touch()
+	}
+	step := 0
+	if k.Command(CmdPrevChat) || k.Command(CmdPrevChatWA) {
+		step = -1
+	}
+	if k.Command(CmdNextChat) || k.Command(CmdNextChatWA) {
+		step = 1
+	}
+	if step == 0 {
+		step = fieldAltStep(k.Context())
+	}
+	if step != 0 {
+		sh.stepChat(a, step)
+	}
 	if k.Command(CmdArchive) && !busy {
 		if c, ok := a.OpenChatView(); ok {
 			cmd := a.Cmd(abi.CommandTagSetArchived)
@@ -448,10 +466,6 @@ func (sh *Shell) Commands(e *screen.Env) {
 			a.OpenChat(0) // archiving closes the chat, as the chat menus do
 		}
 	}
-	if k.Command(CmdNextAccount) && len(s.Accounts) > 1 && !busy && !s.AddingAccount {
-		s.SwitchAccount((s.Active + 1) % len(s.Accounts))
-	}
-	sh.model.SetChecked(CmdToggleSidebar, !s.Panes.ListHidden)
 }
 
 // visible is the chat list's rows, including an empty filtered result. Only
@@ -482,6 +496,7 @@ func (sh *Shell) stepChat(a *state.Account, step int) {
 	}
 	sh.keepUnread(v[next])
 	a.OpenChat(v[next])
+	sh.S.Req.RevealOpen = true // stepping walks the list: it follows
 	// the chat the next step opens draws at once too
 	a.Prefetch(v[(next+step%len(v)+len(v))%len(v)])
 }
@@ -548,11 +563,16 @@ func fieldAltStep(c *ui.Context) int {
 	return 0
 }
 
-// closeTab is ⌘W. In the main window it closes the open chat: its tab, and
-// the next tab opens (state.CloseChatTab). With no chat open, or in another
-// window, it closes the window, as Close Window does.
+// closeTab is ⌘W. In the main window it leaves AI access or closes the
+// open chat and opens the next tab (state.CloseChatTab). With no chat
+// open, or in another window, it closes the window.
 func (sh *Shell) closeTab(e *screen.Env, a *state.Account, main bool) {
 	s := sh.S
+	if e.A == sh.a && main && s.Page == state.PageAI {
+		s.Page = state.PageChats
+		s.Touch()
+		return
+	}
 	if e.A == sh.a && main && s.Page == state.PageChats && a.Open != 0 {
 		for i, ref := range a.ChatTabs() {
 			if ref == a.Open {

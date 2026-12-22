@@ -110,6 +110,10 @@ func (c *Client) SendMessage(_ context.Context, _ types.JID, _ *waE2E.Message, i
 	return whatsmeow.SendResponse{ID: id, Timestamp: time.Now()}, nil
 }
 
+func (c *Client) SendWithoutBiz(ctx context.Context, chat types.JID, msg *waE2E.Message, id types.MessageID) (whatsmeow.SendResponse, error) {
+	return c.SendMessage(ctx, chat, msg, id)
+}
+
 func (c *Client) SendPeerMessage(context.Context, *waE2E.Message) (whatsmeow.SendResponse, error) {
 	return whatsmeow.SendResponse{}, nil
 }
@@ -225,5 +229,9 @@ func (c *Client) BuildPollVote(context.Context, *types.MessageInfo, []string) (*
 }
 
 func (c *Client) DecryptPollVote(context.Context, *events.Message) (*waE2E.PollVoteMessage, error) {
+	return nil, errOffline
+}
+
+func (c *Client) DecryptSecretEncryptedMessage(context.Context, *events.Message) (*waE2E.Message, error) {
 	return nil, errOffline
 }

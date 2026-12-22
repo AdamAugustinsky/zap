@@ -27,9 +27,9 @@ import (
 // Layout, in points (zf:src/ui/call.rs:21-33, :659, :864-869).
 const (
 	padPt       = 24   // between the window's edges and the content
-	controlPt   = 36   // a round control: Rex's extra-large capsule, as a circle
-	controlGap  = 16   // between the controls
-	answerGap   = 72   // between Decline and Accept
+	controlPt   = 36   // height of each call action
+	controlGap  = 8    // between the controls
+	answerGap   = 16   // keep the opposing actions apart
 	pickerPt    = 200  // a device picker's width
 	pickerRowPt = 52   // the pickers' row
 	previewPart = 0.24 // how much of the window our own camera's preview may take
@@ -344,7 +344,7 @@ func (w *Window) ringing(e *screen.Env, area screen.Rect) {
 	h, k := w.h, e.K
 	u := &h.call.u
 	a := h.account()
-	answerH := e.Pt(controlPt + 26)
+	answerH := e.Pt(controlPt)
 	at(e, screen.Rect{X: area.X, Y: area.Y, W: area.W, H: area.H - answerH}, ui.AxisY, "ringing")
 	below := e.Pt(18+6+10) + lineH(e, rexui.TextTitle1) + lineH(e, rexui.TextTitle3) // and a breath above the answers
 	if a != nil && u.HasGroup && !h.private() {
@@ -355,7 +355,7 @@ func (w *Window) ringing(e *screen.Env, area screen.Rect) {
 			}
 		}
 	}
-	size, top := avatarFit(e, area.H, area.H-answerH, below, 0.24, 160, 0.14)
+	size, top := avatarFit(e, area.H, area.H-answerH, below, 0.24, 160, 0.20)
 	spacer(e, top)
 	w.buf = h.appendName(w.buf[:0])
 	if h.link() {
@@ -404,38 +404,53 @@ func (w *Window) ringing(e *screen.Env, area screen.Rect) {
 	e.K.NextJustify(ui.JustifyCenter)
 	k.NextGap(answerGap)
 	k.BeginContainer(ui.AxisX, ui.CrossStart, "answer row", ui.Pct(1), ui.Pct(1), 0)
-	if w.answer(e, w.ic.hangup, i18n.T("Decline"), &recDanger) {
+	decline := callAction{w.ic.hangup, i18n.T("Decline"), dangerAction(e), true}
+	accept := callAction{w.ic.accept, i18n.T("Accept"), &recAccept, true}
+	if decline.button(e, true) {
 		h.decline()
 	}
-	if w.answer(e, w.ic.accept, i18n.T("Accept"), &recAccept) {
+	if accept.button(e, true) {
 		h.answer()
 	}
 	k.EndContainer()
 	e.C().Pop()
 }
 
-// answer is one of a ringing call's answers, its word under it.
-func (w *Window) answer(e *screen.Env, ic icon.ID, label string, v *rexui.ButtonRecipe) bool {
-	k := e.K
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisY, ui.CrossCenter, label, ui.Children(1), ui.Children(1), 0)
-	clicked := w.control(e, ic, label, v, true)
-	rexui.Label(k.Kit, label, rexui.LabelOpts{Style: rexui.TextSubheadline, Color: rexui.Of(theme.Label2)})
-	k.EndContainer()
-	return clicked
+// A call action keeps the same accessible name and command when its visible
+// label gives way to an icon in a small window.
+type callAction struct {
+	glyph   icon.ID
+	name    string
+	recipe  *rexui.ButtonRecipe
+	enabled bool
 }
 
-// control is one round control; one that does not apply yet still reads as
-// one (disabled).
-func (w *Window) control(e *screen.Env, ic icon.ID, name string, v *rexui.ButtonRecipe, enabled bool) bool {
+var darkDangerInk = solidRecipe(rexui.Of(theme.Red), rexui.OfRGBA(0x000000FF))
+
+// The danger fill is the palette's red. Pick the ink that reads on it now
+// that the action carries a text label as well as the hang-up symbol.
+func dangerAction(e *screen.Env) *rexui.ButtonRecipe {
+	if theme.Contrast(e.K.Theme().Colors[theme.Red], 0xFFFFFFFF) < 4.5 {
+		return &darkDangerInk
+	}
+	return &recDanger
+}
+
+func (a callAction) button(e *screen.Env, labelled bool) bool {
 	k := e.K
-	k.BeginDisabled(!enabled)
-	side := ui.Px(e.Pt(controlPt))
-	k.NextSize(side, side)
-	s := rexui.IconButton(k.Kit, ic, name, rexui.IconButtonOpts{Variant: rexui.IconBordered, Recipe: v, Size: theme.SizeXLarge})
-	rexui.Tooltip(k.Kit, s.ID, name)
+	k.BeginDisabled(!a.enabled)
+	h := ui.Px(e.Pt(controlPt))
+	var sig base.Signal
+	if labelled {
+		k.NextHeight(h)
+		sig = rexui.ButtonIcon(k.Kit, a.glyph, a.name, rexui.ButtonOpts{Recipe: a.recipe, Size: theme.SizeLarge})
+	} else {
+		k.NextSize(h, h)
+		sig = rexui.IconButton(k.Kit, a.glyph, a.name, rexui.IconButtonOpts{Variant: rexui.IconBordered, Recipe: a.recipe, Size: theme.SizeXLarge})
+		rexui.Tooltip(k.Kit, sig.ID, a.name)
+	}
 	k.EndDisabled()
-	return s.Clicked && enabled
+	return sig.Clicked && a.enabled
 }
 
 // live is a call that is up, coming up or just over, one to one
@@ -518,18 +533,8 @@ func (w *Window) bottom(e *screen.Env, area screen.Rect, over bool) float32 {
 	h := w.h
 	ctl := e.Pt(controlPt)
 	y := area.Y + area.H - ctl
-	if over {
-		// Over a picture the controls sit on a plate of the window's colour, so
-		// they read in either mode.
-		c := e.C()
-		pw, pad := 4*ctl+3*e.Pt(controlGap)+2*e.Pt(14), e.Pt(8)
-		theme.At(c, area.X+(area.W-pw)/2, y-pad, pw, ctl+2*pad)
-		c.NextBG(e.K.Theme().Colors[theme.TextBackground]&^0xFF | 0xE6)
-		c.NextRadius((ctl + 2*pad) / 2)
-		c.Box(base.Floating|ui.DrawBackground, "controls plate")
-	}
-	at(e, screen.Rect{X: area.X, Y: y, W: area.W, H: ctl}, ui.AxisX, "controls")
-	w.controls(e)
+	at(e, screen.Rect{X: area.X, Y: y, W: area.W, H: ctl}, ui.AxisY, "controls")
+	w.controls(e, area.W, over)
 	e.C().Pop()
 	top := y - e.Pt(20)
 	if w.devicesOpen && live(h.call.u.Phase) {
@@ -544,52 +549,91 @@ func (w *Window) bottom(e *screen.Env, area screen.Rect, over bool) float32 {
 
 // controls are Mute, the camera, the device pickers and Hang up
 // (zf:src/ui/call.rs:505).
-func (w *Window) controls(e *screen.Env) {
+func (w *Window) controls(e *screen.Env, width float32, over bool) {
 	h, k := w.h, e.K
 	u := &h.call.u
-	on := live(u.Phase)
-	conn := connected(u.Phase)
-	e.K.NextJustify(ui.JustifyCenter)
-	k.NextGap(controlGap)
-	k.BeginContainer(ui.AxisX, ui.CrossCenter, "control row", ui.Pct(1), ui.Pct(1), 0)
-	// The engine's own mute, which also tells the peer.
+	on, conn := live(u.Phase), connected(u.Phase)
+	const (
+		mic = iota
+		camera
+		devices
+		hangup
+	)
+	actions := [...]callAction{
+		mic:     {w.ic.mic, i18n.T("Mute"), &recSurface, conn},
+		devices: {w.ic.devices, i18n.T("Devices"), &recSurface, on},
+		hangup:  {w.ic.hangup, i18n.T("Hang up"), dangerAction(e), on},
+	}
 	if u.Muted {
-		if w.control(e, w.ic.micOff, i18n.T("Unmute"), &recInverse, conn) {
-			h.setMuted(false)
-		}
-	} else if w.control(e, w.ic.mic, i18n.T("Mute"), &recSurface, conn) {
-		h.setMuted(true)
+		actions[mic] = callAction{w.ic.micOff, i18n.T("Unmute"), &recInverse, conn}
 	}
-	// A group call takes video only when it began as a video call: the
-	// library refuses to turn a group's voice call into one.
-	if !u.HasGroup || u.Video {
-		switch {
-		case !u.Video:
-			if w.control(e, w.ic.video, i18n.T("Start video"), &recSurface, conn) {
-				h.setCamera(true)
-			}
-		case u.CameraOn:
-			if w.control(e, w.ic.video, i18n.T("Turn the camera off"), &recSurface, conn) {
-				h.setCamera(false)
-			}
-		default:
-			if w.control(e, w.ic.videoOff, i18n.T("Turn the camera on"), &recInverse, conn) {
-				h.setCamera(true)
-			}
-		}
+	// A group voice call cannot switch to video.
+	switch {
+	case u.Video && u.CameraOn:
+		actions[camera] = callAction{w.ic.video, i18n.T("Turn the camera off"), &recSurface, conn}
+	case u.Video:
+		actions[camera] = callAction{w.ic.videoOff, i18n.T("Turn the camera on"), &recInverse, conn}
+	case !u.HasGroup:
+		actions[camera] = callAction{w.ic.video, i18n.T("Start video"), &recSurface, conn}
 	}
-	v := &recSurface
 	if w.devicesOpen {
-		v = &recInverse
+		actions[devices].recipe = &recInverse
 	}
-	if w.control(e, w.ic.devices, i18n.T("Devices"), v, on) {
-		w.devicesOpen = !w.devicesOpen
-		if w.devicesOpen {
-			h.refreshDevices()
+
+	// Start with labelled buttons. Collapse familiar toggles first so Devices
+	// and Hang up stay named for as long as their translations fit.
+	th := k.Theme()
+	size := &th.Sizes[theme.SizeLarge]
+	var labelWidths [len(actions)]float32
+	var labelled [len(actions)]bool
+	used := -e.Pt(controlGap)
+	for i, a := range actions {
+		if a.name == "" {
+			continue
+		}
+		labelled[i] = true
+		glyph, _ := k.IconSize(a.glyph)
+		labelWidths[i] = ui.CeilText(k.TextWidth(size.Font.Font, a.name)) + glyph + th.Space.S4 + 2*size.PadX
+		used += labelWidths[i] + e.Pt(controlGap)
+	}
+	flags := ui.Flags(0)
+	if over {
+		// Only video needs a backing for the controls. The row sizes the
+		// plate to the translated buttons that actually appear.
+		e.C().NextBG(th.Colors[theme.TextBackground]&^0xFF | 0xE6)
+		e.C().NextRadius(e.Pt(18))
+		k.NextPadding(8, 0, 8, 0)
+		width -= e.Pt(16)
+		flags = ui.DrawBackground
+	}
+	for _, i := range [...]int{camera, mic, devices, hangup} {
+		if used <= width {
+			break
+		}
+		if labelled[i] {
+			labelled[i] = false
+			used -= labelWidths[i] - e.Pt(controlPt)
 		}
 	}
-	if w.control(e, w.ic.hangup, i18n.T("Hang up"), &recDanger, on) {
-		h.hangup()
+	k.NextGap(controlGap)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "control row", ui.Children(1), ui.Px(e.Pt(controlPt)), flags)
+	for i, a := range actions {
+		if a.name == "" || !a.button(e, labelled[i]) {
+			continue
+		}
+		switch i {
+		case mic:
+			h.setMuted(!u.Muted)
+		case camera:
+			h.setCamera(!u.Video || !u.CameraOn)
+		case devices:
+			w.devicesOpen = !w.devicesOpen
+			if w.devicesOpen {
+				h.refreshDevices()
+			}
+		case hangup:
+			h.hangup()
+		}
 	}
 	k.EndContainer()
 }

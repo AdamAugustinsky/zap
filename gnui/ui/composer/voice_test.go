@@ -244,6 +244,32 @@ func TestRecordingSendsAVoiceMessage(t *testing.T) {
 	}
 }
 
+func TestRecordingWaitsWhenOriginalIsRevoked(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	m := textMsg("m1", ada, false, 100, "Original text")
+	r.messages(ada, m)
+	r.s.Panes.Reply.Add(m.ID)
+	r.Frames(2)
+	r.Play(widgettest.Click(ui.RoleButton, micName), widgettest.Idle(2))
+	r.mic.el = 2 * time.Second
+	m.Chat = []byte(ada)
+	m.Content = abi.Content{Tag: abi.ContentTagRevoked}
+	r.f.Emit(ev(abi.EventTagMessageUpdated, func(e *abi.Event) { e.MessageUpdated.Message = m }))
+	r.Frames(2)
+	r.Play(widgettest.Click(ui.RoleButton, "Send"), widgettest.Idle(2))
+	r.awaitPreparation("recording was not kept", func() bool { return r.scr.voice.unsentHere(r.scr) })
+	r.Play(widgettest.Click(ui.RoleButton, "Send"), widgettest.Idle(2))
+	if len(r.sent(abi.CommandTagSendVoice)) != 0 || r.hasText("Original text") {
+		t.Fatal("retry sent the recording or showed the revoked text")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Cancel reply (Esc)"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleButton, "Send"), widgettest.Idle(2))
+	if c := r.waitVoice(); c.SendVoice.HasQuoting {
+		t.Fatal("recording still quoted the original after explicit cancellation")
+	}
+}
+
 // Enter sends a recording, and a recording still being read goes once it
 // is.
 func TestEnterSendsTheRecording(t *testing.T) {

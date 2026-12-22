@@ -117,6 +117,14 @@ func (v *Conversation) Gen() uint32 { return v.gen }
 // Content and paging changes still advance Gen independently.
 func (v *Conversation) OrderGen() uint32 { return v.orderGen }
 
+// AppendedSince reports whether the order has only gained a suffix since
+// this conversation had n rows at OrderGen gen. Each insertion advances
+// orderGen once. A reorder, removal or slot reset also advances it, without
+// adding a row, so even a removal followed by several inserts is detected.
+func (v *Conversation) AppendedSince(n int, gen uint32) bool {
+	return v.Len() > n && v.orderGen-gen == uint32(v.Len()-n)
+}
+
 // Complete reports whether the archive holds no messages older than the
 // first loaded one (the transcript stops asking for more).
 func (v *Conversation) Complete() bool { return v.complete }
@@ -178,6 +186,9 @@ func (v *Conversation) FetchingPhone() (on, explicit bool) { return v.fetchingPh
 
 // SetFetchingPhone marks a FetchOlder sent (Account.FetchOlder does).
 func (v *Conversation) SetFetchingPhone(on, explicit bool) {
+	if on && !v.fetchingPhone {
+		v.phoneDelivered = false
+	}
 	v.fetchingPhone, v.phoneExplicit = on, explicit
 	v.gen++
 }
@@ -196,6 +207,12 @@ func (v *Conversation) PhoneRefused() {
 // back-off's exponent, at most 7).
 func (v *Conversation) PhoneMisses() int { return int(v.phoneMisses) }
 
+// CanRetryHistory reports a missed transcript request with no local page
+// left to try first. Poll refreshes and the end of history are not misses.
+func (v *Conversation) CanRetryHistory() bool {
+	return v.phoneMisses > 0 && !v.phoneExhausted && !v.fetchingPhone && !v.loadingOlder && v.complete
+}
+
 // PhoneAnswered is when the phone last answered, in Unix nanoseconds (0:
 // never).
 func (v *Conversation) PhoneAnswered() int64 { return v.phoneAnswered }
@@ -206,15 +223,22 @@ func (v *Conversation) messages(m *abi.EventMessages) {
 		v.wasEmpty = len(v.recs) == 0
 	}
 	v.batch, v.streaming = m.Batch, !m.Last
-	if m.Older && len(m.Messages) > 0 {
-		v.phoneDelivered = true
-	}
-	added := false
+	before := v.Len()
+	needsSort := false
 	for i := range m.Messages {
-		added = v.upsert(&m.Messages[i]) || added
+		if v.upsert(&m.Messages[i]) {
+			needsSort = true
+		}
 	}
-	if added {
+	if needsSort {
 		v.sort()
+	}
+	if v.Len() > before && (m.Older || before == 0) {
+		// A late reply can arrive as a local page after the timeout.
+		v.phoneMisses = 0
+		if v.fetchingPhone {
+			v.phoneDelivered = true
+		}
 	}
 	if m.Last {
 		if m.Older {
@@ -237,6 +261,14 @@ func (v *Conversation) olderFetched(e *abi.EventOlderFetched, now int64) {
 		v.complete = false
 		return
 	}
+	// A request for the phone starts at the archive boundary. Keep it
+	// there on a timeout, or use the local page's actual Complete flag
+	// when an answer came. A reload around an arbitrary message can
+	// still leave a gap, so check the archive again in that case.
+	if !v.fetchingPhone {
+		v.complete = false
+		return
+	}
 	v.fetchingPhone, v.phoneExplicit = false, false
 	v.phoneExhausted = !e.More
 	v.phoneAnswered = now
@@ -246,11 +278,10 @@ func (v *Conversation) olderFetched(e *abi.EventOlderFetched, now int64) {
 		v.phoneMisses = min(v.phoneMisses+1, 7)
 	}
 	v.phoneDelivered = false
-	v.complete = false
 }
 
-// upsert applies one message; it reports whether the order may have changed
-// (a new row).
+// upsert applies one message and reports whether the batch needs a sort.
+// A changed ordering key or an inversion at the tail can disturb the order.
 func (v *Conversation) upsert(m *abi.Message) bool {
 	if len(m.ID) == 0 {
 		return false
@@ -346,13 +377,20 @@ func (v *Conversation) upsert(m *abi.Message) bool {
 	if len(v.recs) == cap(v.recs) { // doubled with what is free before, as the arena (arena.reserve)
 		v.regrow(v.head, max(len(v.recs)-v.head, 64))
 	}
+	row = len(v.recs)
 	v.recs = append(v.recs, r)
 	v.orderGen++
-	v.idx.add(m.ID, uint32(v.head+len(v.recs)-1))
+	v.idx.add(m.ID, uint32(v.head+row))
 	if v.a.wasteful() {
 		v.compact()
 	}
-	return true
+	if row > 0 && compareMsg(v.recs[row-1], r) > 0 {
+		return true
+	}
+	if v.sorted == row { // in order up to here: the next older page goes before them all (sort)
+		v.sorted++
+	}
+	return false
 }
 
 func (v *Conversation) content(r *msgRec, raw Str, c *abi.Content) {

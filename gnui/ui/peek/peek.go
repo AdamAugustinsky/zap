@@ -15,7 +15,6 @@ import (
 	"gonativeui/ui"
 	"gonativeui/widget/base"
 
-	"zapfast/abi"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
@@ -51,6 +50,7 @@ type Screen struct {
 // view is a peek's panel: the head, the messages, the line to answer in.
 // The overlay and the floating window (Window) each have one.
 type view struct {
+	rows   chatview.Rows
 	reply  ui.TextBuffer
 	scroll base.ScrollState
 	age    int // frames since it opened: the field's focus, the scroll to the end
@@ -146,12 +146,10 @@ func (s *Screen) Build(e *screen.Env) {
 	c.NextOpacity(min(t*4, 1))
 	theme.At(c, fx, fy, fw, fh)
 	c.NextBG(r.Colors[theme.Raised] | 0xFF)
-	c.NextRadius(e.Pt(theme.WindowRadius))
-	c.NextBorder(r.Colors[theme.Separator], r.Lines.Hairline)
-	c.NextShadow(ui.Shadow{OffY: e.Pt(16), Sigma: e.Pt(32), Color: 0x00000048})
+	lift := rexui.NextSurface(e.K.Kit, e.Pt(theme.WindowRadius), theme.LiftDialog)
 	c.NextRole(ui.RoleDialog)
 	c.NextSemName(i18n.Format(i18n.T("Peek: {chat}"), "{chat}", model.S(chatview.Title(a, ch))))
-	c.Push(c.Box(base.Floating|ui.DrawBackground|ui.DrawBorder|ui.Clickable|ui.Clip, "peek"))
+	c.Push(c.Box(base.Floating|ui.DrawBackground|lift|ui.Clickable|ui.Clip, "peek"))
 	// the content keeps the landed size while the panel grows round it (the
 	// motion rules' rule 4: never animate what reflows text), and shows as
 	// it nears its place
@@ -288,10 +286,8 @@ func (v *view) round(e *screen.Env, id icon.ID, label string, d float32) bool {
 	r := k.Theme()
 	c.NextSize(ui.Px(d), ui.Px(d))
 	c.NextBG(r.Colors[theme.Raised] | 0xFF)
-	c.NextRadius(d / 2)
-	c.NextBorder(r.Colors[theme.Separator], r.Lines.Hairline)
-	c.NextShadow(ui.Shadow{OffY: e.Pt(2), Sigma: e.Pt(6), Color: 0x00000026})
-	c.Push(c.Box(ui.DrawBackground|ui.DrawBorder, c.Fmt().Str("peek side ").Str(label).String()))
+	lift := rexui.NextSurface(k.Kit, d/2, theme.LiftToast)
+	c.Push(c.Box(ui.DrawBackground|lift, c.Fmt().Str("peek side ").Str(label).String()))
 	k.NextSize(ui.Px(d), ui.Px(d))
 	hit := rexui.IconButton(k.Kit, id, label, rexui.IconButtonOpts{Variant: rexui.IconBorderless}).Clicked
 	c.Pop()
@@ -427,7 +423,6 @@ func (v *view) headLine(e *screen.Env) {
 func (v *view) messages(e *screen.Env, a *state.Account, ch model.Chat, pw float32) {
 	k := e.K
 	c := k.Context()
-	r := k.Theme()
 	cv := a.Model.Conversation(ch.ID())
 	k.NextHeight(ui.Grow(1)) // what the head and the reply leave
 	k.NextWidth(ui.Pct(1))
@@ -441,21 +436,7 @@ func (v *view) messages(e *screen.Env, a *state.Account, ch model.Chat, pw float
 		rexui.Label(k.Kit, i18n.T("Loading…"), rexui.LabelOpts{Color: rexui.Of(theme.Label2)})
 	} else {
 		maxW := (pw - 2*e.Pt(theme.Space3)) * 0.8
-		first := max(cv.Len()-shown, 0)
-		var prev model.Message
-		for i := first; i < cv.Len(); i++ {
-			m := cv.At(i)
-			if m.Kind() == abi.ContentTagCall {
-				continue
-			}
-			run := i > first && prev.FromMe() == m.FromMe() && string(prev.Sender()) == string(m.Sender())
-			if !run && i > first {
-				c.NextSize(ui.Px(1), ui.Px(e.Pt(max(ztheme.T.RunGap-ztheme.T.RowGap, 0))))
-				c.Box(0, c.Fmt().Str("gap ").Int(i).String())
-			}
-			chatview.Bubble(e, a, ch, m, i, !run, maxW, r)
-			prev = m
-		}
+		v.rows.Build(e, a, ch, cv, shown, maxW)
 	}
 	c.Pop()
 	k.CloseScrollContent(&sv)
@@ -511,6 +492,7 @@ func canSend(ch model.Chat) bool { return !ch.ReadOnly() }
 func (v *view) reset() {
 	v.reply.SetString("")
 	v.scroll = base.ScrollState{}
+	v.rows = chatview.Rows{}
 	v.age, v.count, v.asked = 0, 0, 0
 	v.key = state.Peek{}
 }

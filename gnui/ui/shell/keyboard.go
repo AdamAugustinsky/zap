@@ -58,7 +58,7 @@ func (sh *Shell) keys(e *screen.Env) {
 	c := e.C()
 	a := s.Acct()
 	in := c.Input()
-	if a == nil || s.Lock.Locked || c.TextFieldFocused() || c.ModalOpen() || s.Dialog.Open() || s.Panes.Picker != state.PickerNone || s.AccountMenu || s.Spotlight || s.Peek.Open() {
+	if a == nil || s.Page == state.PageAI || s.Lock.Locked || c.TextFieldFocused() || c.ModalOpen() || s.Dialog.Open() || s.Panes.Picker != state.PickerNone || s.AccountMenu || s.Spotlight || s.Peek.Open() {
 		kb.held, kb.codes, kb.chord = kb.held[:0], kb.codes[:0], false
 		return
 	}

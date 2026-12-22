@@ -15,6 +15,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/aiaccess"
 	"zapfast/ui/screen"
 )
 
@@ -38,7 +39,7 @@ type icons struct {
 	pencil                                            icon.ID
 	message, person, copy, bell, bellOff, pin, pinOff icon.ID
 	archive, unarchive, photo, video, play, doc, link icon.ID
-	refresh                                           icon.ID
+	refresh, sparkles                                 icon.ID
 }
 
 // Screen is the info pane.
@@ -77,6 +78,7 @@ type Screen struct {
 	sel      ui.SelectionScope
 	contact  contactEdit
 	rename   renameEdit
+	editor   aiaccess.Editor
 	resizing bool
 	width    float32
 	viewGen  uint32 // state.Gen the media tab was last changed at
@@ -118,6 +120,7 @@ func (s *Screen) Init(e *screen.Env) error {
 		{&ic.archive, icon.Lucide("archive").Size(13)}, {&ic.unarchive, icon.Lucide("archive-restore").Size(13)},
 		{&ic.photo, icon.Lucide("image").Size(22)}, {&ic.video, icon.Lucide("video").Size(22)}, {&ic.play, icon.Lucide("play").Filled().Size(14)},
 		{&ic.doc, icon.Lucide("file-text").Size(20)}, {&ic.link, icon.Lucide("link").Size(20)}, {&ic.refresh, icon.Lucide("rotate-cw").Size(13)},
+		{&ic.sparkles, icon.Lucide("sparkles").Size(theme.SmallIconPt)},
 	} {
 		*it.dst = k.AddIcon(it.spec)
 	}
@@ -126,6 +129,8 @@ func (s *Screen) Init(e *screen.Env) error {
 	e.S.Listen(s, abi.EventTagChatShared, abi.EventTagChatSharedChanged, abi.EventTagGroupSaving, abi.EventTagChatUpdated, abi.EventTagChats)
 	s.contact.first.Max, s.contact.last.Max = 256, 256
 	s.rename.name.Max = maxName * 4
+	s.editor.Inspector = true
+	s.editor.Init(e)
 	return nil
 }
 
@@ -164,7 +169,7 @@ func (s *Screen) Event(a *state.Account, ev *abi.Event) {
 		// what the panel lists changed: ask again, one request at a time
 		if s.sh.pending {
 			s.sh.stale = true
-		} else if s.valid && s.allowed(a) {
+		} else if s.valid && s.env.S.Panes.InfoView != state.InfoAI && s.allowed(a) {
 			s.request(a)
 		} else {
 			s.sh.stale = true
@@ -275,6 +280,13 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 		return false
 	}
 	jid := p.Info.At(0)
+	if p.InfoView == state.InfoAI && (a.Open == 0 || a.Model.Chats.Find(jid) != a.Open) {
+		// A different split pane took focus. Never rebind the permission
+		// switches to that pane without the user opening its own controls.
+		p.SetInfo(nil)
+		e.S.Touch()
+		return false
+	}
 	fresh := !s.valid || a.Index != s.acct || !bytes.Equal(jid, s.jid[:s.jidN]) || a.Open != s.owner
 	if fresh {
 		if len(jid) > jidMax || !shows(a, jid) {
@@ -296,14 +308,11 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 	}
 	// the strings, when the model moved
 	st := a.Model
-	var gen uint32
-	if s.v.hasChat || st.Chats.Find(jid) != 0 {
-		if ref := st.Chats.Find(jid); ref != 0 {
-			gen = st.Chats.At(ref).Gen()
-		}
-	}
+	ch, hasChat := st.Chats.Get(st.Chats.Find(jid))
+	changedChat := hasChat != s.v.hasChat || hasChat && ch.Gen() != s.v.chatGen
 	_, nowOK := presenceOf(st, jid)
-	if !s.v.ok || fresh || gen != s.v.chatGen || s.v.hasChat != (st.Chats.Find(jid) != 0) ||
+	if !s.v.ok || fresh || changedChat || s.v.lang != i18n.Current() ||
+		(s.v.group && s.v.memberChatsGen != st.Chats.Gen()) ||
 		st.Contacts.Gen() != s.v.contactGen || st.Me.Gen() != s.v.meGen || nowOK != s.v.presence.ok {
 		s.v.load(a, jid, s.now())
 	}
@@ -311,7 +320,7 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 	if fresh {
 		a.FetchAvatar(jid, true)
 	}
-	if s.allowed(a) {
+	if p.InfoView != state.InfoAI && s.allowed(a) {
 		if !s.sh.asked || (s.sh.stale && !s.sh.pending) {
 			s.request(a)
 		}
@@ -358,10 +367,8 @@ func (s *Screen) closePanel(e *screen.Env) {
 // Build builds the pane at r.
 func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	a := e.Acct()
-	if a == nil || !s.sync(e, a) {
-		return
-	}
-	if !a.Model.Linked() {
+	if a == nil || !s.sync(e, a) || !a.Model.Linked() {
+		s.editor.Leave()
 		return
 	}
 	s.hdr = header{}
@@ -370,13 +377,18 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	k := e.K
 	k.NextGap(0)
 	k.BeginContainer(ui.AxisY, ui.CrossStart, "info", ui.Px(r.W), ui.Px(r.H), 0)
-	media := e.S.Panes.InfoView != state.InfoOverview && s.mediaAllowed(a)
-	if e.S.Panes.InfoView != state.InfoOverview && !media {
-		e.S.Panes.InfoView = state.InfoOverview // a locked chat's media is never drawn
+	view := e.S.Panes.InfoView
+	editing := view == state.InfoAI && s.v.hasChat && s.v.ref == a.Open && a.AITarget(s.v.ref)
+	if !editing {
+		s.editor.Leave()
 	}
-	if media {
+	switch {
+	case editing:
+		s.aiDetail(e, a, r)
+	case view != state.InfoOverview && view != state.InfoAI && s.mediaAllowed(a):
 		s.mediaView(e, a, r)
-	} else {
+	default:
+		e.S.Panes.InfoView = state.InfoOverview
 		s.overview(e, a, r)
 	}
 	k.EndContainer()
@@ -391,7 +403,7 @@ func (s *Screen) mediaAllowed(a *state.Account) bool { return s.allowed(a) }
 // Escape falls to the shell, which closes the panel.
 func (s *Screen) keys(e *screen.Env) {
 	c := e.C()
-	if e.S.Panes.InfoView == state.InfoOverview || c.ModalOpen() || c.TextFieldFocused() {
+	if e.S.Panes.InfoView == state.InfoOverview || e.S.Panes.InfoView == state.InfoAI || c.ModalOpen() || c.TextFieldFocused() {
 		return
 	}
 	if c.TakeKey(ui.KeyEscape, 0) {

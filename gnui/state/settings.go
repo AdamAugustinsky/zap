@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"zapfast/agent"
 	"zapfast/lockhash"
 )
 
@@ -170,7 +171,7 @@ type EmojiCount struct {
 }
 
 // SettingsVersion is the settings file's format (zf:src/settings.rs:620).
-const SettingsVersion = 1
+const SettingsVersion = 2
 
 // Settings are the process-wide settings (zf:src/settings.rs:413).
 type Settings struct {
@@ -180,7 +181,7 @@ type Settings struct {
 	InterfaceLanguage []byte // a locale's code ("de"), "" for the system's
 	CustomTheme       []byte // a theme file's name, "" for none
 	Zoom              float32
-	SidebarWidth      float32 // points
+	SidebarWidth      float32 // points, zero follows the window width
 	SearchPaneWidth   float32
 	InfoPaneWidth     float32
 	EnterSends        bool
@@ -214,6 +215,12 @@ type Settings struct {
 	HasWindowPos      bool
 	WindowMaximized   bool
 	StartAtLogin      bool // Settings → Open at login: the system's, not saved here
+	// AIAccess opens the door for AI agents (ai.go): off, no chat's grant
+	// counts. AICap is how many replies an hour an agent may send to one
+	// chat on its own (0: agent.DefaultCap); AIRunner the agent a chat wakes.
+	AIAccess bool
+	AICap    int
+	AIRunner agent.Runner
 
 	CustomTitlebar   bool   // Windows and Linux only upstream; kept for the file
 	CustomThemeCache []byte // the custom theme's palette, as the file holds it (raw JSON)
@@ -234,7 +241,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Version: SettingsVersion, Theme: ThemeDark, Font: FontSystem, Zoom: 1,
-		SidebarWidth: 300, SearchPaneWidth: 380, InfoPaneWidth: 380,
+		SearchPaneWidth: 380, InfoPaneWidth: 380,
 		EnterSends: true, ShowWallpaper: true, Transparency: true,
 		KeepRunning: true, Notifications: true, NotificationText: true,
 		MessageSound: SoundChoice{Sound: SoundReceive}, MentionSound: SoundChoice{Sound: SoundAlert},
@@ -289,6 +296,8 @@ type AccountSettings struct {
 	SpaceTintLock  bool      // its colours move together (SpaceTheme.Lock)
 	// Boosts are the chats' boosts (boosts.go), by JID.
 	Boosts map[string]ChatBoost
+	// AI are the chats AI agents may use (ai.go), by JID.
+	AI map[string]agent.Grant
 }
 
 // DefaultAccountSettings are upstream's defaults (zf:src/settings.rs:852).

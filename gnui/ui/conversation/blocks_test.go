@@ -94,7 +94,12 @@ func TestBlocksAndTheirText(t *testing.T) {
 	r.Frames(3)
 
 	// a photo with no caption: the footer over its corner, Message info on ours
-	photo := r.node(ui.RoleButton, "Download photo").Bounds
+	// The taller window can also build the preceding incoming photo.
+	photos := r.all(ui.RoleButton, "Download photo")
+	if len(photos) == 0 {
+		t.Fatal("missing download button on the outgoing photo")
+	}
+	photo := photos[len(photos)-1].Bounds
 	info := r.all(ui.RoleButton, "Message info")
 	if len(info) != 1 || !inside(info[0].Bounds, photo) || !inside(photo, r.node(ui.RoleGroup, bubble("You", base0+60)).Bounds) {
 		t.Fatalf("Message info %v not over the photo %v in its bubble", info, photo)

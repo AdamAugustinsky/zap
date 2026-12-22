@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gonativeui/app/selfupdate"
 	"gonativeui/ui"
@@ -39,7 +40,7 @@ func TestUnsupportedWording(t *testing.T) {
 		{selfupdate.ErrReadOnly, "/x/zapfast", "Move the app to Applications, then open it to update."},
 		{selfupdate.ErrDevBundle, "/x/zapfast", "This app bundle is not a release of this app."},
 		{selfupdate.ErrNotWritable, "/x/zapfast", "Zap cannot replace itself here. Move it to a folder you can write to, such as Applications, or use the download page."},
-		{errDevSigned, "/Applications/Zap.app/Contents/MacOS/zapfast", "This copy of Zap was built on this Mac, so it updates by being rebuilt, not from a release."},
+		{errDevSigned, "/Applications/Zap.app/Contents/MacOS/zapfast", whyDevSigned},
 		{selfupdate.ErrNotSigned, "/x/zapfast", "This copy of Zap has no publisher signature, so an update cannot be checked against it. Use the download page."},
 		{selfupdate.ErrUnsupported, "/x/zapfast", "Use the download page for this operating system or architecture."},
 		{errors.New("selfupdate: no bundle"), "/x/zapfast", "Cannot inspect this installation: no bundle"},
@@ -122,6 +123,64 @@ func TestRestartInstallsAndQuits(t *testing.T) {
 	}
 }
 
+// The titlebar can complete the entire update before Settings ever opens.
+func TestTitlebarUpdateBeforeOpeningSettings(t *testing.T) {
+	quit := make(chan struct{})
+	old := quitApp
+	quitApp = func() { close(quit) }
+	t.Cleanup(func() { quitApp = old })
+
+	f, pub := makeFeed(t, "0.21.0", []byte("the update"))
+	self := &fakeSelf{}
+	u := New().Updates()
+	u.SetSystem(self)
+	u.SetFeed(NewFeed(f.dir))
+	u.SetKey(pub)
+	u.SetDir(t.TempDir())
+	s := state.New()
+	available, ready := make(chan struct{}, 2), make(chan struct{}, 1)
+	s.Wake = func() {
+		sn := u.Snapshot()
+		switch {
+		case sn.State == DownloadIdle && sn.SupportKnown && sn.Release.Version != "":
+			available <- struct{}{} // the support probe and the check may both wake us
+		case sn.State == DownloadReady:
+			ready <- struct{}{}
+		}
+	}
+	u.Attach(s)
+	u.CheckIfDue(&s.Settings)
+	wait := func(ch <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for %s: %+v", what, u.Snapshot())
+		}
+	}
+	wait(available, "the release")
+	download := u.Pill()
+	if download.Press == nil {
+		t.Fatal("titlebar offered no download")
+	}
+	download.Press()
+	wait(ready, "the main window to wake after verification")
+	restart := u.Pill()
+	if restart.Press == nil || restart.Label != "Restart to update" {
+		t.Fatalf("expected a separate restart action, got %q", restart.Label)
+	}
+	select {
+	case <-quit:
+		t.Fatal("quit before the restart press")
+	default:
+	}
+	restart.Press()
+	wait(quit, "the quit")
+	if got := strings.Join(self.log(), " "); !strings.HasSuffix(got, "prepare install") {
+		t.Errorf("quit without handing off to the helper: %s", got)
+	}
+}
+
 // UP-004: a download that no longer is the verified one never reaches Prepare,
 // and the app does not quit.
 func TestTamperedDownloadNeverReachesPrepare(t *testing.T) {
@@ -173,14 +232,41 @@ func TestInstallRefusals(t *testing.T) {
 }
 
 // UP-006: a copy that cannot update itself offers no Restart, says why, and
-// links to the download page.
+// offers the official installer even when the feed links elsewhere.
 func TestUnsupportedCopyOffersTheDownloadPage(t *testing.T) {
 	self := &fakeSelf{supported: selfupdate.ErrTranslocated}
 	r, _, _ := installRig(t, self)
 	r.click(ui.RoleButton, "Check now")
 	r.wait("the explanation", func() bool { return r.text("Move the app to Applications, then open it to update.") })
-	if r.has(ui.RoleButton, "Download update") || !r.has(ui.RoleLink, "Download from GitHub") {
+	if r.has(ui.RoleButton, "Download update") || r.has(ui.RoleButton, "Restart to update") {
 		t.Error("an unsupported copy is offered the update")
+	}
+	r.click(ui.RoleButton, "Download from GitHub")
+	sh := r.s.Shell.(*fakeShell)
+	r.wait("the manual installer", func() bool { return len(sh.all()) > 0 })
+	if got := sh.all(); len(got) != 1 || got[0] != "https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" {
+		t.Errorf("opened %v instead of the official installer", got)
+	}
+}
+
+func TestUpdateOptionsReplaceSettingsSearch(t *testing.T) {
+	for _, width := range []int{480, 760} {
+		t.Run(itoa(width), func(t *testing.T) {
+			f, _ := makeFeed(t, "0.21.0", []byte("unused"))
+			r := newRig(t, width, 360, func(s *state.State, _ *fake.Core, scr *Screen) {
+				scr.up.SetSystem(&fakeSelf{supported: errDevSigned})
+				scr.up.SetFeed(NewFeed(f.dir))
+				scr.query.SetString("Message sound")
+			})
+			connect(r)
+			r.wait("the manual update", func() bool { return r.scr.up.Pill().Press != nil })
+			r.scr.up.Pill().Press()
+			r.Frames(4)
+			download := r.Must(ui.RoleButton, "Download from GitHub")
+			if r.text("Message sound") || r.text("Download updates automatically") || !r.text(whyDevSigned) || download.Bounds[3] > 360 {
+				t.Fatalf("the instructions and manual download must be in view, button at %v", download.Bounds)
+			}
+		})
 	}
 }
 

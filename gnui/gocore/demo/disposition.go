@@ -31,6 +31,7 @@ var (
 	answers = []abi.CommandTag{
 		abi.CommandTagLoadChat,
 		abi.CommandTagSendText,
+		abi.CommandTagSendContact,
 		abi.CommandTagSendLocation,
 		abi.CommandTagSendImage,
 		abi.CommandTagSendVoice,
@@ -81,6 +82,7 @@ var (
 		abi.CommandTagSetOnline,
 		abi.CommandTagResumed,
 		abi.CommandTagSetHistoryPrefetch,
+		abi.CommandTagWatchHistory,
 		abi.CommandTagCancelCall,
 		// Upstream sends the played receipt and files nothing.
 		abi.CommandTagMarkPlayed,

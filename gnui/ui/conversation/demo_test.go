@@ -234,7 +234,7 @@ func TestDemoTranscriptShowsItsContent(t *testing.T) {
 	r.Frames(4)
 	r.Play(widgettest.Key(ui.KeyHome, 0), widgettest.Idle(8))
 	need(ui.RoleLabel, "Notes on the Analytical Engine.pdf")
-	need(ui.RoleLabel, "1 page · 825 B")
+	need(ui.RoleLabel, "PDF · 825 B · 1 page")
 	need(ui.RoleLabel, "bernoulli.csv")
 	need(ui.RoleLink, "Analytical engine - Wikipedia")
 	need(ui.RoleLabel, "en.wikipedia.org")

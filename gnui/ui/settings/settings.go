@@ -15,6 +15,7 @@ import (
 	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -32,7 +33,11 @@ type Screen struct {
 	titleLoc  i18n.Locale // the language the window's title is in
 	listening bool
 
-	scroll base.ScrollState
+	scroll        base.ScrollState
+	sections      rexui.SidebarState
+	sectionItems  [numSections + 1]rexui.SidebarItem
+	sectionGlyphs [numSections + 1]rexui.Glyph
+	resetScroll   bool
 
 	// The search: the field's buffer, what it was folded for, and the line
 	// shown when nothing matches.
@@ -74,9 +79,7 @@ type Screen struct {
 	async  async
 	login  loginState
 
-	privOpts        []string
-	updKey          ui.Key
-	scrollToUpdates bool
+	privOpts []string
 
 	innerPx float32 // the width inside a row's padding
 	built   bool
@@ -92,8 +95,7 @@ func New() *Screen {
 	return s
 }
 
-// Updates is the updater, for the main window's "ZapFast X is available"
-// banner and the daily check (TODO(shell): the banner and the schedule).
+// Updates is shared between the titlebar and Settings.
 func (s *Screen) Updates() *Updates { return s.up }
 
 // quitApp quits the app through its normal path (⌘Q's: the quit policy, then
@@ -108,7 +110,7 @@ func (s *Screen) Config(st *state.State) app.WindowConfig {
 	return cfg
 }
 
-const toolbarStyle = theme.ToolbarRex
+const toolbarStyle = theme.ToolbarUnified
 
 // setWindowTitle titles a window; tests replace it.
 var setWindowTitle = (*app.Win).SetTitle
@@ -137,6 +139,15 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.icons.minus = e.K.AddIcon(icon.Lucide("minus").Size(pt))
 	s.icons.play = e.K.AddIcon(icon.Lucide("play").Filled().Size(pt))
 	s.icons.pencil = e.K.AddIcon(icon.Lucide("pencil").Size(pt))
+	for i, name := range [numSections + 1]string{
+		0: "layout-grid", secAppearance + 1: "palette", secChats + 1: "message-circle",
+		secNotifications + 1: "bell", secPrivacy + 1: "shield",
+		secSystem + 1: "settings", secUpdates + 1: "download", secAccount + 1: "user",
+		secFiles + 1: "folder", secAbout + 1: "info",
+	} {
+		s.sectionGlyphs[i] = rexui.Sym(e.K.AddIcon(ztheme.SidebarIcon(name)))
+	}
+	s.sections.Sel = 1          // All settings
 	for _, in := range s.acct { // the window measures the cache each time it opens
 		in.storageAsked = false
 	}
@@ -150,8 +161,7 @@ func (s *Screen) Init(e *screen.Env) error {
 		s.listen(e)
 	}
 	s.themes.scan(s.wake)
-	s.up.attach(e.S)
-	s.up.SetQuit(func() { quitApp() })
+	s.up.Attach(e.S)
 	return nil
 }
 
@@ -182,19 +192,38 @@ func (s *Screen) Build(e *screen.Env) {
 	}
 	W, H := float32(w), float32(h)
 	r := e.K.Theme()
-	s.refresh(e)
+	var side float32
+	if W >= e.Pt(656) {
+		side = e.Pt(168)
+	}
+	s.refresh(e, side > 0)
 	s.poll(e)
 	s.up.CheckIfDue(&e.S.Settings)
 	if a := e.Acct(); a != nil {
 		s.ask(e, a)
 	}
 	e.Begin(screen.Rect{W: W, H: H}, "Settings")
-	c.NextBG(r.Colors[theme.ControlBackground])
 	theme.At(c, 0, 0, W, H)
-	c.Push(c.Box(base.Floating|ui.DrawBackground, "window"))
+	c.Push(c.Box(base.Floating, "window"))
 	tbH := theme.Snap(r.Window.Toolbars[toolbarStyle].Height)
-	s.mainPage(e, W, H, tbH)
-	s.toolbar(e, tbH)
+	k := e.K.Kit
+	k.NextGap(0)
+	k.BeginContainer(ui.AxisX, ui.CrossStart, "settings panes", ui.Px(W), ui.Px(H), 0)
+	filter := secID(numSections)
+	if side > 0 {
+		filter = s.categories(e, side, H, tbH)
+		W -= side
+	} else if s.sections.Sel == uint32(secUpdates)+2 && s.query.Len() > 0 {
+		filter = secUpdates // the titlebar's compact shortcut, until the query is edited
+	}
+	// Keep the sidebar clear for its native material. The opaque form
+	// background belongs to the scroll view's parent, behind its controls.
+	c.NextBG(r.Colors[theme.ControlBackground])
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "form pane", ui.Px(W), ui.Px(H), ui.DrawBackground)
+	s.mainPage(e, W, H, tbH, filter)
+	k.EndContainer()
+	k.EndContainer()
+	s.toolbar(e, side)
 	c.Pop()
 	e.End()
 	s.keys(e)
@@ -211,7 +240,7 @@ func (s *Screen) Closed(e *screen.Env) {
 }
 
 // refresh readies what depends on the language and the search.
-func (s *Screen) refresh(e *screen.Env) {
+func (s *Screen) refresh(e *screen.Env, hasSidebar bool) {
 	s.tx.ensure(i18n.Current())
 	s.retitle()
 	if !s.seeded {
@@ -223,13 +252,28 @@ func (s *Screen) refresh(e *screen.Env) {
 		e.S.Req.FindSettings = false
 		e.C().SetFocus(s.searchKey)
 	}
+	if e.S.Req.ShowUpdates {
+		if hasSidebar {
+			s.query.Reset()
+		} else {
+			// Without the sidebar, clearing the search returns to All.
+			s.query.SetString(s.tx.sec[secUpdates])
+		}
+	}
 	if rev := s.query.Rev(); rev != s.needleRev || (s.needle == nil && s.query.Len() > 0) {
 		s.needleRev = rev
+		s.resetScroll = true
+		s.sections.Sel = 1
 		s.needle = format.AppendFold(s.needle[:0], trim(s.query.String()))
 		s.noMatch = ""
 		if len(s.needle) > 0 {
+			s.sections.Sel = 0 // a search across categories, so All can restore the unfiltered form
 			s.noMatch = i18n.Format(i18n.T("No settings match “{query}”."), "{query}", trim(s.query.String()))
 		}
+	}
+	if e.S.Req.ShowUpdates {
+		e.S.Req.ShowUpdates = false
+		s.sections.Sel = uint32(secUpdates) + 2
 	}
 }
 
@@ -260,12 +304,14 @@ func (s *Screen) keys(e *screen.Env) {
 }
 
 // toolbar is the window's band: the title and the search field.
-func (s *Screen) toolbar(e *screen.Env, tbH float32) {
+func (s *Screen) toolbar(e *screen.Env, side float32) {
 	k := e.K.Kit
 	title := i18n.T("Settings")
-	r := k.Theme()
 	tb := rexui.BeginToolbar(k, "Toolbar", rexui.ToolbarOpts{Style: toolbarStyle, Title: title, ContentEdge: true,
-		Traffic: traffic, BandFill: r.Colors[theme.ControlBackground]})
+		Traffic: traffic, Panes: [2]float32{side, 0}})
+	if side > 0 {
+		tb.NextPane()
+	}
 	tb.Title()
 	tb.Flexible()
 	was := s.query.Len()
@@ -296,19 +342,51 @@ func (s *Screen) searchWidth(e *screen.Env) float32 {
 // traffic draws the traffic lights (offscreen renders; tests set it).
 var traffic bool
 
+// categories keeps the full form one click away and lets a desktop window
+// show a single section. The toolbar search always searches across sections.
+func (s *Screen) categories(e *screen.Env, width, height, top float32) secID {
+	items := s.sectionItems[:0]
+	items = append(items, rexui.SidebarItem{ID: 1, Title: i18n.T("All"), Glyph: s.sectionGlyphs[0]})
+	for sec := secID(0); sec < numSections; sec++ {
+		if sec == secAccount && e.Acct() == nil {
+			if s.sections.Sel == uint32(secAccount)+2 {
+				s.sections.Sel = 1
+			}
+			continue
+		}
+		items = append(items, rexui.SidebarItem{ID: uint32(sec) + 2, Title: s.tx.sec[sec], Glyph: s.sectionGlyphs[sec+1]})
+	}
+	k := e.K.Kit
+	k.NextSize(ui.Px(width), ui.Px(height))
+	materials := k.Materials
+	k.Materials = materials && e.S.Settings.Transparency && len(e.S.Settings.CustomTheme) == 0
+	choice := rexui.Sidebar(k, i18n.T("Settings"), &s.sections, items, rexui.SidebarOpts{Top: top, Pad: 12})
+	k.Materials = materials
+	if choice.Changed {
+		if s.query.Len() > 0 {
+			s.query.Reset()
+			s.needle = s.needle[:0]
+			s.needleRev = s.query.Rev()
+		}
+		s.resetScroll = true
+	}
+	if s.sections.Sel > 1 {
+		return secID(s.sections.Sel - 2)
+	}
+	return numSections
+}
+
 // mainPage is the settings: sections of rows in a scroll view that runs
 // under the band.
-func (s *Screen) mainPage(e *screen.Env, W, H, tbH float32) {
+func (s *Screen) mainPage(e *screen.Env, W, H, tbH float32, filter secID) {
 	k := e.K.Kit
 	c := e.C()
 	k.NextSize(ui.Px(W), ui.Px(H))
 	k.NextScrollInset(tbH)
 	v := k.BeginScroll(i18n.T("Settings"), &s.scroll, base.ScrollVertical)
-	if s.scrollToUpdates && s.updKey != 0 { // About's "Update to X": the update block
-		s.scrollToUpdates = false
-		tr, ir := c.RectOf(s.updKey), c.Rect(v.Inner)
-		_, sy := c.Scroll(v.Inner)
-		c.SetScroll(v.Inner, 0, float64(max(tr[1]-ir[1]+float32(sy)-e.Pt(12), 0)))
+	if s.resetScroll {
+		c.SetScroll(v.Inner, 0, 0)
+		s.resetScroll = false
 	}
 	// the width the scroll view gives its content (legacy scroll bars take
 	// some), as laid out last frame
@@ -316,7 +394,8 @@ func (s *Screen) mainPage(e *screen.Env, W, H, tbH float32) {
 	if ir := c.Rect(v.Inner); ir[2]-ir[0] > 0 {
 		avail = min(avail, ir[2]-ir[0])
 	}
-	colW := min(avail-2*e.Pt(sidePt), e.Pt(columnPt))
+	inset := min(e.Pt(sidePt), max(e.Pt(16), (avail-e.Pt(columnPt))/2))
+	colW := min(avail-2*inset, e.Pt(columnPt))
 	side := theme.Snap(max((avail-colW)/2, 0))
 	s.innerPx = max(colW-2*e.Pt(padPt), 0)
 	c.NextSize(ui.Pct(1), ui.Children(1))
@@ -326,7 +405,7 @@ func (s *Screen) mainPage(e *screen.Env, W, H, tbH float32) {
 	f := rexui.BeginForm(k, i18n.T("Settings"), rexui.FormOpts{})
 	found := false
 	for sec := secID(0); sec < numSections; sec++ {
-		if s.section(e, &f, sec) {
+		if (filter == numSections || filter == sec) && s.section(e, &f, sec) {
 			found = true
 		}
 	}

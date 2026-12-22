@@ -84,7 +84,7 @@ func TestRoutesFromLoginToTheChats(t *testing.T) {
 	}
 	linked(f)
 	r.Frames(3)
-	for _, name := range []string{"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
+	for _, name := range []string{"Chats", "AI settings", "Calls", "Starred messages", "Archived", "Settings", "Switch account"} {
 		if _, ok := r.Find(ui.RoleButton, name); !ok {
 			t.Errorf("the rail has no %q", name)
 		}
@@ -186,8 +186,9 @@ func TestShellOnTheDemoCore(t *testing.T) {
 
 // With the list hidden, the rail shows the chats' pictures in the list's
 // order (pinned first, then the latest), one cell each, under the
-// destinations: the strip's size once went to its first cell, which then
-// filled the rail with a pinned chat's picture in its middle.
+// destinations and their divider: the strip's size once went to its first
+// cell, which then filled the rail with a pinned chat's picture in its
+// middle. The account is at the rail's foot, not in the titlebar.
 func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	f := fake.New(nil)
 	var chats []abi.Chat
@@ -199,7 +200,8 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	r := newRig(t, f)
 	r.s.Panes.ListHidden = true
 	r.s.Touch()
-	r.Frames(6)
+	// Measure the compact strip once the full-width rail has folded away.
+	r.Play(widgettest.Settle())
 	tr := r.Tree()
 	var got []string
 	var top float32
@@ -208,8 +210,8 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 		if n.Role != ui.RoleListItem || n.Bounds[0] != 0 || len(tr.Text(n.Name)) == 0 {
 			continue
 		}
-		if h := n.Bounds[3] - n.Bounds[1]; h != 52 {
-			t.Errorf("%s is %v points high, want one cell (52)", tr.Text(n.Name), h)
+		if h := n.Bounds[3] - n.Bounds[1]; h != 48 {
+			t.Errorf("%s is %v points high, want one cell (48), as a destination's", tr.Text(n.Name), h)
 		}
 		if len(got) == 0 {
 			top = n.Bounds[1]
@@ -220,7 +222,94 @@ func TestTheHiddenListsStripKeepsTheListsOrder(t *testing.T) {
 	if want := "[Chat A Chat F Chat E Chat D Chat C Chat B]"; fmt.Sprint(got) != want {
 		t.Errorf("the strip shows %v, want %v", got, want)
 	}
-	if dests := float32(46 + 3*48); top != dests {
-		t.Errorf("the strip starts at %v, want under the destinations (%v)", top, dests)
+	// the usual icon padding after the last rail action, then the divider
+	last := r.Must(ui.RoleButton, "Search everything").Bounds
+	if dests := last[3] + 6 + 9; top != dests {
+		t.Errorf("the strip starts at %v, want under the destinations and the divider (%v)", top, dests)
+	}
+	if me := r.Must(ui.RoleButton, "Switch account").Bounds; me[2] > 52 || me[1] <= top {
+		t.Errorf("the account switcher is at %v, want in the rail under the chats", me)
+	}
+}
+
+func TestAIPageSearchAndManageAnotherChat(t *testing.T) {
+	r, f := keyRig(t)
+	r.open(adaJID)
+	a := r.s.Acct()
+	before := sentTag(f, abi.CommandTagLoadChat)
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(3))
+	if r.s.Page != state.PageAI || r.s.AIChat != 0 || r.s.Settings.AIAccess {
+		t.Fatal("opening the overview changed permissions or chose a chat")
+	}
+	if _, ok := r.Find(ui.RoleListItem, "Old Friend"); !ok {
+		t.Fatal("archived chats must be manageable too")
+	}
+	r.Play(widgettest.Key('F', prim), widgettest.Idle(2), widgettest.Type("hopp"), widgettest.Idle(2))
+	if _, ok := r.Find(ui.RoleListItem, "Ada Lovelace"); ok {
+		t.Fatal("the AI search did not filter the list")
+	}
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+	if r.s.AIChat != a.Model.Chats.Find([]byte(graceJID)) || r.openName() != "Ada Lovelace" || sentTag(f, abi.CommandTagLoadChat) != before {
+		t.Fatal("selecting permissions must not load or change the open conversation")
+	}
+	r.Play(widgettest.Click(ui.RoleRadio, "Read and reply"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleListItem, "AI settings"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleSwitch, "Let AI agents use chosen chats"), widgettest.Idle(3))
+	if g, ok := a.AIGrant([]byte(graceJID)); !ok || !g.Write || g.Auto || r.s.Settings.AIAccess {
+		t.Fatal("pausing access should keep the chosen permission with approval")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Chats"), widgettest.Idle(3))
+	if r.s.Page != state.PageChats || r.openName() != "Ada Lovelace" {
+		t.Fatal("did not resume the conversation")
+	}
+}
+
+func TestAINarrowListAndPausedGrant(t *testing.T) {
+	f := fake.New(nil)
+	linked(f)
+	r := newRigSized(t, f, 620, 640)
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleListItem, "Grace Hopper"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "Read and reply"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleButton, "Back to chats"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "With access"), widgettest.Idle(3))
+	if _, ok := r.Find(ui.RoleListItem, "Ada Lovelace"); ok {
+		t.Fatal("ungranted chat in the list")
+	}
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(3)
+	n, ok := r.Find(ui.RoleListItem, "Grace Hopper")
+	if !ok || string(r.Tree().Text(n.Value)) != "Paused" {
+		t.Fatal("the paused grant must stay available for removal")
+	}
+	r.Play(widgettest.Click(ui.RoleListItem, "Grace Hopper"), widgettest.Idle(3),
+		widgettest.Click(ui.RoleRadio, "Off"), widgettest.Idle(2),
+		widgettest.Click(ui.RoleButton, "Back to chats"), widgettest.Idle(3))
+	if _, ok := r.Find(ui.RoleListItem, "Grace Hopper"); ok {
+		t.Fatal("revoked chat still shown under With access")
+	}
+}
+
+// With the list hidden and no tabs, the chat's title row shares the
+// titlebar band after the list's toggle; a second open chat brings the
+// tabs up, and the row goes back under the band.
+func TestTheHiddenListsChatRowSharesTheBand(t *testing.T) {
+	r, _ := keyRig(t)
+	r.s.Panes.ListHidden = true
+	r.open(adaJID)
+	r.Play(widgettest.Settle())
+	toggle := r.Must(ui.RoleButton, "Show the chat list (⌘B)").Bounds
+	call := r.Must(ui.RoleButton, "Voice call").Bounds
+	if call[1] >= toggle[3] || call[3] <= toggle[1] {
+		t.Errorf("the chat's row is at %v, want in the band beside the toggle %v", call, toggle)
+	}
+	r.open(graceJID)
+	r.Play(widgettest.Settle())
+	if len(r.s.Accounts[0].ChatTabs()) < 2 {
+		t.Fatal("two open chats brought no tabs up")
+	}
+	if call := r.Must(ui.RoleButton, "Voice call").Bounds; call[1] < toggle[3] {
+		t.Errorf("with tabs the chat's row is at %v, want under the band (%v)", call, toggle[3])
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -182,7 +183,7 @@ const lead = 18
 func hitLine(dst []byte, m *abi.Message, q []byte) []byte {
 	text := hitText(m)
 	if len(text) == 0 {
-		return append(dst, hitKind(m)...)
+		return append(dst, format.ContentSummary(&m.Content)...)
 	}
 	line := text
 	at := -1
@@ -237,31 +238,6 @@ func hitText(m *abi.Message) []byte {
 		return c.Document.Caption
 	}
 	return nil
-}
-
-func hitKind(m *abi.Message) string {
-	switch m.Content.Tag {
-	case abi.ContentTagImage:
-		return i18n.T("Photo")
-	case abi.ContentTagVideo:
-		return i18n.T("Video")
-	case abi.ContentTagAudio:
-		if m.Content.Audio.VoiceNote {
-			return i18n.T("Voice message")
-		}
-		return i18n.T("Audio")
-	case abi.ContentTagDocument:
-		return i18n.T("Document")
-	case abi.ContentTagSticker:
-		return i18n.T("Sticker")
-	case abi.ContentTagLocation:
-		return i18n.T("Location")
-	case abi.ContentTagContact:
-		return i18n.T("Contact")
-	case abi.ContentTagPoll:
-		return i18n.T("Poll")
-	}
-	return i18n.T("Message")
 }
 
 // foldIndex is the byte offset of q in b ignoring case, -1 when it is not
@@ -364,8 +340,8 @@ type Search struct {
 	nextIc  icon.ID
 	calIc   icon.ID
 	findIc  icon.ID
-	ticks   tickIcons  // our hits' delivery marks
-	calAt   [4]float32 // the calendar button, where the calendar hangs
+	ticks   receipt.Icons // our hits' delivery marks
+	calAt   ui.ID         // the calendar button, where the calendar hangs
 	// the weekday headings, for headsLoc
 	heads    [7]string
 	headsLoc i18n.Locale
@@ -445,7 +421,7 @@ func (p *Search) Init(e *screen.Env) error {
 	p.nextIc = e.K.AddIcon(ztheme.ToolIcon("chevron-right"))
 	p.calIc = e.K.AddIcon(ztheme.ToolIcon("calendar"))
 	p.findIc = e.K.AddIcon(icon.Lucide("search").Size(28))
-	p.ticks = addTickIcons(e.K.Kit)
+	p.ticks = receipt.AddIcons(e.K.Kit)
 	return nil
 }
 
@@ -453,6 +429,32 @@ func (p *Search) Init(e *screen.Env) error {
 func (p *Search) Width(e *screen.Env) float32 { return e.Pt(e.S.Settings.SearchPaneWidth) }
 
 const fieldLabel = "chat search"
+
+// Toolbar puts the pane's title and dismissal in the same band as the other
+// inspectors. Back keeps the query when search covers a narrow conversation.
+func (p *Search) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
+	ic, label := p.closeIc, i18n.T("Close search")
+	if e.S.Panes.Covering {
+		ic, label = p.backIc, i18n.T("Back")
+	}
+	close := tb.Item(ic, label)
+	e.TabStop(screen.StopChatSearchClose, close.ID)
+	tb.BeginCustom("search title", ui.Pct(1))
+	k := e.K
+	k.NextPadding(theme.Space2, 0, 0, 0)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "title", ui.Pct(1), ui.Px(tb.Height()), 0)
+	k.NextWidth(ui.Pct(1))
+	rexui.Label(k.Kit, i18n.T("Search messages"), rexui.LabelOpts{Style: rexui.TextHeadline})
+	k.EndContainer()
+	tb.EndCustom()
+	if close.Clicked {
+		if e.S.Panes.Covering {
+			fold(e.S)
+		} else {
+			p.h.search.close(e.S)
+		}
+	}
+}
 
 // Build builds the pane at r.
 func (p *Search) Build(e *screen.Env, r screen.Rect) {
@@ -483,28 +485,6 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	c.NextGap(e.Pt(8))
 	c.NextPadding(e.Pt(16), e.Pt(12), e.Pt(16), e.Pt(12))
 	c.Push(c.Box(0, "top"))
-	c.NextSize(ui.Pct(1), ui.Px(e.Pt(32)))
-	c.NextAxis(ui.AxisX)
-	c.NextCross(ui.CrossCenter)
-	c.NextGap(e.Pt(8))
-	c.Push(c.Box(0, "title row"))
-	if e.S.Panes.Covering {
-		// Over a narrow window the pane has the whole window: Back folds it
-		// away, the query kept for the header's Search.
-		back := rexui.IconButton(k, p.backIc, i18n.T("Back"), rexui.IconButtonOpts{Variant: rexui.IconBorderless})
-		e.TabStop(screen.StopChatSearchClose, back.ID)
-		if back.Clicked {
-			fold(e.S)
-		}
-	} else {
-		cl := rexui.IconButton(k, p.closeIc, i18n.T("Close search"), rexui.IconButtonOpts{Variant: rexui.IconBorderless})
-		e.TabStop(screen.StopChatSearchClose, cl.ID)
-		if cl.Clicked {
-			st.close(e.S)
-		}
-	}
-	rexui.Label(k, i18n.T("Search messages"), rexui.LabelOpts{Style: rexui.TextTitle3})
-	c.Pop()
 	p.n, p.up, p.down, p.enter = len(st.hits), false, false, false
 	c.NextSize(ui.Pct(1), ui.Children(1))
 	c.NextAxis(ui.AxisX)
@@ -519,7 +499,7 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	c.NextFieldCommander(p, "")
 	k.NextWidth(ui.Pct(1))
 	// named as its placeholder, keyed as fieldLabel
-	fs := rexui.SearchField(k, c.Fmt().Str(i18n.T("Search")).Str("###").Str(fieldLabel).String(), &st.buf, i18n.T("Search"), rexui.FieldOpts{})
+	fs := rexui.SearchField(k, c.Fmt().Str(i18n.T("Search")).Str("###").Str(fieldLabel).String(), &st.buf, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeLarge})
 	e.TabStopKey(screen.StopChatSearchField, fs.Key)
 	c.Pop()
 	if !st.day.none() {
@@ -542,14 +522,18 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 	switch {
 	case len(bytes.TrimSpace(st.buf.Bytes())) == 0 && st.day.none():
 		name := a.Model.ChatName(ch)
-		c.NextSize(ui.Pct(1), ui.Children(1))
-		c.NextPadding(e.Pt(16), e.Pt(24), e.Pt(16), 0)
+		c.NextSize(ui.Pct(1), ui.Grow(1))
+		c.NextPadding(e.Pt(16), 0, e.Pt(16), 0)
 		c.NextAxis(ui.AxisY)
 		c.NextCross(ui.CrossCenter)
+		c.NextJustify(ui.JustifyCenter)
+		c.NextGap(e.Pt(12))
 		c.Push(c.Box(0, "hint"))
+		k.Icon(p.findIc, k.Theme().Colors[theme.Label3])
+		k.NextWidth(ui.Pct(1))
 		k.NextAlign(ui.AlignCenter)
 		rexui.LabelBytes(k, fillBytes(c.Fmt(), i18n.T("Search messages with {}"), "{}", name).Bytes(),
-			rexui.LabelOpts{Color: rexui.Of(theme.Label3), Wrap: true})
+			rexui.LabelOpts{Color: rexui.Of(theme.Label2), Wrap: true})
 		c.Pop()
 	case len(st.hits) == 0 && st.pending:
 		c.NextSize(ui.Pct(1), ui.Children(1))
@@ -575,6 +559,7 @@ func (p *Search) Build(e *screen.Env, r screen.Rect) {
 // cut it.
 func (p *Search) results(e *screen.Env, a *state.Account, ch model.Chat, st *searchState, picked int) {
 	c, k := e.C(), e.K.Kit
+	conv := a.Model.Conversation(ch.ID())
 	n := len(st.hits)
 	k.NextRowHeight(54)
 	c.NextSize(ui.Pct(1), ui.Pct(1))
@@ -595,15 +580,25 @@ func (p *Search) results(e *screen.Env, a *state.Account, ch model.Chat, st *sea
 		rexui.LabelBytes(k, chatStamp(c.Fmt(), h.ts, e.S.Now()).Bytes(), rexui.LabelOpts{Style: rexui.TextCaption, Color: rexui.Of(theme.Label2)})
 		lf := c.Fmt()
 		if h.fromMe {
-			// our marks before the line, drawn as the bubble's footer draws them
+			// A receipt can arrive while the results stay open. Only hits
+			// outside the loaded transcript need the search snapshot.
+			status := h.status
+			if conv != nil {
+				if i := conv.Find(st.at(h.id)); i >= 0 {
+					status = conv.At(i).Status()
+				}
+			}
+			d := receipt.Display(status, ch.Kind(), a.Model.ReceiptsOff())
+			// Shorter marks leave room for a double check, keeping the
+			// snippets in one column as their delivery state changes.
+			extra := p.ticks.Width(k, abi.DeliveryDelivered) - p.ticks.Width(k, d)
 			c.NextSize(ui.Pct(1), ui.Children(1))
 			c.NextAxis(ui.AxisX)
 			c.NextCross(ui.CrossCenter)
-			c.NextGap(e.Pt(4))
+			c.NextGap(e.Pt(4) + extra)
 			c.Push(c.Box(0, "ours"))
-			// in the line's colour, as the text marks were: the footer's blue
-			// for read follows the receipts setting, which a hit does not carry
-			p.ticks.draw(e, k.Theme().Styles[theme.StyleBody].Font, tickOf(h.status), l.Text().RGBA(k.Theme()), ui.KeyN(c.ParentKey(), 40))
+			ink := receipt.Ink(k, d, l.Text2Color(), ztheme.Read())
+			p.ticks.Draw(k, d, l.GlyphColor(ink), receipt.Name(d))
 		} else if h.who.Len > 0 {
 			lf.Str(model.S(st.at(h.who))).Str(": ")
 		}

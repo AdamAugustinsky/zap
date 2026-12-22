@@ -59,6 +59,8 @@ type view struct {
 
 	// what the strings were made from
 	chatGen, contactGen, meGen uint32
+	memberChatsGen             uint32 // member names can come from their direct chats
+	lang                       i18n.Locale
 	acct                       int
 	mutedFor                   int64
 	presence                   struct {
@@ -77,61 +79,6 @@ type nameKey struct {
 
 func (v *view) text(s span) []byte { return v.listBuf[s.off : s.off+s.n : s.off+s.n] }
 
-// isMe reports whether jid is one of our ids.
-func isMe(st *model.Store, jid []byte) bool {
-	return len(jid) > 0 && (bytes.Equal(st.Me.ID(), jid) || bytes.Equal(st.Me.LID(), jid))
-}
-
-func displayName(st *model.Store, jid []byte) string {
-	if isMe(st, jid) {
-		return i18n.T("You")
-	}
-	return string(st.DisplayName(jid))
-}
-
-func selfTitle(st *model.Store) string {
-	if n := strings.TrimSpace(string(st.Me.Name())); n != "" {
-		return i18n.Format(i18n.T("{name} (You)"), "{name}", n)
-	}
-	return i18n.T("You")
-}
-
-func shortName(st *model.Store, jid []byte, name string, me bool) string {
-	if me || strings.HasPrefix(name, "+") {
-		return name
-	}
-	if i := st.Contacts.Find(jid); i >= 0 {
-		if f := st.Contacts.At(i).FirstName(); len(f) > 0 {
-			return string(f)
-		}
-	}
-	if f := strings.Fields(name); len(f) > 0 {
-		return f[0]
-	}
-	return name
-}
-
-// participantNames is the members' names for an unnamed group, "Ada, Grace".
-func participantNames(st *model.Store, parts [][]byte) string {
-	var names, numbers []string
-	seen := map[string]bool{}
-	for _, p := range parts {
-		if isMe(st, p) || seen[string(p)] {
-			continue
-		}
-		seen[string(p)] = true
-		n := string(st.DisplayName(p))
-		if strings.HasPrefix(n, "+") || n == "Unknown" {
-			numbers = append(numbers, n)
-		} else {
-			names = append(names, shortName(st, p, strings.TrimPrefix(n, "~"), false))
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-	out := append(names, numbers...)
-	return strings.Join(out, ", ")
-}
-
 func sortKey(name string) string {
 	return strings.ToLower(strings.TrimLeftFunc(name, func(r rune) bool { return r == '~' || unicode.IsSpace(r) }))
 }
@@ -146,7 +93,9 @@ func (v *view) load(a *state.Account, jid []byte, now time.Time) {
 	v.ref = ref
 	v.contactGen = st.Contacts.Gen()
 	v.meGen = st.Me.Gen()
-	v.mine = isMe(st, jid)
+	v.memberChatsGen = st.Chats.Gen()
+	v.lang = i18n.Current()
+	v.mine = st.Me.Is(jid)
 	v.group, v.channel, v.locked = false, bytes.HasSuffix(jid, []byte("@newsletter")), false
 	v.members, v.canLeave, v.canEdit = 0, false, false
 	v.hasMuted, v.muted, v.mutedUntil = false, false, 0
@@ -175,7 +124,7 @@ func (v *view) load(a *state.Account, jid []byte, now time.Time) {
 			v.timer = disappearingLine(sec, true)
 		}
 		if ch.Decode(&v.scratch) == nil {
-			parts = v.scratch.Participants
+			parts = st.GroupMembers(&v.scratch)
 			if v.group && v.scratch.HasGroupDescription && len(bytes.TrimSpace(v.scratch.GroupDescription)) > 0 {
 				v.description = append(v.description, v.scratch.GroupDescription...)
 				v.hasDesc = true
@@ -199,25 +148,14 @@ func (v *view) load(a *state.Account, jid []byte, now time.Time) {
 		v.first = append(v.first, c.FirstName()...)
 	}
 
-	// the title
-	title := ""
 	switch {
-	case v.group && (len(bytes.TrimSpace(v.subject)) == 0 || (string(v.subject) == "Group" && !v.subjectKnown)):
-		title = participantNames(st, parts)
-		if title == "" {
-			title = i18n.T("Group")
-		}
+	case v.hasChat:
+		v.name = append(v.name[:0], st.ChatName(st.Chats.At(ref))...)
 	case v.mine:
-		title = selfTitle(st)
-	case v.group:
-		title = string(v.subject)
+		v.name = append(v.name[:0], st.Me.ChatName()...)
 	default:
-		title = string(st.DisplayName(jid))
-		if !v.hasChat {
-			title = displayName(st, jid)
-		}
+		v.name = append(v.name[:0], st.DisplayName(jid)...)
 	}
-	v.name = append(v.name[:0], title...)
 	v.phone, v.phoneDigits = "", ""
 	if p := model.Phone(jid); p != nil {
 		v.phoneDigits = string(p)
@@ -258,7 +196,7 @@ func (v *view) loadMembers(st *model.Store, parts [][]byte) {
 	v.names = v.names[:0]
 	var meRow *member
 	for _, p := range parts {
-		if isMe(st, p) {
+		if st.Me.Is(p) {
 			continue
 		}
 		n := string(st.DisplayName(p))
@@ -269,7 +207,7 @@ func (v *view) loadMembers(st *model.Store, parts [][]byte) {
 	}
 	slices.SortStableFunc(v.names, func(a, b nameKey) int { return strings.Compare(a.sort, b.sort) })
 	for _, p := range parts {
-		if isMe(st, p) {
+		if st.Me.Is(p) {
 			me := member{jid: v.putList(p), name: v.putListS(i18n.T("You")), label: v.putListS(i18n.T("You") + "###" + string(p)), me: true}
 			meRow = &me
 			break

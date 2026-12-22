@@ -62,6 +62,14 @@ type VoiceDecoder interface {
 	DecodeVoice(path string) (abi.BlobRef, VoiceFormat, error)
 }
 
+// VoicePCMDecoder is the optional in-process path for [VoiceDecoder].
+// DecodeVoicePCM has the same file restrictions, error codes and worker
+// contract as DecodeVoice. It gives the caller ownership of the decoded
+// PCM bytes, with no blob to read or free.
+type VoicePCMDecoder interface {
+	DecodeVoicePCM(path string) ([]byte, VoiceFormat, error)
+}
+
 // AppendVoicePCM16 appends to dst the samples SendVoice takes (mono, 48 kHz,
 // little-endian float32) for pcm: 16-bit little-endian signed samples,
 // interleaved by channel, at rate. Each sample becomes s/32768; channels are

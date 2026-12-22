@@ -48,11 +48,12 @@ func (sh *Shell) spaceGrain(W, H float32) {
 		return
 	}
 	cache := k.Images()
-	if !sh.grainAsked {
-		sh.grainAsked = true
-		sh.grain, _ = cache.Request(img.Key{Hash: img.HashString("zapfast grain v2"), W: grainPx, H: grainPx}, img.Bytes(grainTile()))
+	key := img.Key{Hash: img.HashString("zapfast grain v2"), W: grainPx, H: grainPx}
+	tile, _, ok := cache.Get(key)
+	if !ok {
+		tile, _ = cache.Request(key, img.Bytes(grainTile()))
 	}
-	tex, uv, st := cache.Use(sh.grain)
+	tex, uv, st := cache.Use(tile)
 	if st != img.Ready {
 		return // the cache wakes the window once it is decoded
 	}

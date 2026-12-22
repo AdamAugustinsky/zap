@@ -7,6 +7,7 @@ import (
 
 	"zapfast/abi"
 	"zapfast/core/fake"
+	"zapfast/i18n"
 	"zapfast/model"
 )
 
@@ -323,4 +324,60 @@ func TestPersonNameAddressBookFirst(t *testing.T) {
 	}); n != 0 {
 		t.Errorf("%v allocations naming people already seen", n)
 	}
+}
+
+func TestChatNamesFollowProfileAndGroupMembership(t *testing.T) {
+	s := model.New()
+	me, lid := []byte("10@s.whatsapp.net"), []byte("20@lid")
+	setMe := func(name string) {
+		s.Event(ev(abi.EventTagMe, func(e *abi.Event) {
+			e.Me = abi.EventMe{ID: me, LID: lid, HasLID: true, Name: []byte(name), HasName: true}
+		}))
+	}
+	putChat := func(c abi.Chat) model.Chat {
+		s.Event(ev(abi.EventTagChatUpdated, func(e *abi.Event) { e.ChatUpdated.Chat = c }))
+		return s.Chats.At(s.Chats.Find(c.ID))
+	}
+	check := func(ch model.Chat, want string) {
+		t.Helper()
+		if got := string(s.ChatName(ch)); got != want {
+			t.Fatalf("ChatName(%q) = %q, want %q", ch.ID(), got, want)
+		}
+	}
+	setMe(" Dana ")
+	own := putChat(abi.Chat{ID: lid, Name: []byte("Old stored name")})
+	check(own, "Dana (You)")
+	setMe("Lee")
+	check(own, "Lee (You)")
+	setMe("")
+	check(own, "You")
+
+	ada, grace, number := []byte("1@s.whatsapp.net"), []byte("2@s.whatsapp.net"), []byte("3@s.whatsapp.net")
+	group := abi.Chat{ID: []byte("4@g.us"), Kind: abi.ChatKindGroup, Name: []byte("Group")}
+	ch := putChat(group)
+	check(ch, "Group")
+	group.Participants = [][]byte{grace, lid, number, ada, me, grace}
+	ch = putChat(group)
+	s.Event(ev(abi.EventTagContacts, func(e *abi.Event) {
+		e.Contacts.Contacts = []abi.Contact{
+			{ID: grace, PushName: []byte("Grace Hopper"), HasPushName: true},
+			{ID: ada, FullName: []byte("Ada Lovelace"), FirstName: []byte("Ada"), HasFullName: true, HasFirstName: true},
+		}
+	}))
+	check(ch, "Ada, Grace, +3")
+	if n := testing.AllocsPerRun(20, func() { s.ChatName(ch); s.ChatName(own) }); n != 0 {
+		t.Fatalf("naming unchanged chats allocated %v times", n)
+	}
+	if got := string(s.StoredChatName(ch)); got != "Group" {
+		t.Fatalf("name shared with an agent = %q, want stored group name", got)
+	}
+	putChat(abi.Chat{ID: number, Name: []byte("Zara Z")})
+	check(ch, "Ada, Grace, Zara")
+	group.GroupSubjectKnown = true // a real group can be named "Group"
+	check(putChat(group), "Group")
+
+	lang := i18n.Current()
+	t.Cleanup(func() { i18n.SetLocale(lang) })
+	i18n.SetLocale(i18n.PortugueseBrazil)
+	check(own, i18n.T("You"))
 }

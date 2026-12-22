@@ -463,6 +463,27 @@ func TestReadOnFocusAndPresence(t *testing.T) {
 	}
 }
 
+func TestAIPageLeavesTheParkedChatUnreadUntilItReturns(t *testing.T) {
+	r := newRig(t, nil)
+	r.s.Focused = true
+	r.l.Frame(r.s)
+	r.s.OpenAI(nil, r.a.Open)
+	r.l.Frame(r.s)
+	r.emit(unread(ada, "Ada", 1), incoming(ada, "a1", r.clock.Unix()))
+	r.l.Frame(r.s)
+	if len(r.sent(abi.CommandTagMarkRead)) != 0 || len(r.s.Notices) != 1 {
+		t.Fatal("a message received while editing permissions was treated as read")
+	}
+	r.s.Page = state.PageChats
+	r.l.Frame(r.s)
+	if len(r.sent(abi.CommandTagMarkRead)) != 1 || len(r.s.NoticeClears) != 1 {
+		t.Fatal("returning to the conversation did not mark it read and clear its notification")
+	}
+	if len(r.sent(abi.CommandTagSetOnline)) != 1 {
+		t.Fatal("switching pages changed online presence")
+	}
+}
+
 // Seeking a voice message takes the run to the open chat and drops a clip
 // being fetched, but tells nobody it was played (zf:src/app.rs:7098).
 func TestSeekingAVoiceSendsNoReceipt(t *testing.T) {

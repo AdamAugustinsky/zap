@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"time"
 
 	"zapfast/abi"
@@ -80,8 +81,18 @@ func (a *Account) LoadOlder(explicit bool) {
 // some and the back-off allows (zf:src/app.rs:5013). explicit: the reader
 // asked; automatic requests never report a silent phone.
 func (a *Account) FetchOlder(chat []byte, explicit bool) {
+	a.fetchOlder(chat, explicit, false)
+}
+
+// RetryOlder is a deliberate click after a missed answer. Automatic
+// paging still backs off, even when the scroll position stays at the top.
+func (a *Account) RetryOlder(chat []byte) {
+	a.fetchOlder(chat, true, true)
+}
+
+func (a *Account) fetchOlder(chat []byte, explicit, retry bool) {
 	v := a.Model.Conversation(chat)
-	if v == nil || v.PhoneExhausted() {
+	if v == nil || v.PhoneExhausted() || (retry && !v.CanRetryHistory()) {
 		return
 	}
 	send := func() {
@@ -106,7 +117,7 @@ func (a *Account) FetchOlder(chat []byte, explicit bool) {
 		return
 	}
 	cooldown := min(PhoneCooldown<<v.PhoneMisses(), 10*time.Minute)
-	if at := v.PhoneAnswered(); at != 0 && a.st.Now().Sub(time.Unix(0, at)) < cooldown {
+	if at := v.PhoneAnswered(); !retry && at != 0 && a.st.Now().Sub(time.Unix(0, at)) < cooldown {
 		return
 	}
 	v.SetFetchingPhone(true, explicit)
@@ -192,6 +203,7 @@ func (a *Account) opened() {
 	a.sendDownloadFolder()
 	a.sendKeepArchived()
 	a.prefetchSent = false
+	a.historyWindows = nil
 }
 
 func (a *Account) sendKeepArchived() {
@@ -203,6 +215,49 @@ func (a *Account) sendKeepArchived() {
 	a.Send(cmd)
 }
 
+func (a *Account) historyPanes() []model.ChatRef {
+	if a.SplitOn() {
+		return a.SplitPanes
+	}
+	if a.Open != 0 {
+		return []model.ChatRef{a.Open}
+	}
+	return nil
+}
+
+// watchHistory keeps the core's view of the open transcripts current,
+// including split panes. Keep our own copy of the model's ID bytes.
+func (a *Account) watchHistory() {
+	n, changed := 0, false
+	for _, ref := range a.historyPanes() {
+		c, ok := a.Model.Chats.Get(ref)
+		if !ok || c.Locked() || n == model.MaxConversations {
+			continue
+		}
+		var oldest int64
+		if v := a.Model.Conversation(c.ID()); v != nil && v.Len() > 0 {
+			oldest = v.At(0).Time()
+		}
+		if n == len(a.historyWindows) {
+			a.historyWindows = append(a.historyWindows, abi.HistoryWindow{})
+		}
+		w := &a.historyWindows[n]
+		if w.Oldest != oldest || !bytes.Equal(w.Chat, c.ID()) {
+			w.Chat, w.Oldest = append(w.Chat[:0], c.ID()...), oldest
+			changed = true
+		}
+		n++
+	}
+	if changed || n != len(a.historyWindows) {
+		a.historyWindows = a.historyWindows[:n]
+		cmd := a.Cmd(abi.CommandTagWatchHistory)
+		cmd.WatchHistory.Windows = a.historyWindows
+		if a.Send(cmd) != nil {
+			a.historyWindows = nil
+		}
+	}
+}
+
 // syncPrefetch tells each core whether to prefetch history in the
 // background and which chat is being read, when that changes
 // (zf:src/app.rs:5730).
@@ -211,6 +266,7 @@ func (s *State) syncPrefetch() {
 		if a.Conn == nil {
 			continue
 		}
+		a.watchHistory()
 		var focused model.ChatRef
 		if i == s.Active {
 			focused = a.Open

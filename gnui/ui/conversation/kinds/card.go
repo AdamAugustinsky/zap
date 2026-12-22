@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path/filepath"
 
+	"gonativeui/icon"
 	"gonativeui/img"
 	"gonativeui/rexui"
 	"gonativeui/theme"
@@ -11,6 +12,7 @@ import (
 	"gonativeui/widget/base"
 
 	"zapfast/abi"
+	"zapfast/format"
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
@@ -62,69 +64,105 @@ func (b *blk) textLink(s string, x, y float32) bool {
 
 func (b *blk) documentSize(maxW float32) (w, h float32) { return b.cardW(maxW), b.pt(68) }
 
+// documentGlyph draws an icon in a tile without relying on its intrinsic
+// bounds. The format and the action occupy their own fixed columns.
+func (b *blk) documentGlyph(id icon.ID, ink uint32) {
+	flags, glyph := b.icons().Prepare(b.c, id, ink)
+	b.c.NextCenter()
+	b.c.BoxKeyed(flags, b.kn(1), glyph)
+}
+
 func (b *blk) documentBuild(r screen.Rect) {
 	md, _ := b.m.Media()
-	d := b.decoded()
-	doc := &d.Content.Document
-	k := b.k
+	doc := &b.decoded().Content.Document
+	c, k := b.c, b.k
+	hasFile := len(md.Path) > 0
+	name := md.FileName
+	if len(name) == 0 && hasFile {
+		name = base.StrBytes(filepath.Base(model.S(md.Path)))
+	}
+	if len(name) == 0 {
+		name = base.StrBytes(i18n.T("Document"))
+	}
+	ext := format.FileExtension(model.S(name))
+	glyph := b.col(ztheme.FileColor(ext))
+	loading := !hasFile && md.State == abi.MediaStateTagDownloading
+	failed := !hasFile && md.State == abi.MediaStateTagFailed
+	action, ic := i18n.T("Download"), icDownload
+	switch {
+	case hasFile:
+		action, ic = i18n.T("Open file"), icExternal
+	case loading:
+		action = i18n.T("Downloading…")
+	case failed:
+		action, ic = i18n.T("Retry download"), icAlert
+	}
+	tip := c.Fmt().Str(action).Str(" · ").Str(model.S(name)).String()
+	if failed && len(doc.Media.State.Failed.Error) > 0 {
+		tip = expand(c.Fmt(), i18n.T("{error}. Click to retry."), phBytes("error", doc.Media.State.Failed.Error)).String()
+	}
+	c.NextSemValueBytes(base.StrBytes(tip))
+	c.NextCross(ui.CrossCenter)
+	c.NextAxis(ui.AxisX)
+	pad := b.pt(10)
+	if r.W < b.pt(230) {
+		pad = b.pt(6)
+	}
+	c.NextPadding(pad, 0, pad, 0)
+	c.NextGap(pad)
 	radius := b.pt(ztheme.Nested())
 	pr := b.beginHit(i18n.T("Document"), 1, 0, 0, r.W, r.H)
 	b.fillBox(1, 0, 0, r.W, r.H, radius, b.card())
 	b.pressedTint(&pr, r.W, r.H, radius, 2)
-	disc := b.pt(36)
-	pad := b.pt(10)
-	b.fillBox(3, pad, (r.H-disc)/2, disc, disc, disc/2, theme.WithAlpha(b.accent(), 0.25))
-	b.icon(icDoc, b.accent(), pad, (r.H-disc)/2, disc, disc)
-	// the action at the end: open, loading, download
-	act := b.pt(18)
-	ax := r.W - pad - act
-	hasFile := len(md.Path) > 0
-	switch {
-	case hasFile:
-		b.icon(icExternal, b.dim(), ax, (r.H-act)/2, act, act)
-	case md.State == abi.MediaStateTagDownloading:
-		k.NextWidth(ui.Px(act))
-		b.c.NextPos(ax, (r.H-act)/2)
-		b.c.NextFlags(base.Floating)
-		rexui.Spinner(k, i18n.T("Loading")+"###spin", rexui.SpinnerOpts{Size: theme.SizeSmall})
-	default:
-		b.icon(icDownload, b.dim(), ax, (r.H-act)/2, act, act)
+	if r.W >= b.pt(184) {
+		c.NextSize(ui.Px(b.pt(36)), ui.Px(b.pt(42)))
+		c.NextRadius(b.pt(8))
+		c.NextBG(theme.WithAlpha(glyph, 0.14))
+		c.Push(c.Box(ui.DrawBackground, "file type"))
+		b.documentGlyph(icDoc, glyph)
+		c.Pop()
 	}
-	tx := pad + disc + pad
-	tw := ax - b.pt(8) - tx
-	name := md.FileName
-	if len(name) == 0 && hasFile {
-		name = []byte(filepath.Base(string(md.Path)))
-	}
-	if len(name) == 0 {
-		name = []byte(i18n.T("Document"))
-	}
-	var detail []byte
-	failed := md.State == abi.MediaStateTagFailed && !hasFile
+	c.NextAxis(ui.AxisY)
+	c.NextGap(b.pt(4))
+	c.NextSize(ui.Pct(1), ui.Children(1))
+	c.Push(c.Box(0, "document labels"))
+	k.NextWidth(ui.Pct(1))
+	c.NextTextCut(ui.CutMiddle)
+	rexui.LabelBytes(k, name, rexui.LabelOpts{Style: rexui.TextSemibold})
+	f := c.Fmt()
 	if failed {
-		detail = expand(b.c.Fmt(), i18n.T("{error}. Click to retry."), phBytes("error", b.decoded().Content.Document.Media.State.Failed.Error)).Bytes()
+		f.Str(i18n.T("Retry download"))
+	} else if loading {
+		f.Str(action)
 	} else {
-		f := b.c.Fmt()
-		if doc.HasPages {
-			f.Uint64(uint64(doc.Pages))
-			if doc.Pages == 1 {
-				f.Str(" page")
-			} else {
-				f.Str(" pages")
-			}
-			f.Str(" · ")
+		if ext != "" {
+			format.FileType(f, ext).Str(" · ")
 		}
-		detail = byteSizeTo(f, md.Size).Bytes()
+		format.FileSize(f, md.Size)
+		if doc.HasPages && doc.Pages > 0 {
+			f.Str(" · ")
+			expand(f, i18n.N("{} page", "{} pages", int(doc.Pages)), phInt("", int(doc.Pages)))
+		}
 	}
-	lh := b.lineH(fBold) + b.lineH(fCallout) + b.pt(1)
-	y0 := (r.H - lh) / 2
-	b.labelB(name, fBold, b.ink(), tx, y0, tw)
-	if failed {
-		b.labelB(detail, fCallout, b.dim(), tx, y0+b.lineH(fBold)+b.pt(1), tw)
-	} else {
-		b.metaB(detail, b.dim(), tx, y0+b.lineH(fBold)+b.pt(1), tw)
+	k.NextWidth(ui.Pct(1))
+	rexui.LabelBytes(k, f.Bytes(), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), MetaPt: 11})
+	c.Pop()
+	c.NextSize(ui.Px(b.pt(28)), ui.Px(b.pt(28)))
+	c.NextRadius(b.pt(14))
+	c.NextBG(theme.WithAlpha(b.ink(), 0.06))
+	c.Push(c.Box(ui.DrawBackground, "document action"))
+	switch {
+	case loading:
+		c.NextCenter()
+		rexui.Spinner(k, i18n.T("Loading")+"###spin", rexui.SpinnerOpts{Size: theme.SizeSmall})
+	case failed:
+		b.documentGlyph(ic, b.col(theme.Red))
+	default:
+		b.documentGlyph(ic, b.dim())
 	}
+	c.Pop()
 	sig := b.endHit(&pr, radius)
+	rexui.Tooltip(k, sig.ID, tip)
 	switch {
 	case hasFile:
 		if sig.Clicked {

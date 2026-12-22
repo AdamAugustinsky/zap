@@ -19,6 +19,19 @@ func (r *rig) choose(chatName, item string) {
 		widgettest.Click(ui.RoleMenuItem, item), widgettest.Idle(2))
 }
 
+func TestMenuAIAccessOpensPermissionsOnly(t *testing.T) {
+	r := newRig(t)
+	r.chats(chat("1", "Ada", 10))
+	r.choose("Ada", "AI access")
+	a := r.s.Acct()
+	if r.s.Page != state.PageAI || r.s.AIChat != a.Model.Chats.Find(jid("1")) || a.Open != 0 {
+		t.Fatal("the menu did not open just the selected chat's permissions")
+	}
+	if _, ok := a.AIGrant(jid("1")); ok || r.s.Settings.AIAccess {
+		t.Fatal("opening permissions gave AI access")
+	}
+}
+
 func TestMenuMarkReadAndUnread(t *testing.T) {
 	r := newRig(t)
 	un := chat("1", "Ada", 10)
@@ -256,7 +269,7 @@ func TestNativeMenuHasUpstreamsItemsInOrder(t *testing.T) {
 	// Zap's Float first (no chat is open to split beside), then WhatsApp's
 	// groups, the mute lengths in a submenu and deleting set apart
 	want := []string{"Float over other apps", "-", "Mark as read", "Pin to top", "Add to favorites", "Archive", "-", "Mute notifications",
-		"Notification sound", "Folder", "Labels", "Lock chat", "-", "Copy number", "Info", "-", "Delete chat"}
+		"Notification sound", "Folder", "Labels", "AI access", "Lock chat", "-", "Copy number", "Info", "-", "Delete chat"}
 	if got := titles(req.Items); !slices.Equal(got, want) {
 		t.Fatalf("items\n got %v\nwant %v", got, want)
 	}

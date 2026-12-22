@@ -82,11 +82,6 @@ func (s *Screen) aboutBlock(e *screen.Env) {
 	rexui.Label(k, s.tx.tagline, rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2), Wrap: true})
 	k.NextGap(8)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "about buttons", ui.Pct(1), ui.Children(1), 0)
-	if rel, ok := s.up.Available(); ok {
-		if button(e, s.tx.updateTo(rel.Version)) {
-			openUpdate(s)
-		}
-	}
 	if button(e, s.tx.shortcuts) {
 		openDialog(e, state.Dialog{Kind: state.DialogShortcuts})
 	}
@@ -109,6 +104,3 @@ func (s *Screen) aboutBlock(e *screen.Env) {
 	}
 	k.EndContainer()
 }
-
-// openUpdate scrolls to the update block, which sits under Updates.
-func openUpdate(s *Screen) { s.scrollToUpdates = true }

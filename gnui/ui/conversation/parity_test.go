@@ -120,6 +120,38 @@ func TestNewMessageIsAnnounced(t *testing.T) {
 	heard()
 }
 
+// A message that arrives at the end of the open chat comes in (fades and
+// rises into place) and settles; the chat's first page and a delete that
+// leaves an older message the newest do not.
+func TestNewMessageComesIn(t *testing.T) {
+	r := newRig(t)
+	r.open(ada, msg(ada, "a1", base0, false, "old news"))
+	if r.scr.entering || r.scr.arrived != 0 {
+		t.Fatal("the first page came in")
+	}
+	r.f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(ada), Batch: 9, Last: true, Messages: []abi.Message{msg(ada, "a2", base0+60, false, "fresh")}}
+	}))
+	r.Frame()
+	if !r.scr.entering || r.scr.arrived == 0 {
+		t.Fatal("the new message did not come in")
+	}
+	for i := 0; i < 120 && r.scr.entering; i++ {
+		r.Frame()
+	}
+	if r.scr.entering {
+		t.Fatal("the new message never settled")
+	}
+	arrived := r.scr.arrived
+	r.f.Emit(ev(abi.EventTagMessageDeleted, func(e *abi.Event) {
+		e.MessageDeleted = abi.EventMessageDeleted{Chat: []byte(ada), ID: []byte("a2")}
+	}))
+	r.Frames(2)
+	if r.scr.entering || r.scr.arrived != arrived {
+		t.Fatal("the message left newest by a delete came in")
+	}
+}
+
 // A group's subtitle lists its members by first name, sorted, then You
 // (CV-001).
 func TestGroupSubtitleNamesMembers(t *testing.T) {
@@ -131,11 +163,17 @@ func TestGroupSubtitleNamesMembers(t *testing.T) {
 		}}
 	}), ev(abi.EventTagChatUpdated, func(e *abi.Event) {
 		e.ChatUpdated.Chat = abi.Chat{ID: []byte(group), Name: []byte("Engines"), Kind: abi.ChatKindGroup, LastActivity: 10,
-			Participants: [][]byte{[]byte("2@s.whatsapp.net"), []byte("3@s.whatsapp.net")}}
+			Participants: [][]byte{[]byte("2@s.whatsapp.net"), []byte("9@lid"), []byte("3@s.whatsapp.net"), []byte("2@s.whatsapp.net"), []byte("9@s.whatsapp.net")}}
 	}))
 	r.Frames(2)
 	r.open(group, msg(group, "g1", base0, true, "hello all"))
-	r.must(ui.RoleLabel, "ana, Bo")
+	// Learning our two IDs after the group is already on screen should
+	// replace both placeholders with one "You".
+	r.f.Emit(ev(abi.EventTagMe, func(e *abi.Event) {
+		e.Me = abi.EventMe{ID: []byte("9@s.whatsapp.net"), LID: []byte("9@lid"), HasLID: true}
+	}))
+	r.Frames(2)
+	r.must(ui.RoleLabel, "ana, Bo, You")
 }
 
 // Escape closes the day filter's calendar first, then the search (CS-007).
@@ -568,7 +606,7 @@ func TestQuoteAndCardsSettle(t *testing.T) {
 	r.open(ada, short, reply, mine, link)
 
 	b := r.node(ui.RoleGroup, bubble("You", base0+60)).Bounds
-	q := r.node(ui.RoleButton, "~Ada: the plan").Bounds
+	q := r.node(ui.RoleButton, "Ada Lovelace: the plan").Bounds
 	if w := b[2] - b[0]; w < kindsCardPt {
 		t.Errorf("the reply is %v wide, want the card's %v at least", w, kindsCardPt)
 	}

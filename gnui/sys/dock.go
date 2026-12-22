@@ -25,12 +25,7 @@ func unreadChats(s *state.State) int {
 	now := s.Now().Unix()
 	n := 0
 	for _, a := range s.Accounts {
-		for _, ref := range a.Model.Chats.Order() {
-			c := a.Model.Chats.At(ref)
-			if !c.Archived() && !c.Locked() && !c.Muted(now) && (c.Unread() > 0 || c.MarkedUnread()) {
-				n++
-			}
-		}
+		n += a.UnreadChats(now)
 	}
 	return n
 }

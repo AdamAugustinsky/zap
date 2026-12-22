@@ -180,6 +180,7 @@ type Message struct {
 	Text                string              `json:"text"`
 	Status              string              `json:"status"`
 	Edited              bool                `json:"edited"`
+	EditedAtMS          int64               `json:"edited_at_ms,omitempty"`
 	Deleted             bool                `json:"deleted"`
 	Starred             bool                `json:"starred"`
 	Forwarded           bool                `json:"forwarded"`

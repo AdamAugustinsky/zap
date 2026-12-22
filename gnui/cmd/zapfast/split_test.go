@@ -12,6 +12,7 @@ import (
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core/fake"
 	"zapfast/state"
 )
@@ -225,6 +226,35 @@ func TestDoubleClickTheEmptySidebar(t *testing.T) {
 	}
 }
 
+// At the divider's minimum the badge must leave room for the name and
+// stay inside the button that opens chat info.
+func TestSplitHeaderFitsAIAccess(t *testing.T) {
+	r, _ := keyRig(t)
+	r.Context().SetNativeTooltips(true)
+	a := r.s.Acct()
+	r.open(adaJID)
+	a.OpenSplit(a.Model.Chats.Find([]byte(graceJID)))
+	r.s.SplitShares = []float32{0.1, 0.9}
+	a.SetAIGrant([]byte(adaJID), agent.Grant{Write: true})
+	r.Frames(6)
+	header := r.Must(ui.RoleButton, "Ada Lovelace").Bounds
+	name := r.Must(ui.RoleLabel, "Ada Lovelace").Bounds
+	if name[2]-name[0] < 40 {
+		t.Fatalf("the badge squeezed the chat name to %v", name)
+	}
+	for _, tip := range r.Context().FrameTooltipRegions() {
+		if string(r.Context().TooltipText(tip.Key, nil)) != "AI access · Reply with approval" || tip.Rect[1] < header[1] || tip.Rect[1] >= header[3] {
+			continue
+		}
+		b := tip.Rect
+		if b[0] < header[0] || b[2] > header[2] || b[3] > header[3] {
+			t.Fatalf("badge %v spills outside chat info %v", b, header)
+		}
+		return
+	}
+	t.Fatal("no AI access badge in the narrow pane")
+}
+
 // The divider follows the pointer, not steps: it stays where the drag
 // leaves it, at any share the panes' least width allows.
 func TestTheSplitDividerStaysWhereItIsLeft(t *testing.T) {
@@ -411,5 +441,32 @@ func TestASpacesOwnAppearance(t *testing.T) {
 	r.Play(widgettest.Settle())
 	if !ztheme.Dark() {
 		t.Error("the account's space did not go back to the app's dark")
+	}
+}
+
+// One open tab is enough to choose a second chat. At 960 pt a labeled
+// sidebar would squeeze the second pane out of the layout.
+func TestSidebarSplitPickerAndAISettings(t *testing.T) {
+	f := fake.New(nil)
+	linked(f)
+	r := newRigSized(t, f, 960, 720)
+	r.Frames(3)
+	r.open(adaJID)
+	a := r.s.Acct()
+	r.Play(widgettest.Click(ui.RoleButton, "Split view"), widgettest.Idle(3), widgettest.Type("grace"), widgettest.Idle(2), widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(4))
+	if len(a.Panes()) != 2 || r.openName() != "Grace Hopper" || len(allNodes(r, ui.RoleTextField, "Message")) != 2 {
+		t.Fatalf("expected two visible composers with Grace active, got %v, %q", a.Panes(), r.openName())
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Close the split"), widgettest.Idle(4))
+	if a.SplitOn() || len(a.ChatTabs()) != 2 || r.s.Panes.ListHidden {
+		t.Fatal("ending split should keep both tabs and restore the list")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Split with the next tab"), widgettest.Idle(4))
+	if len(allNodes(r, ui.RoleTextField, "Message")) != 2 {
+		t.Fatal("tab strip did not restore the split")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "AI settings"), widgettest.Idle(2))
+	if r.s.Page != state.PageAI || r.s.AIChat != 0 || !a.SplitOn() || r.s.Settings.AIAccess || len(a.Settings.AI) > 0 {
+		t.Fatal("expected settings navigation without granting access")
 	}
 }

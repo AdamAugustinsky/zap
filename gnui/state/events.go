@@ -49,7 +49,7 @@ func (s *State) policy(a *Account, e *abi.Event, ls int, wasSyncing bool) {
 			if ref := a.Model.Chats.Find(a.Settings.LastChat); ref != 0 && a.Open == 0 {
 				if c, _ := a.Model.Chats.Get(ref); !c.Locked() {
 					if live {
-						a.openChat(ref, s.Focused) // read if it is being looked at
+						a.openChat(ref, s.Focused && s.Page != PageAI) // read if it is being looked at
 					} else {
 						a.setOpen(ref) // it loads when the account comes on screen
 					}
@@ -124,6 +124,16 @@ func (s *State) policy(a *Account, e *abi.Event, ls int, wasSyncing bool) {
 		a.reloadStarred()
 	case abi.EventTagMessages:
 		s.messagesPolicy(a, &e.Messages, live)
+	case abi.EventTagOlderFetched:
+		// A late answer goes to the archive. A bare transcript has no
+		// oldest message to page from, so ask for its first page again.
+		if x := &e.OlderFetched; x.Silent && (a.openIs(x.Chat) || a.IsSplit(x.Chat)) {
+			if v := a.Model.Conversation(x.Chat); v != nil && v.Len() == 0 {
+				cmd := a.Cmd(abi.CommandTagLoadChat)
+				cmd.LoadChat.Chat = x.Chat
+				a.Send(cmd)
+			}
+		}
 	case abi.EventTagSyncing:
 		if wasSyncing && !e.Syncing.Syncing {
 			s.toast(a, []byte(i18n.T("History loaded")), false)
@@ -191,17 +201,21 @@ func (s *State) messagesPolicy(a *Account, m *abi.EventMessages, live bool) {
 			}
 		}
 	}
-	if !m.Last || !a.openIs(m.Chat) {
+	if !m.Last || m.Older {
+		return
+	}
+	open := a.openIs(m.Chat)
+	if !open && !a.IsSplit(m.Chat) {
 		return
 	}
 	v := a.Model.Conversation(m.Chat)
 	if v == nil {
 		return
 	}
-	if !m.Older && m.Complete && v.Len() == 0 {
+	if m.Complete && v.Len() == 0 {
 		a.FetchOlder(m.Chat, false)
 	}
-	if !m.Older && s.Panes.Anchor.Len() > 0 {
+	if open && s.Panes.Anchor.Len() > 0 {
 		anchor := s.Panes.Anchor.At(0)
 		if v.Find(anchor) < 0 && !v.LoadingOlder() && v.Len() > 0 {
 			oldest := v.At(0)
@@ -244,6 +258,23 @@ func (s *State) linkNews(a *Account, live bool) {
 		}
 		if live {
 			a.offlineSaid, a.retrySaid = false, false
+			if was != now {
+				a.resumeEmptyHistory()
+			}
+		}
+	}
+}
+
+// An empty archive page may have arrived before we connected. There is
+// no scroll event to ask for this chat's first page.
+func (a *Account) resumeEmptyHistory() {
+	for _, ref := range a.historyPanes() {
+		c, ok := a.Model.Chats.Get(ref)
+		if !ok || a.LockedAway(ref) {
+			continue
+		}
+		if v := a.Model.Conversation(c.ID()); v != nil && v.Complete() && v.Len() == 0 {
+			a.FetchOlder(v.Chat(), false)
 		}
 	}
 }
@@ -295,6 +326,13 @@ func (s *State) sendRefused(a *Account, r *abi.EventSendRefused, live bool) {
 	open := false
 	if c, ok := a.Model.Chats.Get(a.Open); live && ok && bytes.Equal(c.ID(), r.Chat) {
 		open = true
+	}
+	if r.Unsent.Tag == abi.UnsentTagContact && open && !s.Dialog.Open() && !s.Lock.Locked {
+		// Recover only the selection. The picker revalidates the saved
+		// entry and waits for a new confirmation before sending.
+		d := Dialog{Kind: DialogShareContact, Chat: a.Open, Account: a.Index}
+		d.IDs.Add([]byte(string(r.Unsent.Contact.Phone) + "@s.whatsapp.net"))
+		s.OpenDialog(d)
 	}
 	if r.Unsent.Tag == abi.UnsentTagLocation && open && !s.Dialog.Open() {
 		s.OpenDialog(Dialog{Kind: DialogSendLocation, Chat: a.Open, Text: text})

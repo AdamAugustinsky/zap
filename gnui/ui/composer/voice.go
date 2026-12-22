@@ -13,6 +13,7 @@ import (
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
+	"gonativeui/widget/base"
 
 	"zapfast/abi"
 	"zapfast/core"
@@ -51,7 +52,7 @@ type voice struct {
 	acct    state.AcctRef
 	chat    []byte
 	quote   quote
-	hidden  bool // the quote's chat is hidden (QuoteHidden): it will not go
+	hidden  bool // the quote is unavailable: the recording will wait
 
 	// levels are the loudness of each 50 ms recorded, newest last (a ring
 	// of the last len(levels)); next is the elapsed time of the next one.
@@ -325,10 +326,8 @@ func (v *voice) send(s *Screen, e *screen.Env) {
 	}
 	v.on, v.sending = false, true
 	p := &e.S.Panes
-	// A private reply quoting a chat the reader may not see now sends
-	// nothing: the recording waits as a refused one, the reply stays
-	// (zf:src/app.rs:9086; MM-007).
-	v.hidden = e.S.QuoteHidden(s.acct)
+	// An unavailable quote keeps the recording as a refused one.
+	v.hidden = s.quoteBlocked(s.acct)
 	v.quote.set(p)
 	if !v.hidden {
 		p.Reply.Reset()
@@ -537,9 +536,6 @@ func (v *voice) bar(s *Screen, e *screen.Env) {
 	if v.m.State() != media.Recording {
 		el = v.stopped
 	}
-	c.NextBG(look.Fill.RGBA(r))
-	c.NextBorder(look.Border.RGBA(r), e.Pt(look.BorderW))
-	c.NextRadius(e.Pt(look.Radius))
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
 	c.NextGap(e.Pt(8))
@@ -548,7 +544,7 @@ func (v *voice) bar(s *Screen, e *screen.Env) {
 	c.NextSize(ui.Pct(1), ui.Children(1))
 	c.NextRole(ui.RoleGroup)
 	c.NextSemName(i18n.T("Recording"))
-	c.Push(c.Box(ui.DrawBackground|ui.DrawBorder, "recording"))
+	rexui.BeginComposerBar(k.Kit, ui.HashString(c.ParentKey(), "recording"), 0, true, base.Visual{Inactive: k.Inactive()})
 	// round buttons as big as the field's send button, inside its capsule:
 	// Discard red, as an alert's destructive button, Send the accent
 	if circleButton(k.Kit, i18n.T("Discard"), s.ic.trash, &rexui.ButtonRecipes[rexui.ButtonDestructive]).Clicked {
@@ -556,11 +552,18 @@ func (v *voice) bar(s *Screen, e *screen.Env) {
 		s.st.Focus(e.K.Kit)
 		e.S.Touch()
 	}
-	pulse := float32(0.55 + 0.45*math.Abs(math.Sin(el.Seconds()*3)))
-	c.NextBG(theme.WithAlpha(r.Colors[theme.Danger], pulse))
-	c.NextRadius(e.Pt(5))
-	c.NextSize(ui.Px(e.Pt(10)), ui.Px(e.Pt(10)))
-	c.Box(ui.DrawBackground, "light")
+	// Only a live microphone pulses. At the recording limit this stays
+	// quiet until the user chooses to send or discard.
+	if v.m.State() == media.Recording {
+		pulse := float32(1)
+		if !r.Settings.ReduceMotion {
+			pulse = float32(0.55 + 0.45*math.Abs(math.Sin(el.Seconds()*3)))
+		}
+		c.NextBG(theme.WithAlpha(r.Colors[theme.Danger], pulse))
+		c.NextRadius(e.Pt(4))
+		c.NextSize(ui.Px(e.Pt(8)), ui.Px(e.Pt(8)))
+		c.Box(ui.DrawBackground, "light")
+	}
 	v.clock = format.AppendDuration(v.clock[:0], uint32(el/time.Second))
 	rexui.LabelBytes(k.Kit, v.clock, rexui.LabelOpts{MetaPt: 13})
 	v.wave(e)
@@ -570,31 +573,36 @@ func (v *voice) bar(s *Screen, e *screen.Env) {
 	c.Pop()
 }
 
-// wave draws the levels across the room left, newest on the right
-// (2 pt bars every 3 pt, 2 to 26 pt tall).
+// wave draws the levels across the room left, newest on the right. The
+// empty stretch has a quiet dotted baseline before samples arrive.
 func (v *voice) wave(e *screen.Env) {
 	k := e.K
 	c := e.C()
 	col := k.Theme().Colors[theme.Accent]
+	quiet := theme.WithAlpha(k.Theme().Colors[theme.Label], 0.18)
+	bar, gap := e.Pt(2), e.Pt(2)
 	h := e.Pt(28)
 	c.NextSize(ui.Pct(1), ui.Px(h))
 	c.NextAxis(ui.AxisX)
 	c.NextCross(ui.CrossCenter)
 	c.NextJustify(ui.JustifyEnd)
-	c.NextGap(e.Pt(2))
+	c.NextGap(gap)
 	c.NextRole(ui.RoleImage)
 	c.NextSemName(i18n.T("Recording"))
 	id := c.BoxKeyed(ui.Clip, v.waveK, nil)
 	c.Push(id)
 	r := c.RectOf(v.waveK)
-	room := int((r[2] - r[0]) / e.Pt(3))
-	shown := min(v.n, len(v.levels), max(room, 0))
-	for i := v.n - shown; i < v.n; i++ {
-		lv := v.levels[i%len(v.levels)]
-		c.NextBG(col)
-		c.NextRadius(e.Pt(1))
-		c.NextSize(ui.Px(e.Pt(2)), ui.Px(e.Pt(2+min(lv*4, 1)*24)))
-		c.BoxKeyed(ui.DrawBackground, ui.KeyN(v.waveK, uint64(i%len(v.levels))+1), nil)
+	room := min(len(v.levels), int((r[2]-r[0]+gap)/(bar+gap)))
+	for i := range room {
+		fill, height := quiet, bar
+		if sample := v.n - room + i; sample >= 0 {
+			lv := v.levels[sample%len(v.levels)]
+			fill, height = col, e.Pt(3+min(lv*4, 1)*22)
+		}
+		c.NextBG(fill)
+		c.NextRadius(bar / 2)
+		c.NextSize(ui.Px(bar), ui.Px(height))
+		c.BoxKeyed(ui.DrawBackground, ui.KeyN(v.waveK, uint64(i)+1), nil)
 	}
 	c.Pop()
 }
@@ -641,7 +649,7 @@ func (v *voice) resend(s *Screen, e *screen.Env) {
 	}
 	u := &v.unsent
 	p := &e.S.Panes
-	if e.S.QuoteHidden(u.acct.A) {
+	if s.quoteBlocked(u.acct.A) {
 		quoteUnavailable(e.S) // cancelling the reply sends it unquoted
 		return
 	}

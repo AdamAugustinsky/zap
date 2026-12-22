@@ -161,7 +161,10 @@ func (e *Engine) pumpPrefetch() {
 		if n, err := e.arch.MessageCount(id); err != nil || n >= prefetchFill {
 			continue
 		}
-		e.fetchOlder(id, false)
+		e.fetchOlder(id)
+		if r := e.older[id]; r != nil {
+			r.background = true
+		}
 		return
 	}
 }
@@ -276,6 +279,7 @@ func (e *Engine) forgetAccount() {
 	clear(e.recentHashes)
 	clear(e.privacy)
 	clear(e.prefetched)
+	clear(e.historyWindows)
 	e.pinLimit = false
 	e.emitChats()
 }

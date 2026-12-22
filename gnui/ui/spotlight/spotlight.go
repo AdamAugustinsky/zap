@@ -11,7 +11,6 @@ package spotlight
 
 import (
 	"bytes"
-	gformat "gonativeui/format"
 	"strings"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
+	"gonativeui/widget/base"
 
 	"zapfast/abi"
 	"zapfast/format"
@@ -48,8 +48,9 @@ var caps = [numSections]int{secRecent: 6, secActions: 2, secChats: 5, secPeople:
 // result is one row.
 type result struct {
 	sec    section
-	acct   int // its account's index in State.Accounts
-	ref    model.ChatRef
+	acct   int    // its account's index in State.Accounts
+	serial uint64 // the account that occupied that index
+	key    ui.Key // stable across reordering, even if the displayed name changes
 	jid    []byte // the chat's (or the person's) id
 	msg    []byte // a message's id
 	title  string
@@ -75,16 +76,25 @@ const spaceColourWords = "colour color theme tint grain appearance"
 // Screen is the overlay.
 type Screen struct {
 	pal     rexui.PaletteState
+	split   splitPicker
 	query   string
 	needle  string
 	changed time.Time // when the text last changed
 	sent    string    // the text the accounts were asked for
-	gens    []uint32  // each account's SearchHits answer, as last read
+	gens    []resultSource
+	locale  i18n.Locale
 	rows    []result
 	// items are the palette's rows: a section's header (-1 - its section)
 	// or a result's index in rows
 	items []int
 	ic    struct{ doc, photo, video, link, msg, palette icon.ID }
+}
+
+// resultSource changes when a row's visibility, name or search answer changes.
+type resultSource struct {
+	serial                    uint64
+	linked                    bool
+	chats, contacts, me, hits uint32
 }
 
 // New is the overlay, closed.
@@ -93,6 +103,7 @@ func New() *Screen { return &Screen{} }
 // Init readies its icons.
 func (s *Screen) Init(e *screen.Env) error {
 	k := e.K
+	s.pal.Nav.Selectable = s.selectable
 	s.ic.doc = k.AddIcon(ztheme.ToolIcon("file-text"))
 	s.ic.photo = k.AddIcon(ztheme.ToolIcon("image"))
 	s.ic.video = k.AddIcon(ztheme.ToolIcon("video"))
@@ -112,28 +123,54 @@ const rowPt = 44
 func (s *Screen) Build(e *screen.Env) {
 	st := e.S
 	if !st.Spotlight || st.Lock.Locked {
-		if s.pal.Open {
+		st.SplitPicker = false
+		if s.pal.Open || s.split.serial != 0 {
 			s.reset()
 		}
 		return
 	}
 	k := e.K
+	name, hint := i18n.T("Search everything"), i18n.T("Chats, people, messages, files")
+	if st.SplitPicker {
+		if s.pal.Open && s.split.serial == 0 {
+			s.reset()
+		}
+		if !s.split.prepare(st.Acct()) {
+			s.close(e)
+			return
+		}
+		name, hint = i18n.T("Open beside the open chat"), i18n.T("Search chats")
+	} else if s.split.serial != 0 {
+		s.reset()
+	}
 	s.pal.Show(string(st.Req.SpotlightText)) // opens it, and adds what a key typed
 	st.Req.SpotlightText = st.Req.SpotlightText[:0]
-	p, ok := rexui.BeginPalette(k.Kit, i18n.T("Search everything")+"###spotlight", &s.pal, rexui.PaletteOpts{Placeholder: i18n.T("Chats, people, messages, files")})
+	// Keep the search field and its keyboard hints in view even when the
+	// window is short. Only the results between them should scroll.
+	_, height := e.C().Size()
+	windowPt := float32(height) / k.Scale()
+	top := min(rexui.PaletteLook.Top, windowPt/10)
+	p, ok := rexui.BeginPalette(k.Kit, name+"###spotlight", &s.pal, rexui.PaletteOpts{
+		Placeholder: hint,
+		Top:         top,
+		MaxHeight:   min(rexui.PaletteLook.MaxHeight, max(rowPt, windowPt-top-104)),
+	})
 	if !ok { // a click outside closed it
 		s.close(e)
+		return
+	}
+	if st.SplitPicker {
+		s.buildSplit(e, &p)
 		return
 	}
 	if p.QueryChanged {
 		s.query = strings.TrimSpace(p.Query)
 		s.needle = format.Fold(s.query)
 		s.changed = time.Now()
-		s.collect(e)
 	}
 	s.ask(e)
-	if s.hitsChanged(e) {
-		s.collect(e)
+	if s.sourcesChanged(e) || p.QueryChanged {
+		s.refresh(e, p.QueryChanged)
 	}
 	p.Results(len(s.items))
 	for i, it := range s.items {
@@ -152,11 +189,45 @@ func (s *Screen) Build(e *screen.Env) {
 	}
 }
 
+// Header positions can change as sections appear and disappear. Navigation
+// must use the current sections even on their first frame.
+func (s *Screen) selectable(i int) bool {
+	if s.split.serial != 0 {
+		return i > 0 // a single heading above the chats and paging controls
+	}
+	return i >= 0 && i < len(s.items) && s.items[i] >= 0
+}
+
+// The search field may have already accepted Enter for the previous frame's
+// selection. Follow that result when live updates move it to another row.
+func (s *Screen) refresh(e *screen.Env, newQuery bool) {
+	nav := &s.pal.Nav
+	var selected ui.Key
+	if !newQuery && s.selectable(nav.Sel) {
+		selected = s.rows[s.items[nav.Sel]].key
+	}
+	s.collect(e)
+	if selected == 0 {
+		return
+	}
+	for i, it := range s.items {
+		if it >= 0 && s.rows[it].key == selected {
+			if i != nav.Sel {
+				nav.Select(i)
+			}
+			return
+		}
+	}
+	// Drop the pending activation too. With no rows the palette skips
+	// Nav.End, so otherwise Enter could activate a later search result.
+	*nav = base.ListNav{Sel: -1, Selectable: s.selectable}
+}
+
 // row builds result rw as the palette's row i.
 func (s *Screen) row(e *screen.Env, p *rexui.Palette, i int, rw *result) {
 	c, k := e.C(), e.K.Kit
 	r := k.Theme()
-	row := p.Row(i, c.Fmt().Str(rw.title).Str("###result").Int(i).String(), rexui.ListRowOpts{Height: rowPt, Gap: theme.Space3})
+	row := p.Row(i, c.Fmt().Str(rw.title).Str("###result").Uint64(uint64(rw.key)).String(), rexui.ListRowOpts{Height: rowPt, Gap: theme.Space3})
 	side := e.Pt(28)
 	c.NextSize(ui.Px(side), ui.Px(side))
 	c.NextAxis(ui.AxisX)
@@ -190,7 +261,8 @@ func (s *Screen) row(e *screen.Env, p *rexui.Palette, i int, rw *result) {
 func (s *Screen) meta(e *screen.Env, rw *result) string {
 	var b strings.Builder
 	if rw.ts > 0 {
-		b.WriteString(stamp(rw.ts, e.S.Now()))
+		var stamp [64]byte
+		b.Write(format.AppendChatStamp(stamp[:0], i18n.Current(), time.Unix(rw.ts, 0), e.S.Now()))
 	}
 	if len(e.S.Accounts) > 1 {
 		if a := s.acct(e, rw.acct); a != nil {
@@ -201,18 +273,6 @@ func (s *Screen) meta(e *screen.Env, rw *result) string {
 		}
 	}
 	return b.String()
-}
-
-// stamp is a message's time: the hour today, Yesterday, then the date.
-func stamp(ts int64, now time.Time) string {
-	t := time.Unix(ts, 0)
-	switch format.DaysSince(t, now) {
-	case 0:
-		return string(format.AppendTimeOfDay(nil, t.Hour(), t.Minute(), format.Hour12()))
-	case 1:
-		return i18n.T("Yesterday")
-	}
-	return gformat.Date(t)
 }
 
 func accountName(a *state.Account) []byte {
@@ -266,15 +326,17 @@ func (s *Screen) ask(e *screen.Env) {
 	}
 }
 
-// hitsChanged reports whether an account's archive has answered since.
-func (s *Screen) hitsChanged(e *screen.Env) bool {
+func (s *Screen) sourcesChanged(e *screen.Env) bool {
 	n := len(e.S.Accounts)
+	changed := s.locale != i18n.Current() || len(s.gens) != n
+	s.locale = i18n.Current()
 	if len(s.gens) != n {
-		s.gens = make([]uint32, n)
+		s.gens = make([]resultSource, n)
 	}
-	changed := false
 	for i, a := range e.S.Accounts {
-		if g := a.Model.Answer(abi.EventTagSearchHits).Gen(); g != s.gens[i] {
+		m := a.Model
+		g := resultSource{serial: a.Serial, linked: m.Linked(), chats: m.Chats.Gen(), contacts: m.Contacts.Gen(), me: m.Me.Gen(), hits: m.Answer(abi.EventTagSearchHits).Gen()}
+		if g != s.gens[i] {
 			s.gens[i], changed = g, true
 		}
 	}
@@ -288,6 +350,10 @@ func (s *Screen) collect(e *screen.Env) {
 	add := func(rw result) {
 		if count[rw.sec] < caps[rw.sec] {
 			count[rw.sec]++
+			rw.serial = e.S.Accounts[rw.acct].Serial
+			key := ui.KeyN(ui.Key(rw.serial), uint64(rw.sec))
+			key = ui.KeyN(key, uint64(rw.act))
+			rw.key = ui.HashString(ui.HashString(key, model.S(rw.jid)), model.S(rw.msg))
 			s.rows = append(s.rows, rw)
 		}
 	}
@@ -307,7 +373,7 @@ func (s *Screen) collect(e *screen.Env) {
 				if ch.Locked() || ch.Archived() {
 					continue
 				}
-				add(result{sec: secRecent, acct: ai, ref: ref, jid: ch.ID(), title: model.S(title(a, ch)), sub: preview(ch)})
+				add(result{sec: secRecent, acct: ai, jid: ch.ID(), title: model.S(title(a, ch)), sub: preview(ch)})
 			}
 			continue
 		}
@@ -322,20 +388,19 @@ func (s *Screen) collect(e *screen.Env) {
 			folded := format.Fold(model.S(t))
 			switch {
 			case strings.HasPrefix(folded, s.needle):
-				add(result{sec: secChats, acct: ai, ref: ref, jid: ch.ID(), title: model.S(t), sub: preview(ch)})
-			case strings.Contains(folded, s.needle):
-				later = append(later, result{sec: secChats, acct: ai, ref: ref, jid: ch.ID(), title: model.S(t), sub: preview(ch)})
+				add(result{sec: secChats, acct: ai, jid: ch.ID(), title: model.S(t), sub: preview(ch)})
+			case strings.Contains(folded, s.needle) || strings.Contains(format.Fold(model.S(m.GroupSearchNames(ch))), s.needle):
+				later = append(later, result{sec: secChats, acct: ai, jid: ch.ID(), title: model.S(t), sub: preview(ch)})
 			}
 		}
 		for _, rw := range later {
 			add(rw)
 		}
 		// people with no chat yet
-		me := m.Me.ID()
 		for i := 0; i < m.Contacts.Len(); i++ {
 			ct := m.Contacts.At(i)
 			id := ct.ID()
-			if bytes.Equal(id, me) || m.Chats.Find(id) != 0 || !strings.Contains(format.Fold(model.S(ct.DisplayName())), s.needle) {
+			if m.Me.Is(id) || m.Chats.Find(id) != 0 || !strings.Contains(format.Fold(model.S(ct.DisplayName())), s.needle) {
 				continue
 			}
 			add(result{sec: secPeople, acct: ai, jid: id, title: model.S(ct.DisplayName()), sub: model.S(format.AppendPhone(nil, model.S(model.Phone(id)))), person: true})
@@ -399,7 +464,7 @@ func (s *Screen) collect(e *screen.Env) {
 // addMessage adds a message hit: a file or a link under Files and links,
 // the rest under Messages, with the chat and the matched text.
 func (s *Screen) addMessage(add func(result), ai int, a *state.Account, ch model.Chat, id []byte, kind abi.ContentTag, txt []byte, ts int64) {
-	rw := result{sec: secMessages, acct: ai, ref: ch.Ref(), jid: ch.ID(), msg: append([]byte(nil), id...), ts: ts,
+	rw := result{sec: secMessages, acct: ai, jid: ch.ID(), msg: append([]byte(nil), id...), ts: ts,
 		title: model.S(title(a, ch)), sub: snippet(model.S(txt), s.needle)}
 	switch kind {
 	case abi.ContentTagDocument:
@@ -426,20 +491,26 @@ func (s *Screen) addMessage(add func(result), ai int, a *state.Account, ch model
 // hitText is the text a hit matched in: its text, a caption or a file name.
 func hitText(m *abi.Message) []byte {
 	c := &m.Content
+	var text []byte
 	switch c.Tag {
 	case abi.ContentTagText:
-		return c.Text.Text
+		text = c.Text.Text
+	case abi.ContentTagInteractive:
+		text = c.Interactive.Text
 	case abi.ContentTagDocument:
-		if len(c.Document.Caption) > 0 {
-			return c.Document.Caption
+		text = c.Document.Caption
+		if len(text) == 0 {
+			text = c.Document.FileName
 		}
-		return c.Document.FileName
 	case abi.ContentTagImage:
-		return c.Image.Caption
+		text = c.Image.Caption
 	case abi.ContentTagVideo:
-		return c.Video.Caption
+		text = c.Video.Caption
 	}
-	return nil
+	if len(text) > 0 {
+		return text
+	}
+	return []byte(format.ContentSummary(c))
 }
 
 // snippet is a line of txt round the needle's first match: from the start
@@ -506,6 +577,9 @@ func wordsMatch(words, needle string) bool {
 // open opens a result, in its account.
 func (s *Screen) open(e *screen.Env, rw result) {
 	st := e.S
+	if st.Lock.Locked {
+		return
+	}
 	if rw.act == actSpaceColour {
 		s.close(e)
 		st.Req.SpaceColour = true // the shell opens it (ui/shell/menu.go)
@@ -513,7 +587,15 @@ func (s *Screen) open(e *screen.Env, rw result) {
 		return
 	}
 	a := s.acct(e, rw.acct)
-	if a == nil {
+	if a == nil || a.Serial != rw.serial || !a.Model.Linked() {
+		return
+	}
+	ref := a.Model.Chats.Find(rw.jid)
+	if rw.person {
+		if ref != 0 || a.Model.Contacts.Find(rw.jid) < 0 {
+			return
+		}
+	} else if ch, ok := a.Model.Chats.Get(ref); !ok || ch.Locked() || (rw.sec == secRecent && ch.Archived()) {
 		return
 	}
 	s.close(e)
@@ -528,7 +610,7 @@ func (s *Screen) open(e *screen.Env, rw result) {
 		st.OpenMessageIn(a.ID, rw.jid, rw.msg)
 	default:
 		a.SetMode(state.ListChats)
-		a.OpenChat(rw.ref)
+		a.OpenChat(ref)
 	}
 	// The palette is how one goes to a chat to write in it.
 	st.Req.FocusComposer = true
@@ -538,6 +620,7 @@ func (s *Screen) open(e *screen.Env, rw result) {
 // close closes the overlay.
 func (s *Screen) close(e *screen.Env) {
 	e.S.Spotlight = false
+	e.S.SplitPicker = false
 	e.C().SetFocus(0)
 	e.S.Touch()
 	s.reset()
@@ -545,6 +628,7 @@ func (s *Screen) close(e *screen.Env) {
 
 func (s *Screen) reset() {
 	s.pal.Hide()
+	s.split = splitPicker{}
 	s.query, s.needle, s.sent = "", "", ""
 	s.rows, s.items = s.rows[:0], s.items[:0]
 }

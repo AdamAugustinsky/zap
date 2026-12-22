@@ -631,8 +631,9 @@ func (b *blk) cardBuild(r screen.Rect) {
 	}
 	c.NextPos(0, 0)
 	c.NextFlags(base.Floating)
+	radius := b.pt(ztheme.Nested())
 	c.NextBG(theme.WithAlpha(b.col(theme.Window), 0.35))
-	c.NextRadius(b.pt(ztheme.Nested()))
+	c.NextRadius(radius)
 	c.NextCursor(ui.CursorPointer)
 	pr := k.PressState(b.lbl(name, 70), base.HoverOn)
 	k.BeginPress(&pr, ui.RoleButton, ui.Px(r.W), ui.Px(r.H), ui.DrawBackground, nil)
@@ -674,7 +675,7 @@ func (b *blk) cardBuild(r screen.Rect) {
 	} else {
 		b.icon(icDownload, b.dim(), ax, 0, b.pt(24), r.H)
 	}
-	k.FocusRing(pr.ID, pr.Visual, b.pt(8))
+	k.FocusRing(pr.ID, pr.Visual, radius)
 	sig := k.EndPress(&pr)
 	b.autoDownload()
 	if sig.Clicked && !downloading {

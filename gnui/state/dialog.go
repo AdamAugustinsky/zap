@@ -36,6 +36,7 @@ const (
 	DialogStickerMaker // ui/stickermaker
 	DialogCropper      // ui/cropper: N is the staged attachment
 	DialogMessageInfo  // Chat, IDs: the message (the pane, as a dialog where it has no room)
+	DialogShareContact // Account, Chat: destination. IDs: optional contact to preview.
 )
 
 // Dialog is the open dialog and what it is about. Its fields are values:

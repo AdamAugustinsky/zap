@@ -159,7 +159,7 @@ func (s *Screen) still(e *screen.Env, r screen.Rect, sig ui.Signal) {
 		}
 	}
 	if !p.natural || shown == 0 {
-		s.spinner(e, r)
+		s.spinner(e)
 		return
 	}
 	v := &s.v
@@ -207,73 +207,62 @@ func (s *Screen) inMedia(x, y float32) bool {
 }
 
 // spinner centres a spinner on the stage.
-func (s *Screen) spinner(e *screen.Env, r screen.Rect) {
-	c, k := e.C(), e.K
-	side := e.Pt(48)
-	place(e, (r.W-side)/2, (r.H-side)/2, side, side, "loading")
-	rexui.Spinner(k.Kit, i18n.T("Loading"), rexui.SpinnerOpts{})
-	c.Pop()
+func (s *Screen) spinner(e *screen.Env) {
+	e.C().NextCenter()
+	rexui.Spinner(e.K.Kit, i18n.T("Loading"), rexui.SpinnerOpts{})
 }
 
-// failure says the picture cannot be shown, with "Open externally"
-// (image_preview.rs:701).
+// failure keeps the explanation and the available recovery action together.
 func (s *Screen) failure(e *screen.Env, r screen.Rect) {
 	c, k := e.C(), e.K
-	w, h := min(r.W, e.Pt(420)), e.Pt(88)
-	place(e, (r.W-w)/2, (r.H-h)/2, w, h, "failure")
-	c.NextGap(e.Pt(8))
-	rexui.Label(k.Kit, i18n.T("This image could not be displayed in Zap."), rexui.LabelOpts{Wrap: true})
-	if rexui.Button(k.Kit, i18n.T("Open externally"), rexui.ButtonOpts{}).Clicked {
+	c.NextCenter()
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisY, ui.CrossCenter, "failure", ui.Px(min(r.W, e.Pt(400))), ui.Children(1), 0)
+	k.Icon(s.ic.failed, k.Theme().Colors[theme.Label2])
+	k.NextAlign(ui.AlignCenter)
+	rexui.Label(k.Kit, i18n.T("This image could not be displayed in Zap."), rexui.LabelOpts{Style: rexui.TextHeadline, Wrap: true})
+	if rexui.ButtonIcon(k.Kit, s.ic.open, i18n.T("Open externally"), rexui.ButtonOpts{Size: theme.SizeLarge}).Clicked {
 		s.openExternal(e)
 	}
-	c.Pop()
+	k.EndContainer()
 }
 
-// pending is an item whose attachment is not here yet: its own thumbnail, or
-// the kind's symbol, and the button that fetches it. Nothing stands in for
-// another file.
+// pending shows the item's own thumbnail, or identifies its media type. The
+// action, progress, and any retry message stay directly under the preview.
 func (s *Screen) pending(e *screen.Env, r screen.Rect) {
 	c, k := e.C(), e.K
-	th := k.Theme()
-	disc := min(e.Pt(220), r.W-e.Pt(32), r.H-e.Pt(96))
-	disc = max(disc, e.Pt(64))
-	x, y := (r.W-disc)/2, (r.H-disc)/2-e.Pt(24)
-	s.mediaRect = [4]float32{r.X + x, r.Y + y, r.X + x + disc, r.Y + y + disc}
+	c.NextCenter()
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisY, ui.CrossCenter, "pending media", ui.Px(min(r.W-e.Pt(24), e.Pt(360))), ui.Children(1), 0)
+	var preview ui.ID
+	label, glyph := i18n.T("Photo"), s.ic.bigPhoto
+	if s.isVideo() {
+		label, glyph = i18n.T("Video"), s.ic.bigVideo
+	}
 	if i := s.r.thumb; i >= 0 && i < len(s.album) && s.album[i].thumb != nil {
 		it := &s.album[i]
 		h, _ := s.cache.Request(img.Key{Hash: it.thumbHash}, img.Bytes(it.thumb))
-		c.NextPos(x, y)
-		k.NextSize(ui.Px(disc), ui.Px(disc))
-		c.NextFlags(base.Floating)
-		k.Image(1, h, ui.FitContain, e.Pt(8), i18n.T("Photo"))
+		side := max(e.Pt(64), min(e.Pt(220), r.W-e.Pt(32), r.H-e.Pt(116)))
+		k.NextSize(ui.Px(side), ui.Px(side))
+		preview = k.Image(1, h, ui.FitContain, e.Pt(8), label)
 	} else {
-		place(e, x, y, disc, disc, "kind")
-		ic := s.ic.bigPhoto
-		if s.isVideo() {
-			ic = s.ic.bigVideo
-		}
-		k.Icon(ic, th.Colors[theme.Label3])
-		c.Pop()
+		preview = k.Icon(glyph, k.Theme().Colors[theme.Label2])
+		rexui.Label(k.Kit, label, rexui.LabelOpts{Style: rexui.TextTitle2})
 	}
+	s.mediaRect = c.Rect(preview)
 	dl := s.dlOf()
-	bw, bh := e.Pt(200), e.Pt(76)
-	by := y + disc + e.Pt(8)
 	if dl.downloading {
-		side := e.Pt(32)
-		place(e, (r.W-side)/2, y+(disc-side)/2, side, side, "downloading")
 		rexui.Spinner(k.Kit, i18n.T("Downloading"), rexui.SpinnerOpts{})
-		c.Pop()
-		return
+	} else {
+		if dl.err != "" {
+			k.NextAlign(ui.AlignCenter)
+			rexui.Label(k.Kit, dl.err, rexui.LabelOpts{Color: rexui.DangerText, Wrap: true})
+		}
+		if rexui.ButtonIcon(k.Kit, s.ic.download, i18n.T("Download"), rexui.ButtonOpts{Variant: rexui.ButtonPrimary, Size: theme.SizeLarge}).Clicked {
+			s.download()
+		}
 	}
-	place(e, (r.W-bw)/2, by, bw, bh, "download")
-	c.NextGap(e.Pt(8))
-	if dl.err != "" {
-		rexui.Label(k.Kit, dl.err, rexui.LabelOpts{Color: rexui.Of(theme.Red), Wrap: true})
-	}
-	if rexui.Button(k.Kit, i18n.T("Download"), rexui.ButtonOpts{}).Clicked {
-		s.download()
-	}
-	c.Pop()
+	k.EndContainer()
 }
 
 // pointer is what the pointer asked of the picture this frame, relative to

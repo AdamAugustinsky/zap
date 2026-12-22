@@ -16,7 +16,7 @@ type strs struct {
 	openThemes, howTheme, tagline, shortcuts, about, sourceCode        string
 	edit                                                               string
 	creditBefore, creditAfter                                          string
-	updateTitle, releaseNotes, checkingDownload, downloading, progress string
+	releaseNotes, checkingDownload, downloading, progress              string
 	of, readyToInstall, finishFirst, restart, preparing, fromGitHub    string
 	retry, download                                                    string
 	checking, upToDate, noFeed, notChecked, failed, failedFor          string
@@ -46,7 +46,7 @@ func (t *strs) build() {
 	t.shortcuts, t.about, t.sourceCode = T("Keyboard shortcuts"), T("About"), T("Source code")
 	credit := T("Built with love by {name}")
 	t.creditBefore, t.creditAfter, _ = strings.Cut(credit, "{name}")
-	t.updateTitle, t.releaseNotes = T("Update Zap"), T("Release notes")
+	t.releaseNotes = T("Release notes")
 	t.checkingDownload, t.downloading, t.progress = T("Checking download…"), T("Downloading update…"), T("Download progress")
 	t.of = T("of")
 	t.readyToInstall = T("Ready to install")

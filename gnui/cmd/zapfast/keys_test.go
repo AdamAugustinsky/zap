@@ -541,16 +541,17 @@ func (r *rig) tabWalk(n int, mods ui.Mods) []string {
 // SH-016: the main window's Tab walks upstream's order with every screen's
 // stops (zf:src/demo.rs main_tab_cycle): the composer, Send (the
 // microphone while it is empty), Attach, Emoji, phone links, the header's Search, the
-// rail top to bottom and our avatar, the list's New chat and Hide, its
+// rail top to bottom and our avatar, the list's filters, New chat and Hide, its
 // search field and the chips (the ones that fit, then More, which the rest
 // fold into); it wraps, and Shift+Tab walks it back.
 func TestTabWalksTheMainWindowInUpstreamsOrder(t *testing.T) {
 	r, f := keyRig(t)
 	r.open(adaJID)
 	phoneMessages(r, f)
-	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "+1 555 0100", "+1 555 0101", "+1 555 0102", "Search messages",
-		"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
-		"New chat (⌘N)", "Hide the chat list (⌘B)", "Search", "All", "Unread", "Private", "More"}
+	r.Play(widgettest.Click(ui.RoleButton, "Chat filters"), widgettest.Idle(2))
+	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "+1 555 0100", "+1 555 0101", "+1 555 0102", "Search messages", "AI access",
+		"Chats", "Calls", "Starred messages", "Archived", "Split view", "AI settings", "Search everything", "Float chat", "Keyboard shortcuts", "Settings", "Switch account",
+		"Chat filters", "New chat (⌘N)", "Hide the chat list (⌘B)", "Search", "All", "Unread", "Private", "Favorites", "More"}
 	got := r.tabWalk(len(want)+1, 0)
 	if fmt.Sprint(got) != fmt.Sprint(append(want, want[0])) {
 		t.Fatalf("Tab walked\n%q\nwant\n%q", got, want)
@@ -689,8 +690,8 @@ func TestTabReachesTheSearchPane(t *testing.T) {
 	r.s.Panes.Pane = state.PaneSearch
 	r.s.Touch()
 	r.Frames(3)
-	got := r.tabWalk(8, 0)
-	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "Search messages", "Close search", "Filter by date", "Search"}
+	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "Search messages", "AI access", "Close search", "Filter by date", "Search"}
+	got := r.tabWalk(len(want), 0)
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("Tab walked\n%q\nwant\n%q", got, want)
 	}
@@ -705,8 +706,8 @@ func TestTabWalksTheCallsPageInUpstreamsOrder(t *testing.T) {
 	r.s.Page = state.PageCalls
 	r.s.Touch()
 	r.Frames(3)
-	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "Search messages",
-		"Chats", "Calls", "Starred messages", "Archived", "Settings", "Switch account",
+	want := []string{"Message", "Record a voice message", "Attach", "Emoji, GIFs, and stickers", "Search messages", "AI access",
+		"Chats", "Calls", "Starred messages", "Archived", "Split view", "AI settings", "Search everything", "Keyboard shortcuts", "Settings", "Switch account",
 		"New call", "Search name or number", "All", "Missed"}
 	if got := r.tabWalk(len(want)+1, 0); fmt.Sprint(got) != fmt.Sprint(append(want, want[0])) {
 		t.Errorf("Tab walked\n%q\nwant\n%q", got, want)

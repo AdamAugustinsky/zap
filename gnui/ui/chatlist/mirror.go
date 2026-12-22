@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"zapfast/abi"
+	"zapfast/format"
+	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
 )
@@ -32,6 +34,7 @@ type starred struct {
 type mirror struct {
 	serial uint64 // the account's (state.Account.Serial)
 	gen    uint64
+	lang   i18n.Locale
 
 	labels []label
 	labGen uint32
@@ -59,6 +62,10 @@ func (m *mirror) labelIndex(id []byte) int {
 // refreshMirror brings the account's mirror up to the model's answers.
 func (s *Screen) refreshMirror(a *state.Account, m *mirror) {
 	st := a.Model
+	if l := i18n.Current(); m.lang != l {
+		m.lang = l
+		m.hitOK, m.starOK = false, false
+	}
 	if g := st.LabelGen(); !m.labOK || g != m.labGen {
 		m.labOK, m.labGen = true, g
 		m.labels = m.labels[:0]
@@ -82,7 +89,7 @@ func (s *Screen) refreshMirror(a *state.Account, m *mirror) {
 					}
 					x := &ev.SearchHits.Messages[j]
 					m.hits = append(m.hits, hit{chat: string(x.Chat), id: string(x.ID), ts: x.Timestamp, fromMe: x.FromMe,
-						sender: senderOf(x), text: summarize(x)})
+						sender: senderOf(x), text: format.ContentSummary(&x.Content)})
 				}
 			}
 		}
@@ -98,7 +105,7 @@ func (s *Screen) refreshMirror(a *state.Account, m *mirror) {
 			}
 			x := &ev.StarredList.Starred[j]
 			m.starred = append(m.starred, starred{chat: string(x.Message.Chat), id: string(x.Message.ID), ts: x.Message.Timestamp,
-				at: x.StarredAt, fromMe: x.Message.FromMe, sender: senderOf(&x.Message), text: summarize(&x.Message)})
+				at: x.StarredAt, fromMe: x.Message.FromMe, sender: senderOf(&x.Message), text: format.ContentSummary(&x.Message.Content)})
 		}
 		slices.SortStableFunc(m.starred, func(a, b starred) int {
 			switch {

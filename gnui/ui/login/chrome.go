@@ -12,24 +12,28 @@ import (
 	"zapfast/ui/screen"
 )
 
-// The linking and lock screens share a card: the logo, the name and a line
-// under it. Their draggable strip across the top (zf:src/ui/mod.rs
-// titlebar_strip) is the shell's toolbar band.
-
-// markPNG is the app icon's tile (packaging/macos/icon-1024.svg) rastered at 192 px, 3×
-// the 64 pt it is shown at, with transparent corners.
+// markPNG is the 192 px raster of the app icon with transparent corners.
 //
 //go:embed mark.png
 var markPNG []byte
 
 const (
-	markPt   = 64
+	markPt   = 40
 	markHash = 0x7A9FD00D0A11 // names the logo in the image cache
 )
 
-// Mark draws the logo, 64 points square, as the first thing in the card. Until
-// the cache has decoded it (a frame or two) the box shows the skeleton fill.
-func Mark(e *screen.Env) {
+// Header pairs the Zap mark with the task at hand on linking and lock screens.
+func Header(e *screen.Env, title string) {
+	k := e.K
+	k.NextGap(12)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "access-header", ui.Pct(1), ui.Children(1), 0)
+	mark(e)
+	k.NextWidth(ui.Pct(1).Strict(0))
+	rexui.Label(k.Kit, title, rexui.LabelOpts{Style: rexui.TextTitle1, Wrap: true})
+	k.EndContainer()
+}
+
+func mark(e *screen.Env) {
 	k := e.K
 	px := int32(e.Pt(markPt))
 	var h img.Handle
@@ -67,7 +71,9 @@ func (s *Scroller) Begin(e *screen.Env, r screen.Rect, name string) {
 		}
 	}
 	c.NextSize(ui.Pct(1), ui.Children(1))
-	c.NextPadding(0, pad, 0, pad)
+	// The space below a centred card is already in the viewport. Adding
+	// the rounded top space again can create a one-pixel scroll range.
+	c.NextPadding(0, pad, 0, e.Pt(edge))
 	c.NextAxis(ui.AxisY)
 	c.NextCross(ui.CrossCenter)
 	c.Push(c.BoxKeyed(0, ui.HashString(0, name+"-content"), nil))

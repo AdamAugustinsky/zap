@@ -205,13 +205,9 @@ func (s *Screen) copyRow(dst []byte, a *state.Account, ch model.Chat, m model.Me
 	dst = append(dst, "] "...)
 	dst = append(dst, s.senderStr(a, m)...)
 	dst = append(dst, ": "...)
-	if _, qs, qsum, ok := m.Quote(); ok {
-		name := qs
-		if isJID(name) {
-			name = a.Model.DisplayName(name)
-		}
+	if _, _, qsum, ok := m.Quote(); ok {
 		dst = append(dst, "(replying to "...)
-		dst = append(dst, name...)
+		dst, _, _ = a.Model.AppendQuoteName(dst, m, &s.dec)
 		dst = append(dst, ": \""...)
 		plain := markup.Plain(qsum, nil)
 		n := 0

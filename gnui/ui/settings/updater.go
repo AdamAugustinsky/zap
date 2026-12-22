@@ -135,13 +135,11 @@ type Feed interface {
 	Fetch(ctx context.Context, r *Release, w io.Writer, limit int64, progress func(received, total int64)) error
 }
 
-// Installer replaces the running app with the downloaded, verified file and
-// restarts it. TODO(updater): the install step needs the release packaging
-// (plan: Packaging); until then Restart to update reports it cannot.
+// Installer hands the verified download to the relaunch helper.
 type Installer func(path string) error
 
 // Updates is the updater: it checks a feed, downloads and verifies a
-// release, and reports its state to the window and to the shell's banner.
+// release, and reports its state to Settings and the titlebar.
 type Updates struct {
 	mu                          sync.Mutex
 	snap                        Snapshot
@@ -169,7 +167,7 @@ type Updates struct {
 // NewUpdates returns the updater over the feed the environment names, else
 // over the release feed (none outside release builds).
 func NewUpdates() *Updates {
-	u := &Updates{now: time.Now, wake: func() {}}
+	u := &Updates{now: time.Now, wake: func() {}, quit: quitApp}
 	u.keys = publisherKeys()
 	v, named := os.LookupEnv("ZAPFAST_UPDATE_FEED")
 	if !named {
@@ -201,15 +199,15 @@ func (u *Updates) SetInstaller(i Installer)        { u.mu.Lock(); u.install = i;
 func (u *Updates) SetWake(f func())                { u.mu.Lock(); u.wake = f; u.mu.Unlock() }
 func (u *Updates) SetDir(dir string)               { u.mu.Lock(); u.dir = dir; u.mu.Unlock() }
 
-// attached is the state attach gave (nil before the window first opened).
+// attached is the state shared by the main and Settings windows.
 func (u *Updates) attached() *state.State {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.st
 }
 
-// attach lets the updater wake the main window as well.
-func (u *Updates) attach(s *state.State) {
+// Attach lets background work wake the main window before Settings opens.
+func (u *Updates) Attach(s *state.State) {
 	u.mu.Lock()
 	u.st = s
 	u.mu.Unlock()
@@ -220,13 +218,6 @@ func (u *Updates) Snapshot() Snapshot {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.snap
-}
-
-// Available is the release a check found, for the banner "ZapFast X is
-// available" (UP-002).
-func (u *Updates) Available() (Release, bool) {
-	s := u.Snapshot()
-	return s.Release, s.Release.Version != ""
 }
 
 // HasFeed reports whether a feed is configured.
@@ -259,7 +250,7 @@ func (u *Updates) CheckIfDue(settings *state.Settings) {
 		u.proxy = string(settings.Proxy)
 	}
 	probe := !u.probed
-	due := settings.CheckForUpdates && u.feed != nil && !u.snap.Checking && u.now().Sub(u.snap.At) >= CheckInterval
+	due := settings.CheckForUpdates && u.feed != nil && u.snap.canCheck() && u.now().Sub(u.snap.At) >= CheckInterval
 	auto := settings.CheckForUpdates && settings.AutoUpdate && u.snap.Release.Version != "" &&
 		u.snap.State == DownloadIdle && u.snap.SupportKnown && u.snap.Support == ""
 	u.mu.Unlock()
@@ -274,11 +265,20 @@ func (u *Updates) CheckIfDue(settings *state.Settings) {
 	}
 }
 
+// Keep the release fixed from the start of the download through restart.
+func (sn Snapshot) canCheck() bool {
+	return !sn.Checking && (sn.State == DownloadIdle || sn.State == DownloadFailed)
+}
+
 // Check asks the feed for a newer release.
-func (u *Updates) Check() {
+func (u *Updates) Check() { u.check(false) }
+
+// A retry refreshes the manifest first. GitHub's latest/download path
+// stops serving the previous archive when a new release is published.
+func (u *Updates) check(retry bool) {
 	u.mu.Lock()
 	feed := u.feed
-	if u.snap.Checking {
+	if !u.snap.canCheck() {
 		u.mu.Unlock()
 		return
 	}
@@ -302,15 +302,25 @@ func (u *Updates) Check() {
 		case err != nil:
 			u.snap.Failed = err.Error()
 		case rel != nil && newer(rel.Version, state.Version):
-			if u.snap.Release.Version != rel.Version {
+			if retry || u.snap.Release.Version != rel.Version {
 				u.snap.State, u.snap.Error, u.file = DownloadIdle, "", ""
 			}
 			u.snap.Release = *rel
 			u.snap.Line = state.Version + " → " + rel.Version
 		default:
 			u.snap.Release, u.snap.Line = Release{}, ""
+			u.snap.State, u.snap.Error = DownloadIdle, ""
 		}
+		download := retry && err == nil && u.snap.Release.Version != ""
 		u.mu.Unlock()
+		if retry && err != nil {
+			u.failUpdate(err)
+			return
+		}
+		if download {
+			u.Download()
+			return
+		}
 		u.poke()
 	}()
 }
@@ -340,8 +350,13 @@ func newer(a, b string) bool {
 func (u *Updates) Download() {
 	u.mu.Lock()
 	rel, feed, keys, dir := u.snap.Release, u.feed, u.keys, u.dir
-	if (u.snap.State != DownloadIdle && u.snap.State != DownloadFailed) || rel.Version == "" || feed == nil || !u.snap.SupportKnown || u.snap.Support != "" {
+	if !u.snap.canCheck() || rel.Version == "" || feed == nil || !u.snap.SupportKnown || u.snap.Support != "" {
 		u.mu.Unlock()
+		return
+	}
+	if u.snap.State == DownloadFailed {
+		u.mu.Unlock()
+		u.check(true)
 		return
 	}
 	u.snap.State, u.snap.Received, u.snap.Total, u.snap.Error = Downloading, 0, 0, ""
@@ -349,15 +364,28 @@ func (u *Updates) Download() {
 	u.poke()
 	go func() {
 		path, err := u.fetch(feed, &rel, keys, dir)
-		u.mu.Lock()
 		if err != nil {
-			u.snap.State, u.snap.Error = DownloadFailed, err.Error()
-		} else {
-			u.snap.State, u.file, u.verified = DownloadReady, path, rel
+			u.failUpdate(err)
+			return
 		}
+		u.mu.Lock()
+		u.snap.State, u.file, u.verified = DownloadReady, path, rel
 		u.mu.Unlock()
 		u.poke()
 	}()
+}
+
+// A titlebar download can fail without a Settings window to show why.
+func (u *Updates) failUpdate(err error) {
+	reason := err.Error()
+	u.mu.Lock()
+	u.snap.State, u.snap.Error = DownloadFailed, reason
+	s := u.st
+	u.mu.Unlock()
+	if s != nil {
+		s.Toast([]byte(reason), true)
+	}
+	u.poke()
 }
 
 // fetch downloads rel to a temporary file and verifies it; the file is
@@ -485,10 +513,7 @@ func (u *Updates) Install() {
 			err = install(file)
 		}
 		if err != nil {
-			u.mu.Lock()
-			u.snap.State, u.snap.Error = DownloadFailed, err.Error()
-			u.mu.Unlock()
-			u.poke()
+			u.failUpdate(err)
 		}
 	}()
 }

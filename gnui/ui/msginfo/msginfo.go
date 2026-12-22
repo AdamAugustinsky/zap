@@ -19,6 +19,7 @@ import (
 	"zapfast/model"
 	"zapfast/state"
 	ztheme "zapfast/theme"
+	"zapfast/ui/receipt"
 	"zapfast/ui/screen"
 )
 
@@ -101,14 +102,16 @@ type message struct {
 
 // Screen is the message info pane.
 type Screen struct {
-	env *screen.Env
-	ic  struct{ closeX, back icon.ID }
+	env   *screen.Env
+	ic    struct{ closeX, back icon.ID }
+	marks receipt.Icons
 
 	acct      int
 	chat, msg [jidMax]byte
 	chatN     int
 	msgN      int
 	valid     bool
+	lang      i18n.Locale
 
 	m  message
 	r  receipts
@@ -146,6 +149,7 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.env = e
 	s.ic.closeX = e.K.AddIcon(ztheme.ToolIcon("x"))
 	s.ic.back = e.K.AddIcon(ztheme.ToolIcon("chevron-left"))
+	s.marks = receipt.AddIcons(e.K.Kit)
 	e.S.Listen(s, abi.EventTagReceipts)
 	return nil
 }
@@ -299,106 +303,6 @@ func displayName(st *model.Store, jid []byte) string {
 	return string(st.DisplayName(jid))
 }
 
-// summary is the one-line summary of a message's content (zf:src/model.rs),
-// in English as upstream keeps it.
-func summary(m *abi.Message) string {
-	c := &m.Content
-	first := func(b []byte) string {
-		if i := bytes.IndexByte(b, '\n'); i >= 0 {
-			b = b[:i]
-		}
-		return string(b)
-	}
-	withCaption := func(label string, caption []byte, has bool) string {
-		if cap := first(caption); has && cap != "" {
-			return label + ": " + cap
-		}
-		return label
-	}
-	switch c.Tag {
-	case abi.ContentTagText:
-		return first(c.Text.Text)
-	case abi.ContentTagInteractive:
-		return first(c.Interactive.Text)
-	case abi.ContentTagImage:
-		return withCaption(i18n.T("Photo"), c.Image.Caption, c.Image.HasCaption)
-	case abi.ContentTagVideo:
-		label := i18n.T("Video")
-		if c.Video.Gif {
-			label = i18n.T("GIF")
-		} else if c.Video.Note {
-			label = i18n.T("Video message")
-		}
-		return withCaption(label, c.Video.Caption, c.Video.HasCaption)
-	case abi.ContentTagAudio:
-		label := i18n.T("Audio")
-		if c.Audio.VoiceNote {
-			label = i18n.T("Voice message")
-		}
-		if c.Audio.HasSeconds {
-			return label + " (" + duration(c.Audio.Seconds) + ")"
-		}
-		return label
-	case abi.ContentTagDocument:
-		return i18n.Format(i18n.T("Document: {name}"), "{name}", string(c.Document.FileName))
-	case abi.ContentTagSticker:
-		return i18n.T("Sticker")
-	case abi.ContentTagStickerPack:
-		return i18n.Format(i18n.T("Sticker pack: {name}"), "{name}", string(c.StickerPack.Name))
-	case abi.ContentTagLocation:
-		if c.Location.HasName {
-			return i18n.Format(i18n.T("Location: {name}"), "{name}", string(c.Location.Name))
-		}
-		return i18n.T("Location")
-	case abi.ContentTagLiveLocation:
-		if c.LiveLocation.Ended {
-			return i18n.T("Live location ended")
-		}
-		return i18n.T("Live location")
-	case abi.ContentTagContact:
-		return i18n.Format(i18n.T("Contact: {name}"), "{name}", string(c.Contact.DisplayName))
-	case abi.ContentTagPoll:
-		return i18n.Format(i18n.T("Poll: {question}"), "{question}", string(c.Poll.Question))
-	case abi.ContentTagRevoked:
-		return i18n.T("This message was deleted")
-	case abi.ContentTagUnsupported:
-		return i18n.Format(i18n.T("Unsupported message ({what})"), "{what}", string(c.Unsupported.What))
-	case abi.ContentTagWaiting:
-		return i18n.T("Waiting for this message")
-	case abi.ContentTagPhoneOnly:
-		p := &c.PhoneOnly
-		switch {
-		case p.LiveLocation:
-			return i18n.T("Live location")
-		case p.HasOnce:
-			return [...]string{i18n.T("View once photo"), i18n.T("View once video"), i18n.T("View once voice message"), i18n.T("View once audio")}[min(int(p.Once), 3)]
-		case p.ViewOnce:
-			return i18n.T("View once message")
-		}
-		return i18n.T("Message on your phone")
-	case abi.ContentTagCall:
-		k := &c.Call
-		label := i18n.T("Voice call")
-		switch {
-		case k.Status == abi.CallStatusMissed && k.Video:
-			label = i18n.T("Missed video call")
-		case k.Status == abi.CallStatusMissed:
-			label = i18n.T("Missed voice call")
-		case k.Video:
-			label = i18n.T("Video call")
-		}
-		if k.Status == abi.CallStatusAnswered && k.Duration > 0 {
-			return label + " (" + callLength(k.Duration) + ")"
-		}
-		return label
-	}
-	return ""
-}
-
-// callLength is a call's length in the summary's words, which are English
-// (zf:src/model.rs summary).
-func callLength(sec uint64) string { return string(format.AppendCallLength(nil, i18n.English, sec)) }
-
 func chatIsGroup(chat []byte) bool { return bytes.HasSuffix(chat, []byte("@g.us")) }
 
 // sync follows the state: the message the pane shows, read when it changes.
@@ -423,6 +327,9 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 		s.st = s.st[:0]
 		s.scroll = widget.ScrollState{}
 	}
+	lang := i18n.Current()
+	retranslate := lang != s.lang
+	s.lang = lang
 	conv := a.Model.Conversation(chat)
 	var idx = -1
 	if conv != nil {
@@ -432,37 +339,38 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) bool {
 		s.m.ok = false
 	} else {
 		m := conv.At(idx)
-		if !s.m.ok || fresh || s.m.conv != conv.Gen() || s.m.gen != m.Gen() || s.m.index != idx {
+		if !s.m.ok || retranslate || s.m.conv != conv.Gen() || s.m.gen != m.Gen() || s.m.index != idx {
 			if m.Decode(&s.m.scratch) == nil {
-				s.loadMessage(a, &s.m.scratch, conv.Gen(), m.Gen(), idx)
+				s.loadMessage(&s.m.scratch, conv.Gen(), m.Gen(), idx)
 			} else {
 				s.m.ok = false
 			}
 		}
 	}
+	// The account's read-receipts setting can change while this pane is open.
+	s.m.delivery = s.m.status
+	if s.m.fromMe {
+		s.m.delivery = receipt.Display(s.m.status, ch.Kind(), a.Model.ReceiptsOff())
+	}
 	s.follow(a)
 	// names change when contacts do
 	st := a.Model
-	if s.r.have && s.r.namesGen != st.Contacts.Gen()+st.Chats.Gen()<<16 {
+	if s.r.have && (retranslate || s.r.namesGen != st.Contacts.Gen()+st.Chats.Gen()<<16) {
 		s.rebuild(a)
 	}
 	return true
 }
 
-func (s *Screen) loadMessage(a *state.Account, m *abi.Message, conv, gen uint32, idx int) {
+func (s *Screen) loadMessage(m *abi.Message, conv, gen uint32, idx int) {
 	x := &s.m
 	x.ok, x.conv, x.gen, x.index = true, conv, gen, idx
 	x.fromMe = m.FromMe
 	x.direct = !chatIsGroup(s.chat[:s.chatN])
 	x.status = m.Status
-	x.delivery = m.Status
-	if a.Model.ReceiptsOff() && x.direct && x.fromMe && m.Status == abi.DeliveryRead {
-		x.delivery = abi.DeliveryDelivered
-	}
 	x.deliveredAt, x.hasDeliv = m.DeliveredAt, m.HasDeliveredAt
 	x.readAt, x.hasRead = m.ReadAt, m.HasReadAt
 	x.ts = m.Timestamp
-	x.summary = summary(m)
+	x.summary = format.ContentSummary(&m.Content)
 	x.clock = clock(s.now(), m.Timestamp)
 }
 
@@ -484,6 +392,7 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	}
 	s.inBand = true
 	btn := tb.Item(h.ic, h.label)
+	e.TabStop(screen.StopInfoClose, btn.ID)
 	k, c := e.K, e.C()
 	tb.BeginCustom("message-info-title", ui.Children(1))
 	c.NextSize(ui.Children(1), ui.Px(tb.Height()))
@@ -529,11 +438,12 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 		k.BeginContainer(ui.AxisX, ui.CrossCenter, "header", ui.Pct(1), k.Fixed(headerPt), 0)
 		hit := ui.Px(k.Pt(ztheme.T.HitTool)) // a title row's item, as the toolbars'
 		k.NextSize(hit, hit)
-		closed := rexui.IconButton(k.Kit, ic, label, rexui.IconButtonOpts{Variant: rexui.IconBorderless}).Clicked
+		close := rexui.IconButton(k.Kit, ic, label, rexui.IconButtonOpts{Variant: rexui.IconBorderless})
+		e.TabStop(screen.StopInfoClose, close.ID)
 		rexui.Label(k.Kit, i18n.T("Message info"), rexui.LabelOpts{Style: rexui.TextTitle3})
 		k.EndContainer()
 		rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
-		if closed {
+		if close.Clicked {
 			s.closePane(e)
 		}
 	}
@@ -545,8 +455,8 @@ func (s *Screen) Build(e *screen.Env, r screen.Rect) {
 	} else {
 		k.NextSize(ui.Pct(1), widget.Fill)
 		v := k.BeginScroll(i18n.T("Receipts"), &s.scroll, base.ScrollVertical)
-		k.NextPadding(margin, 8, margin, 8)
-		k.NextGap(0)
+		k.NextPadding(margin, 12, margin, 16)
+		k.NextGap(12)
 		k.BeginContainer(ui.AxisY, ui.CrossStart, "content", ui.Pct(1), ui.Children(1), 0)
 		s.preview(e, r)
 		if s.m.direct {
@@ -583,12 +493,16 @@ func (s *Screen) preview(e *screen.Env, r screen.Rect) {
 		BubbleOpts: rexui.BubbleOpts{Variant: variant, Tail: true, ColumnW: colW, Name: i18n.T("Message")},
 		Styles:     &s.styles,
 	})
-	k.NextJustify(ui.JustifyEnd)
+	if s.m.fromMe {
+		k.NextJustify(ui.JustifyEnd)
+	}
 	k.NextGap(4)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "meta", ui.Pct(1), ui.Children(1), 0)
 	rexui.Label(k.Kit, s.m.clock, rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})
 	if s.m.fromMe {
-		s.ticks(e, s.m.delivery)
+		d := s.m.delivery
+		ink := receipt.Ink(k.Kit, d, k.Theme().Colors[theme.Label2], ztheme.Read())
+		s.marks.Draw(k.Kit, d, ink, receipt.Name(d))
 	}
 	k.EndContainer()
 	k.EndContainer()
@@ -609,26 +523,17 @@ func shorten(t string, n int) string {
 	return t
 }
 
-// ticks draws the delivery state's ticks: one when sent, two when delivered
-// and in the read colour when read or played.
-func (s *Screen) ticks(e *screen.Env, d abi.Delivery) {
-	var glyph string
-	col := theme.Label2
-	switch d {
-	case abi.DeliveryPending:
-		glyph = "◷"
-	case abi.DeliverySent:
-		glyph = "✓"
-	case abi.DeliveryDelivered:
-		glyph = "✓✓"
-	case abi.DeliveryRead, abi.DeliveryPlayed:
-		glyph, col = "✓✓", theme.Accent
-	case abi.DeliveryFailed:
-		glyph, col = "!", theme.Red
-	default:
+// stageMark keeps the headings aligned and shows a mark only when this
+// message has evidence of reaching the stage.
+func (s *Screen) stageMark(e *screen.Env, d abi.Delivery, reached bool) {
+	k := e.K.Kit
+	if !reached {
+		e.C().NextSize(ui.Px(s.marks.Width(k, d)), ui.Px(0))
+		e.C().Box(0, "unreached stage")
 		return
 	}
-	rexui.Label(e.K.Kit, glyph, rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(col)})
+	ink := receipt.Ink(k, d, k.Theme().Colors[theme.Label2], ztheme.Read())
+	s.marks.Draw(k, d, ink, "")
 }
 
 // direct is a direct chat's single recipient: the times its ticks turned.
@@ -647,15 +552,16 @@ func (s *Screen) direct(e *screen.Env) {
 		reached bool
 		at      int64
 		has     bool
-		col     theme.Role
+		state   abi.Delivery
 	}{
-		{label, read, s.m.readAt, s.m.hasRead, theme.Label2},
-		{i18n.T("Delivered"), delivered, s.m.deliveredAt, s.m.hasDeliv, theme.Label2},
+		{label, read, s.m.readAt, s.m.hasRead, abi.DeliveryRead},
+		{i18n.T("Delivered"), delivered, s.m.deliveredAt, s.m.hasDeliv, abi.DeliveryDelivered},
 	}
-	if read {
-		stages[0].col = theme.Accent
-	}
+	card := rexui.BeginCard(k.Kit, "delivery details", rexui.CardOpts{Variant: rexui.CardBox})
 	for i, st := range stages {
+		if i > 0 {
+			rexui.Separator(k.Kit, rexui.SeparatorOpts{Hairline: true})
+		}
 		when := "—"
 		switch {
 		case st.reached && st.has && st.at > 0:
@@ -663,10 +569,9 @@ func (s *Screen) direct(e *screen.Env) {
 		case st.reached:
 			when = i18n.T("Time not recorded")
 		}
-		k.NextPadding(0, 4, 0, 0)
 		k.NextGap(8)
 		k.BeginContainer(ui.AxisX, ui.CrossStart, "stage "+itoa(i), ui.Pct(1), ui.Children(1), 0)
-		rexui.Label(k.Kit, "✓✓", rexui.LabelOpts{Style: rexui.TextBody, Color: rexui.Of(st.col)})
+		s.stageMark(e, st.state, st.reached)
 		k.NextGap(2)
 		k.BeginContainer(ui.AxisY, ui.CrossStart, "text", ui.Children(1), ui.Children(1), 0)
 		rexui.Label(k.Kit, st.name, rexui.LabelOpts{Style: rexui.TextSemibold})
@@ -674,6 +579,7 @@ func (s *Screen) direct(e *screen.Env) {
 		k.EndContainer()
 		k.EndContainer()
 	}
+	rexui.EndCard(k.Kit, &card)
 }
 
 // group lists who played, read and received a group message.
@@ -692,12 +598,11 @@ func (s *Screen) group(e *screen.Env, a *state.Account) {
 		note(e, "partial", i18n.T("Some receipts for this message were not recorded. Details are complete for messages sent from now on."), 8)
 	}
 	if len(r.sections[0]) > 0 {
-		s.section(e, a, 0, i18n.T("Played by"), theme.Accent)
+		s.section(e, a, 0, i18n.T("Played by"), abi.DeliveryPlayed)
 	}
-	s.section(e, a, 1, i18n.T("Read by"), theme.Accent)
-	s.section(e, a, 2, i18n.T("Delivered to"), theme.Label2)
+	s.section(e, a, 1, i18n.T("Read by"), abi.DeliveryRead)
+	s.section(e, a, 2, i18n.T("Delivered to"), abi.DeliveryDelivered)
 	if r.remaining > 0 {
-		k.NextPadding(0, 12, 0, 0)
 		k.BeginContainer(ui.AxisX, ui.CrossStart, "remaining", ui.Pct(1), ui.Children(1), 0)
 		if s.remainText == "" || s.remainN != r.remaining || s.remainLang != i18n.Current() {
 			s.remainN, s.remainLang = r.remaining, i18n.Current()
@@ -717,27 +622,25 @@ func note(e *screen.Env, name, text string, top float32) {
 }
 
 // section is one titled list of recipients, or "No one yet".
-func (s *Screen) section(e *screen.Env, a *state.Account, sec int, title string, col theme.Role) {
+func (s *Screen) section(e *screen.Env, a *state.Account, sec int, title string, d abi.Delivery) {
 	k := e.K
 	list := s.r.sections[sec]
-	k.NextPadding(0, 12, 0, 0)
-	k.NextGap(8)
-	k.BeginContainer(ui.AxisY, ui.CrossStart, "section "+itoa(sec), ui.Pct(1), ui.Children(1), 0)
+	card := rexui.BeginCard(k.Kit, title, rexui.CardOpts{Variant: rexui.CardBox})
 	k.NextGap(8)
 	k.BeginContainer(ui.AxisX, ui.CrossCenter, "title", ui.Pct(1), ui.Children(1), 0)
-	rexui.Label(k.Kit, "✓✓", rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(col)})
+	s.stageMark(e, d, len(list) > 0)
 	rexui.Label(k.Kit, title, rexui.LabelOpts{Style: rexui.TextSemibold})
 	k.EndContainer()
 	if len(list) == 0 {
 		rexui.Label(k.Kit, i18n.T("No one yet"), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})
 	}
 	for i := range list {
-		s.row(e, a, sec, i, &list[i])
+		s.row(e, a, i, &list[i])
 	}
-	k.EndContainer()
+	rexui.EndCard(k.Kit, &card)
 }
 
-func (s *Screen) row(e *screen.Env, a *state.Account, sec, i int, rc *recipient) {
+func (s *Screen) row(e *screen.Env, a *state.Account, i int, rc *recipient) {
 	k := e.K
 	id := s.r.buf[rc.id.off : rc.id.off+rc.id.n]
 	k.NextGap(12)
@@ -746,7 +649,8 @@ func (s *Screen) row(e *screen.Env, a *state.Account, sec, i int, rc *recipient)
 	name := s.r.str(rc.name)
 	rexui.Avatar(k.Kit, strings.TrimPrefix(name, "~"), opts)
 	k.NextGap(2)
-	k.BeginContainer(ui.AxisY, ui.CrossStart, "text", ui.Children(1), ui.Children(1), 0)
+	k.BeginContainer(ui.AxisY, ui.CrossStart, "text", ui.Pct(1), ui.Children(1), 0)
+	k.NextWidth(ui.Pct(1))
 	rexui.Label(k.Kit, name, rexui.LabelOpts{Style: rexui.TextBody})
 	if rc.when.n > 0 {
 		rexui.Label(k.Kit, s.r.str(rc.when), rexui.LabelOpts{Style: rexui.TextCallout, Color: rexui.Of(theme.Label2)})

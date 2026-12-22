@@ -123,6 +123,94 @@ func TestSpotlight(t *testing.T) {
 	}
 }
 
+func TestSpotlightFollowsTheSelectedChat(t *testing.T) {
+	for _, change := range []string{"move", "remove"} {
+		t.Run(change, func(t *testing.T) {
+			r, f := keyRig(t)
+			r.Play(widgettest.Key('K', prim), widgettest.Idle(3), widgettest.Key(ui.KeyDown, 0), widgettest.Idle(2))
+			// Grace is selected. Before Enter is handled she either moves
+			// ahead of Ada or disappears, leaving Ada as the only result.
+			f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) {
+				e.ChatUpdated.Chat = abi.Chat{ID: []byte(graceJID), Name: []byte("Grace Hopper"), LastActivity: 42, Locked: change == "remove"}
+			}))
+			r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+			if change == "remove" {
+				if got := r.openName(); got != "" || !r.s.Spotlight {
+					t.Fatalf("Enter on a removed result opened %q, Spotlight %v", got, r.s.Spotlight)
+				}
+				return
+			}
+			if got := r.openName(); got != "Grace Hopper" {
+				t.Fatalf("Enter after reordering opened %q", got)
+			}
+		})
+	}
+}
+
+func TestSpotlightClickCannotMoveToAnotherChat(t *testing.T) {
+	r, f := keyRig(t)
+	// The first occurrence is in the sidebar beneath the palette.
+	r.Play(widgettest.Key('K', prim), widgettest.Idle(3), widgettest.Down(ui.RoleListItem, "Grace Hopper").Nth(1))
+	f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) {
+		e.ChatUpdated.Chat = abi.Chat{ID: []byte(graceJID), Name: []byte("Grace Hopper"), LastActivity: 42}
+	}))
+	r.Play(widgettest.Idle(2), widgettest.Up(), widgettest.Idle(3))
+	if got := r.openName(); got == "Ada Lovelace" {
+		t.Fatal("the chat that moved under the pointer received the click")
+	}
+}
+
+func TestSpotlightFindsAnUnnamedGroupBySurname(t *testing.T) {
+	r, f := keyRig(t)
+	f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) {
+		e.ChatUpdated.Chat = abi.Chat{ID: []byte("4@g.us"), Name: []byte("Group"), Kind: abi.ChatKindGroup,
+			Participants: [][]byte{[]byte(graceJID)}, LastActivity: 42}
+	}))
+	r.Play(widgettest.Key('K', prim), widgettest.Type("hopper"), widgettest.Idle(3))
+	r.Must(ui.RoleListItem, "Grace")
+	r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+	if got := r.openName(); got != "Group" {
+		t.Fatalf("search by surname opened %q", got)
+	}
+}
+
+func TestSpotlightHidesAnOpenResultWhenLocked(t *testing.T) {
+	for _, scope := range []string{"chat", "app"} {
+		t.Run(scope, func(t *testing.T) {
+			r, f := keyRig(t)
+			r.open(graceJID)
+			const snippet = "Meet at the observatory"
+			f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+				e.Messages = abi.EventMessages{Chat: []byte(graceJID), Last: true, Complete: true, Messages: []abi.Message{{
+					ID: []byte("m"), Chat: []byte(graceJID), Sender: []byte(graceJID), Timestamp: 10,
+					Content: abi.Content{Tag: abi.ContentTagText, Text: abi.ContentText{Text: []byte(snippet)}},
+				}}}
+			}))
+			r.Frames(3)
+			r.open(adaJID)
+			r.Play(widgettest.Key('K', prim), widgettest.Type("observatory"), widgettest.Idle(3))
+			r.Must(ui.RoleLabel, snippet)
+			if scope == "chat" {
+				f.Emit(ev(abi.EventTagChatUpdated, func(e *abi.Event) {
+					e.ChatUpdated.Chat = abi.Chat{ID: []byte(graceJID), Name: []byte("Grace Hopper"), Locked: true}
+				}))
+			} else {
+				r.s.Settings.AppLockHash = []byte("pbkdf2-sha256$600000$c2FsdA$aGFzaA")
+				r.s.Lock.Locked = true
+				r.s.Touch()
+			}
+			r.Frames(3)
+			if _, ok := r.Find(ui.RoleLabel, snippet); ok {
+				t.Fatal("the locked message is still visible in Spotlight")
+			}
+			r.Play(widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
+			if r.openName() == "Grace Hopper" {
+				t.Fatal("Enter opened the locked result")
+			}
+		})
+	}
+}
+
 // Folders and spaces (state/folders.go, chatlist/folders.go, shell/spaces.go):
 // a folder's row shows over its chats and closes over them; a folder shown
 // as a space is ⌃2, which narrows the list to it; ⌃1 is the whole account.

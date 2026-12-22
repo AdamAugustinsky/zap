@@ -139,6 +139,95 @@ func TestReplyStripQuotes(t *testing.T) {
 	}
 }
 
+func TestReplyStripNamesUncaptionedMedia(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	for _, tc := range []struct {
+		name    string
+		content abi.Content
+	}{
+		{"Audio", abi.Content{Tag: abi.ContentTagAudio}},
+		{"Voice message", abi.Content{Tag: abi.ContentTagAudio, Audio: abi.ContentAudio{VoiceNote: true}}},
+		{"Video message", abi.Content{Tag: abi.ContentTagVideo, Video: abi.ContentVideo{Note: true}}},
+		{"GIF", abi.Content{Tag: abi.ContentTagVideo, Video: abi.ContentVideo{Gif: true}}},
+		{"Live location ended", abi.Content{Tag: abi.ContentTagLiveLocation, LiveLocation: abi.ContentLiveLocation{Ended: true}}},
+	} {
+		m := textMsg(tc.name, ada, false, 100, "")
+		m.Content = tc.content
+		r.messages(ada, m)
+		r.s.Panes.Reply.Reset()
+		r.s.Panes.Reply.Add(m.ID)
+		r.Frames(2)
+		r.Must(ui.RoleLabel, tc.name)
+	}
+}
+
+func TestReplyStripFollowsLiveLocationEnding(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	m := textMsg("location", ada, false, 100, "")
+	m.Content = abi.Content{Tag: abi.ContentTagLiveLocation}
+	r.messages(ada, m)
+	r.s.Panes.Reply.Add(m.ID)
+	r.Frames(2)
+	r.Must(ui.RoleLabel, "Live location")
+	m.Content.LiveLocation.Ended = true
+	r.messages(ada, m)
+	r.Must(ui.RoleLabel, "Live location ended")
+}
+
+func TestDeletedReplyKeepsDraftUntilCancelled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		staged bool
+	}{
+		{"other messages remain", false},
+		{"last message with staged files", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, nil, nil)
+			r.open(ada)
+			r.messages(ada, textMsg("m1", ada, false, 100, "Original text"))
+			if tc.staged {
+				stageFiles(r, 2, state.StagedDocument)
+			} else {
+				r.messages(ada, textMsg("m2", ada, false, 110, "Another message"))
+			}
+			r.s.Panes.Reply.Add([]byte("m1"))
+			r.Frames(2)
+			r.Must(ui.RoleLabel, "Original text")
+			r.typeText("My reply")
+			r.f.Emit(ev(abi.EventTagMessageDeleted, func(e *abi.Event) {
+				e.MessageDeleted.Chat, e.MessageDeleted.ID = []byte(ada), []byte("m1")
+			}))
+			r.Frames(2)
+			if !tc.staged {
+				r.open(grace)
+				r.open(ada)
+				r.focus()
+			}
+			r.key(ui.KeyEnter, 0)
+			if r.hasText("Original text") || !r.toasted("Cancel the reply") || r.text() != "My reply" {
+				t.Fatal("the missing original should hide its text and leave the draft waiting")
+			}
+			if len(r.sent(abi.CommandTagSendText))+len(r.sent(abi.CommandTagSendFiles)) != 0 {
+				t.Fatal("deleting the original sent the draft unquoted")
+			}
+			r.Play(widgettest.Click(ui.RoleButton, "Cancel reply (Esc)"), widgettest.Idle(2))
+			r.focus()
+			r.key(ui.KeyEnter, 0)
+			if tc.staged {
+				cmd, ok := r.last(abi.CommandTagSendFiles)
+				if !ok || len(cmd.SendFiles.Paths) != 2 || cmd.SendFiles.HasQuoting || !eq(cmd.SendFiles.Caption, "My reply") {
+					t.Fatal("cancel and send lost staged files or their caption")
+				}
+			} else if cmd, ok := r.last(abi.CommandTagSendText); !ok || cmd.SendText.HasQuoting || !eq(cmd.SendText.Text, "My reply") {
+				t.Fatal("cancel and send lost the text")
+			}
+		})
+	}
+}
+
 // MM-008: editing puts the message's text in the composer under "Editing
 // message"; the send edits instead of sending; Stop editing empties it.
 func TestEditingAMessage(t *testing.T) {

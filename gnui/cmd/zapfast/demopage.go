@@ -3,11 +3,13 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core"
 	"zapfast/model"
 	"zapfast/state"
@@ -49,12 +51,12 @@ type demoPage struct {
 
 // demoParts are the parts this port knows, for -demo-page help and tests.
 var demoParts = []string{
-	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail",
-	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "peek", "float-peek", "split", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
-	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact",
+	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail", "ai-off", "ai-list",
+	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-inspector", "ai-indicators", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split-picker", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
+	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
-	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "login", "phone", "pair",
+	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
 	"calls", "call-entries", "call", "call-video-incoming", "call-group", "starred", "archived",
 	"account-menu", "accounts", "app-lock",
 	// on the demo core's data
@@ -181,7 +183,7 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 	}
 	for _, part := range p.parts {
 		switch part {
-		case "", "chat", "empty", "short-chat", "light", "unread-divider",
+		case "", "chat", "empty", "short-chat", "light", "unread-divider", "history-retry", "history-empty",
 			"shared-contact", "edited", "voice", "receipts-played":
 		case "dark":
 			s.Settings.Theme = state.ThemeDark
@@ -220,6 +222,8 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 		case "split":
 			// the open chat with the group beside it (ui/shell/split.go)
 			a.OpenSplit(a.Model.Chats.Find([]byte(demoGroup)))
+		case "split-picker":
+			s.Spotlight, s.SplitPicker = true, true
 		case "split3":
 			// three chats side by side (a wide window holds them)
 			s.MaxPanes = 3
@@ -244,6 +248,31 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				a.SetBoost(c.ID(), state.ChatBoost{Font: "serif", Size: 1.1, Tint: "purple"})
 				s.Panes.SetInfo(c.ID())
 			}
+		case "ai-off":
+			s.OpenAI(a, 0)
+		case "ai-access", "ai-inspector":
+			// The AI tab showing the chat's approval and startup controls.
+			s.Settings.AIRunner.Kind = agent.RunnerClaude
+			if c, ok := a.OpenChatView(); ok {
+				a.SetAIGrant([]byte(demoGroup), agent.Grant{})
+				a.SetAIGrant(c.ID(), agent.Grant{Write: true, Wake: true, Brief: "Ask for the branch name and tell me when it is merged."})
+				if part == "ai-inspector" {
+					s.Panes.SetInfo(c.ID())
+					s.Panes.InfoView = state.InfoAI
+				} else {
+					s.OpenAI(a, c.Ref())
+				}
+			}
+		case "ai-indicators":
+			a.SetAIGrant([]byte(demoAda), agent.Grant{Write: true, Wake: true})
+			a.SetAIGrant([]byte(demoGroup), agent.Grant{})
+		case "ai-settings", "ai-list":
+			// AI settings with two chats given and Claude Code to start.
+			s.Settings.AIRunner.Kind = agent.RunnerClaude
+			a.SetAIGrant([]byte(demoAda), agent.Grant{Write: true, Wake: true})
+			a.SetAIGrant([]byte(demoGroup), agent.Grant{})
+			s.OpenAI(a, 0)
+			s.AIList = part == "ai-list"
 		case "info", "group-info", "info-media", "info-docs", "info-links":
 			if c, ok := a.OpenChatView(); ok {
 				s.Panes.SetInfo(c.ID())
@@ -359,10 +388,15 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				s.Req.Restore = state.Prefill{Acct: a.Serial, Chat: append([]byte(nil), c.ID()...), Text: []byte("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9")}
 			}
 		case "live":
-			// Messages arriving in the open chat while it is read.
+			// Messages arriving in the open chat while it is read, each
+			// typed first.
 			for i, text := range []string{"Are you coming tonight?", "Bring the notes.", "And the punch cards 🙂"} {
-				cmd := a.Cmd(abi.CommandTagDemoIncoming)
-				cmd.DemoIncoming = abi.CommandDemoIncoming{DelayMS: uint32(1500 * (i + 1)), Chat: []byte(demoAda), Sender: []byte(demoAda), Text: []byte(text)}
+				at := uint32(2500 * (i + 1))
+				cmd := a.Cmd(abi.CommandTagDemoTyping)
+				cmd.DemoTyping = abi.CommandDemoTyping{DelayMS: at - 1800, Chat: []byte(demoAda), Sender: []byte(demoAda), Composing: true}
+				a.Send(cmd)
+				cmd = a.Cmd(abi.CommandTagDemoIncoming)
+				cmd.DemoIncoming = abi.CommandDemoIncoming{DelayMS: at, Chat: []byte(demoAda), Sender: []byte(demoAda), Text: []byte(text)}
 				a.Send(cmd)
 			}
 		case "starred":
@@ -376,12 +410,19 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 				s.Settings.AppLockHash = []byte("pbkdf2-sha256$600000$ZGVtbw$ZGVtbw") // never matches: the demo's screen only
 			}
 			s.Lock.Locked = true
-		case "reply", "private-reply", "edit", "message-info", "forward", "select-delete", "delete-selection", "delete-message", "preview", "staged",
+		case "share-contact", "share-contact-confirm", "ai-reply", "reply", "private-reply", "edit", "message-info", "forward", "select-delete", "delete-selection", "delete-message", "preview", "staged",
 			"message-info-partial", "message-info-unknown", "message-info-direct", "video", "photos",
 			"poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message", "sticker-pack-view":
 			// on the history: applyLate
 		default:
 			slog.Warn("zapfast: this demo page is not in the Go UI yet", "part", part)
+		}
+	}
+	// Combining a split and a pending proposal targets the final active
+	// demo pane, regardless of the order in which the parts were given.
+	if p.has("ai-reply") {
+		if c, ok := a.OpenChatView(); ok && !c.Locked() {
+			a.SetAIGrant(c.ID(), agent.Grant{Write: true, Wake: true, Brief: "Ask for the branch name and tell me when it is merged."})
 		}
 	}
 	s.Touch()
@@ -438,6 +479,23 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 	}
 	for _, part := range p.parts {
 		switch part {
+		case "history-retry", "history-empty":
+			if part == "history-empty" {
+				a.Model.Event(&abi.Event{Tag: abi.EventTagChatCleared, ChatCleared: abi.EventChatCleared{Chat: chatID, Through: v.At(v.Len() - 1).Time()}})
+			} else {
+				a.OpenMessage(chatID, v.At(0).ID())
+			}
+			v.SetFetchingPhone(true, false)
+			a.Model.Event(&abi.Event{Tag: abi.EventTagOlderFetched, OlderFetched: abi.EventOlderFetched{Chat: chatID, More: true}})
+		case "ai-reply":
+			// what the person's agent wrote for this chat, quoting the
+			// message it answers: not sent until they say so
+			if s.Agent != nil {
+				s.Agent.Do(context.Background(), agent.Request{
+					Op: "send", Agent: "Claude Code", Chat: agent.Handle(a.ID, string(chatID)), ReplyTo: string(in),
+					Text: "The branch is feature/analytical-engine. I’ll let you know when it’s merged.",
+				})
+			}
 		case "reply":
 			if in != nil {
 				s.Panes.Reply.Reset()
@@ -496,11 +554,18 @@ func (p *demoPage) applyLate(s *state.State, a *state.Account) {
 			if pack != nil {
 				s.OpenDialog(state.Dialog{Kind: state.DialogStickerPack, Chat: a.Open, IDs: ids(pack)})
 			}
+		case "share-contact", "share-contact-confirm":
+			d := state.Dialog{Kind: state.DialogShareContact, Chat: a.Open, Account: a.Index}
+			if part == "share-contact-confirm" {
+				d.IDs.Add([]byte(demoGrace))
+			}
+			s.OpenDialog(d)
 		case "staged":
 			// Files staged in the composer, its chips (zf:src/demo.rs
 			// "staged", without the pixels the demo has no worker for).
-			for i, name := range []string{"notes.pdf", "Quarterly report for the board, final version.pdf"} {
-				s.Staged = append(s.Staged, state.Staged{ID: 0x5d_0000 + uint64(i), Kind: state.StagedDocument, Path: []byte("/tmp/" + name), Name: name, Ready: true})
+			for i, name := range []string{"notes.csv", "Quarterly report for the board, final version.pdf"} {
+				sizes := [...]int64{385024, 2415275}
+				s.Staged = append(s.Staged, state.Staged{ID: 0x5d_0000 + uint64(i), Kind: state.StagedDocument, Path: []byte("/tmp/" + name), Name: name, Size: sizes[i], Ready: true})
 			}
 		case "photos", "video", "poll", "poll-voted", "poll-results", "reactions", "sticker-pack-message":
 			// the chat at the message the page is about (the demo's

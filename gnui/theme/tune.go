@@ -59,20 +59,20 @@ var Defaults = Tunables{
 	BubblePadX: BubblePadX, BubblePadY: BubblePadY,
 	RowGap: gtheme.GridMicro, RunGap: gtheme.MinGap, NameGap: gtheme.Space1,
 	QuotePad: gtheme.Space2, BlockGap: gtheme.MinGap, TranscriptSide: gtheme.Space4, HeaderPadX: gtheme.Space2,
-	ListRowPad: gtheme.Space3, ListRowGap: gtheme.Space3,
+	ListRowPad: 15, ListRowGap: 9,
 	DockGap: gtheme.Space2, InfoMargin: gtheme.Space4,
 
 	BubbleRadius: BubbleRadius,
 
-	MetaPt: 11, BubbleTimePt: 8,
+	MetaPt: 12, BubbleTimePt: 10,
 
 	HitTool: gtheme.HitTool, HitLarge: gtheme.HitLarge,
 
 	DurMicro: gtheme.DefaultDurations.Micro, DurShort: gtheme.DefaultDurations.Short, DurStandard: gtheme.DefaultDurations.Standard,
 	DurLong: gtheme.DefaultDurations.Long, ExitScale: gtheme.DefaultDurations.ExitScale,
-	RowHover: 0.05, RowPress: 0.04, ToolRest: 0, ToolLift: 0, ScrimDim: 0.16,
+	RowHover: 0.05, RowPress: 0.04, ToolRest: 0.055, ToolLift: 0.09, ScrimDim: 0.16,
 
-	SoftBlur: 1, SoftFade: gtheme.Space6,
+	SoftBlur: 1, SoftFade: 0,
 
 	MinTabs: 2,
 }

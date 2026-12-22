@@ -350,6 +350,29 @@ func TestAudioFileHasATrackAndNoRun(t *testing.T) {
 	}
 }
 
+// In a narrow split, the seek target must still be between Play and the
+// speed control, even for an audio file with a music badge.
+func TestAudioScrubberInNarrowPane(t *testing.T) {
+	song := voice("song", 10, false, "/v/8.ogg", 8)
+	song.Content.Audio.VoiceNote = false
+	r := newRig(t, song)
+	r.p.maxW = 136
+	r.Frames(3)
+	play := r.must(ui.RoleButton, "Play").Bounds
+	track := r.must(ui.RoleSlider, "Audio").Bounds
+	speed := r.must(ui.RoleButton, "Playback speed 1x").Bounds
+	if track[0] < play[2] || track[2] > speed[0] || track[2]-track[0] < 40 {
+		t.Fatalf("narrow audio controls overlap or leave no usable track: %v %v %v", play, track, speed)
+	}
+	r.Click(ui.RoleSlider, "Audio")
+	p := r.player(0)
+	r.until("playing", func() bool { return p.playing })
+	if p.pos < 3500*time.Millisecond || p.pos > 4500*time.Millisecond {
+		t.Fatalf("seeking halfway started playback at %v", p.pos)
+	}
+	r.shot("audio-compact")
+}
+
 // Switching account stops the clip.
 func TestSwitchingAccountStops(t *testing.T) {
 	r := newRig(t, voice("v1", 10, false, "/v/3.ogg", 3))

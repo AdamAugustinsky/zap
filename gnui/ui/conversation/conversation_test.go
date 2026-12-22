@@ -10,6 +10,7 @@ import (
 	"gonativeui/widget/widgettest"
 
 	"zapfast/abi"
+	"zapfast/agent"
 	"zapfast/core/fake"
 	"zapfast/state"
 	ztheme "zapfast/theme"
@@ -201,6 +202,75 @@ func TestAnEmptyChatSaysSo(t *testing.T) {
 	}
 }
 
+func TestHistoryRetryStaysWithTheMissingPage(t *testing.T) {
+	for _, empty := range []bool{true, false} {
+		r := newRig(t)
+		if empty {
+			r.open(ada)
+		} else {
+			r.open(ada, msg(ada, "now", base0, false, "already here"))
+		}
+		finish := func(more bool) {
+			r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+				e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), More: more}
+			}))
+			r.Frames(5)
+		}
+		finish(true) // no page arrived before the timeout
+		r.mustNot(ui.RoleLabel, "No messages here yet")
+		r.must(ui.RoleButton, "Retry")
+		if !empty {
+			r.must(ui.RoleLabel, "already here")
+		}
+		if n := len(r.sent(abi.CommandTagFetchOlder)); n != 1 {
+			t.Fatalf("automatic retries during cooldown: %d requests", n)
+		}
+		r.Play(widgettest.Click(ui.RoleButton, "Retry"), widgettest.Idle(3))
+		if sent := r.sent(abi.CommandTagFetchOlder); len(sent) != 2 || !sent[1].FetchOlder.Explicit || string(sent[1].FetchOlder.Chat) != ada {
+			t.Fatalf("retry: %v", r.f.SentTags())
+		}
+		r.mustNot(ui.RoleButton, "Retry")
+		r.page(ada, true, true, msg(ada, "then", base0-10, false, "from the phone"))
+		finish(false)
+		r.must(ui.RoleLabel, "from the phone")
+		r.mustNot(ui.RoleButton, "Retry")
+		if n := len(r.sent(abi.CommandTagLoadChat)); n != 1 {
+			t.Errorf("re-read a complete page from disk: %d loads", n)
+		}
+	}
+}
+
+func TestEmptyHistoryReconnectAndLateAnswer(t *testing.T) {
+	r := newRig(t)
+	link := func(status abi.LinkStatusTag) {
+		r.f.Emit(ev(abi.EventTagLink, func(e *abi.Event) { e.Link.Status.Tag = status }))
+		r.Frames(3)
+	}
+	link(abi.LinkStatusTagDisconnected)
+	r.open(ada)
+	r.mustNot(ui.RoleLabel, "No messages here yet")
+	if len(r.sent(abi.CommandTagFetchOlder)) != 0 {
+		t.Fatal("asked while offline")
+	}
+	link(abi.LinkStatusTagConnected)
+	r.must(ui.RoleLabel, "Loading messages from your phone…")
+	r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+		e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), More: true}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleButton, "Retry")
+	r.f.Emit(ev(abi.EventTagOlderFetched, func(e *abi.Event) {
+		e.OlderFetched = abi.EventOlderFetched{Chat: []byte(ada), Silent: true}
+	}))
+	r.Frames(3)
+	if loads := r.sent(abi.CommandTagLoadChat); len(loads) != 2 || loads[1].LoadChat.HasBefore {
+		t.Fatal("late reply did not reload the empty transcript")
+	}
+	r.page(ada, false, true, msg(ada, "late", base0, false, "arrived late"))
+	r.must(ui.RoleLabel, "arrived late")
+	r.mustNot(ui.RoleButton, "Retry")
+}
+
 // The unread divider sits before the first message that was unread when
 // the chat opened.
 func TestUnreadDivider(t *testing.T) {
@@ -289,7 +359,7 @@ func TestQuoteJumps(t *testing.T) {
 	msgs = append(msgs, reply)
 	r.open(ada, msgs...)
 	r.mustNot(ui.RoleGroup, bubble("Ada Lovelace", base0+3*60))
-	r.Play(widgettest.Click(ui.RoleButton, "~Ada: line 3"), widgettest.Idle(6))
+	r.Play(widgettest.Click(ui.RoleButton, "Ada Lovelace: line 3"), widgettest.Idle(6))
 	r.must(ui.RoleGroup, bubble("Ada Lovelace", base0+3*60))
 	if r.scr.flash == 0 || r.scr.flash != r.scr.t.ids[3] {
 		t.Errorf("flash %x, want q3's item", r.scr.flash)
@@ -460,7 +530,7 @@ func TestCopyFormat(t *testing.T) {
 	sc.Set(ui.Pos{Item: tr.ids[0], Off: 5}, ui.Pos{Item: tr.ids[2], Off: 6})
 	r.Play(widgettest.Key('C', ui.PrimaryMod()), widgettest.Idle(2))
 	want := "[" + stamp(base0) + "] Ada Lovelace: at this\n[" + stamp(base0+60) + "] Ada Lovelace: [photo]\n[" +
-		stamp(base0+120) + "] You: (replying to Ada: \"look at this\") lovely (❤️ Ada Lovelace)"
+		stamp(base0+120) + "] You: (replying to Ada Lovelace: \"look at this\") lovely (❤️ Ada Lovelace)"
 	if got := string(r.Clipboard()); got != want {
 		t.Errorf("copied\n%q\nwant\n%q", got, want)
 	}
@@ -499,6 +569,47 @@ func TestHeader(t *testing.T) {
 	}
 }
 
+// Starting on the title and returning to it before mouse-up used to
+// open Details, even after moving far enough to drag the window.
+func TestDragChatTitleMovesWindowWithoutOpeningInfo(t *testing.T) {
+	for _, tc := range []struct{ chat, name string }{{ada, "Ada Lovelace"}, {group, "Engines"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.open(tc.chat, msg(tc.chat, "h1", base0, false, "hi"))
+			b := r.Must(ui.RoleButton, tc.name).Bounds
+			x, y := (b[0]+b[2])/2, (b[1]+b[3])/2
+			r.Play(widgettest.Down(ui.RoleButton, tc.name), widgettest.Idle(5),
+				widgettest.MoveTo(x+18, y), widgettest.MoveTo(x, y), widgettest.Up())
+			if got := r.Context().TakeWindowAction(); got != ui.ActionDrag || r.s.Panes.Pane != state.PaneNone {
+				t.Fatalf("drag requested action %v and opened pane %v", got, r.s.Panes.Pane)
+			}
+			r.Play(widgettest.Down(ui.RoleButton, tc.name), widgettest.MoveTo(x+1, y), widgettest.Up())
+			if got := r.Context().TakeWindowAction(); got != ui.ActionNone || r.s.Panes.Pane != state.PaneInfo {
+				t.Fatalf("click requested action %v and opened pane %v", got, r.s.Panes.Pane)
+			}
+		})
+	}
+}
+
+// A compact pane still has an actionable title and all five controls.
+func TestCompactHeaderKeepsItsActions(t *testing.T) {
+	r := newRigSized(t, 760, 720)
+	r.s.Settings.SidebarWidth = 405
+	r.open(ada, msg(ada, "c1", base0, false, "hi"))
+	var last float32
+	for _, name := range []string{"Ada Lovelace", "Voice call", "Video call", "Search messages", "AI access", "More"} {
+		box := r.Must(ui.RoleButton, name).Bounds
+		if box[0] < last || box[2] <= box[0] || box[2] > 760 {
+			t.Fatalf("button %q at %v after %v", name, box, last)
+		}
+		last = box[2]
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "AI access"), widgettest.Idle(2))
+	if r.s.Panes.Pane != state.PaneInfo || r.s.Panes.InfoView != state.InfoAI || r.s.Settings.AIAccess {
+		t.Error("the compact AI button must open the inspector without granting access")
+	}
+}
+
 // A group has call buttons, and names who wrote each first bubble.
 func TestGroupHeaderAndSenders(t *testing.T) {
 	r := newRig(t)
@@ -508,6 +619,50 @@ func TestGroupHeaderAndSenders(t *testing.T) {
 	r.must(ui.RoleButton, "Voice call")
 	r.must(ui.RoleLabel, "~Bo")
 	r.must(ui.RoleLabel, "Group")
+}
+
+func TestGroupHeaderShowsAIIndicator(t *testing.T) {
+	r := newRig(t)
+	r.open(group, msg(group, "g1", base0, false, "hi"))
+	r.Offscreen().UI.SetNativeTooltips(true)
+	value := func() string {
+		n := r.node(ui.RoleButton, "Engines")
+		return string(r.Tree().Text(n.Value))
+	}
+	if got := value(); got != "" {
+		t.Fatalf("initial header value = %q", got)
+	}
+	r.a.SetAIGrant([]byte(group), agent.Grant{})
+	r.Frames(2)
+	if got := value(); got != "AI access · Read only" {
+		t.Fatalf("read-only header value = %q", got)
+	}
+	r.a.SetAIGrant([]byte(group), agent.Grant{Write: true})
+	r.Frames(2)
+	want := "AI access · Reply with approval"
+	if got := value(); got != want {
+		t.Fatalf("write-enabled header value = %q, want %q", got, want)
+	}
+	c := r.Offscreen().UI
+	sawTip := false
+	for _, region := range c.FrameTooltipRegions() {
+		if string(c.TooltipText(region.Key, nil)) == want {
+			sawTip = true
+		}
+	}
+	if !sawTip {
+		t.Fatal("the header badge did not register a permission tooltip")
+	}
+	r.Play(widgettest.Click(ui.RoleButton, "Engines"), widgettest.Idle(2))
+	if r.s.Panes.Pane != state.PaneInfo {
+		t.Errorf("pressing the AI-enabled header opened pane %v", r.s.Panes.Pane)
+	}
+	r.s.Settings.AIAccess = false
+	r.s.SettingsChanged()
+	r.Frames(2)
+	if got := value(); got != "" {
+		t.Errorf("header value with AI disabled = %q", got)
+	}
 }
 
 // The search pane sends the query, lists the hits, and Enter jumps to the
@@ -550,6 +705,54 @@ func TestSearchPane(t *testing.T) {
 	r.Play(widgettest.Click(ui.RoleButton, "Close search"), widgettest.Idle(2))
 	if r.s.Panes.Pane != state.PaneNone {
 		t.Errorf("pane %v", r.s.Panes.Pane)
+	}
+}
+
+func TestSearchHitFollowsReadReceipt(t *testing.T) {
+	r := newRig(t)
+	m := msg(ada, "m", base0, true, "engine one")
+	m.Status = abi.DeliveryDelivered
+	r.open(ada, m)
+	r.s.Req.FindInChat = true
+	r.Frames(3)
+	r.Play(widgettest.Type("engine"), widgettest.Idle(2))
+	r.f.Emit(ev(abi.EventTagChatHits, func(e *abi.Event) {
+		e.ChatHits = abi.EventChatHits{Chat: []byte(ada), Query: []byte("engine"), Last: true, Messages: []abi.Message{m}}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleImage, "Delivered")
+	m.Status = abi.DeliveryRead
+	r.f.Emit(ev(abi.EventTagMessageUpdated, func(e *abi.Event) { e.MessageUpdated.Message = m }))
+	r.Frames(2)
+	r.must(ui.RoleImage, "Read")
+	r.mustNot(ui.RoleImage, "Delivered")
+}
+
+func TestSearchHitDeliveryTracksPrivacy(t *testing.T) {
+	r := newRig(t)
+	r.open(ada, msg(ada, "incoming", base0, false, "incoming"))
+	r.s.Req.FindInChat = true
+	r.Frames(3)
+	r.Play(widgettest.Type("engine"), widgettest.Idle(2))
+	read := msg(ada, "read", base0, true, "engine one")
+	read.Status = abi.DeliveryRead
+	failed := msg(ada, "failed", base0+1, true, "engine two")
+	failed.Status = abi.DeliveryFailed
+	r.f.Emit(ev(abi.EventTagChatHits, func(e *abi.Event) {
+		e.ChatHits = abi.EventChatHits{Chat: []byte(ada), Query: []byte("engine"), Last: true, Messages: []abi.Message{read, failed}}
+	}))
+	r.Frames(3)
+	r.must(ui.RoleImage, "Read")
+	r.must(ui.RoleImage, "Not sent")
+	if r.node(ui.RoleLabel, "engine one").Bounds[0] != r.node(ui.RoleLabel, "engine two").Bounds[0] {
+		t.Error("the double check and the failure mark start their search snippets in different columns")
+	}
+	r.f.Emit(ev(abi.EventTagReceiptsPrivacy, func(e *abi.Event) { e.ReceiptsPrivacy.Disabled = true }))
+	r.Frames(2)
+	r.must(ui.RoleImage, "Delivered")
+	r.must(ui.RoleImage, "Not sent")
+	if _, ok := r.Find(ui.RoleImage, "Read"); ok {
+		t.Error("search still shows a direct read receipt")
 	}
 }
 

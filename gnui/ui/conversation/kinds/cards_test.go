@@ -258,3 +258,24 @@ func TestInviteLinkOpensTheJoinDialog(t *testing.T) {
 		t.Errorf("preview commands %+v", got)
 	}
 }
+
+func TestSharedContactShowsAndCopiesTheChatDestination(t *testing.T) {
+	// A vCard can display a different number from its WhatsApp account.
+	card := strings.Replace(vcard, "+55 11 99999-0001", "+1 555 000 2345", 1)
+	card = strings.Replace(card, "FN:Ada Augusta Lovelace", `FN:King\, Ada\; A\\B`, 1)
+	r := newRig(t, contact("c", card, "Ada"))
+	r.p.maxW = 158
+	r.Frames(3)
+	if !hasText(r, `King, Ada; A\B`) {
+		t.Fatal("vCard punctuation was not restored")
+	}
+	if !hasText(r, "+55 (11) 99999-0001") {
+		t.Fatal("the actual WhatsApp number is missing")
+	}
+	var copied string
+	r.Context().ClipboardSet = func(b []byte) { copied = string(b) }
+	r.Play(widgettest.Click(ui.RoleButton, "Copy number"), widgettest.Idle(2))
+	if copied != "+5511999990001" || len(commands(r, abi.CommandTagNewContact)) > 0 || len(commands(r, abi.CommandTagEnsureChat)) > 0 {
+		t.Fatal("copy should only copy the destination number")
+	}
+}

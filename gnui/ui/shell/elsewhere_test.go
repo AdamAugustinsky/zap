@@ -48,11 +48,11 @@ func TestRailCountsFollowTheAccount(t *testing.T) {
 	s.AddAccount("1", nil, f1)
 	s.AddAccount("2", nil, f2)
 	f1.Emit(&abi.Event{Tag: abi.EventTagChats, Chats: abi.EventChats{Batch: 1, Last: true, Chats: []abi.Chat{
-		{ID: []byte("1@s.whatsapp.net"), Name: []byte("Ada"), LastActivity: 5, Locked: true},
+		{ID: []byte("1@s.whatsapp.net"), Name: []byte("Ada"), LastActivity: 5, Locked: true, Unread: 1},
 		{ID: []byte("2@s.whatsapp.net"), Name: []byte("Grace"), LastActivity: 4, Archived: true, Unread: 2},
 	}}})
 	f2.Emit(&abi.Event{Tag: abi.EventTagChats, Chats: abi.EventChats{Batch: 1, Last: true, Chats: []abi.Chat{
-		{ID: []byte("1@s.whatsapp.net"), Name: []byte("Ada"), LastActivity: 5},
+		{ID: []byte("1@s.whatsapp.net"), Name: []byte("Ada"), LastActivity: 5, Unread: 3},
 		{ID: []byte("2@s.whatsapp.net"), Name: []byte("Grace"), LastActivity: 4},
 	}}})
 	s.Pump(0)
@@ -62,11 +62,17 @@ func TestRailCountsFollowTheAccount(t *testing.T) {
 	}
 	sh := &Shell{S: s, builds: 2}
 	sh.count(a1)
+	if sh.railUnread != 0 {
+		t.Errorf("Chats count includes locked or archived chats: %d", sh.railUnread)
+	}
 	if sh.locked != 1 || sh.archived != 1 || sh.archivedUnread != 1 {
 		t.Fatalf("first account: locked %d, archived %d (%d unread)", sh.locked, sh.archived, sh.archivedUnread)
 	}
 	s.SwitchAccount(1)
 	sh.count(a2)
+	if sh.railUnread != 1 {
+		t.Errorf("Chats count on second account: %d, want one unread chat", sh.railUnread)
+	}
 	if sh.locked != 0 || sh.archived != 0 || sh.archivedUnread != 0 {
 		t.Errorf("second account shows the first's counts: locked %d, archived %d (%d unread)", sh.locked, sh.archived, sh.archivedUnread)
 	}

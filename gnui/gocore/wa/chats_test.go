@@ -111,6 +111,15 @@ func TestMarkReadUnreadAndPlayed(t *testing.T) {
 	if len(h.f.patches) != patches+2 || len(h.f.reads) != reads {
 		t.Fatalf("patches %d reads %d", len(h.f.patches), len(h.f.reads))
 	}
+	// With receipts off, read-self receipts still clear it on our devices.
+	h.inject(message(group, peer, "R4", t0.Add(3*time.Second), text("four")))
+	h.take()
+	h.send(abi.Command{Tag: abi.CommandTagMarkRead, MarkRead: abi.CommandMarkRead{Chat: chatID(group)}})
+	h.take()
+	if r := h.f.reads[len(h.f.reads)-1]; len(h.f.reads) != reads+1 || r.kind != types.ReceiptTypeReadSelf || r.sender != peer || r.ids[0] != "R4" {
+		t.Fatalf("read-self receipt: %d %+v", len(h.f.reads)-reads, r)
+	}
+	reads = len(h.f.reads)
 
 	// Played: only the receipt, when receipts are on.
 	h.send(abi.Command{Tag: abi.CommandTagMarkPlayed, MarkPlayed: abi.CommandMarkPlayed{Chat: chatID(group), Message: []byte("R3"), Sender: chatID(peer), Receipts: true}})

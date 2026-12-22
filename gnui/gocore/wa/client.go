@@ -62,9 +62,13 @@ type Client interface {
 	GenerateMessageID() types.MessageID
 	// SendMessage sends msg to chat with the given id (empty: a new one).
 	SendMessage(ctx context.Context, chat types.JID, msg *waE2E.Message, id types.MessageID) (whatsmeow.SendResponse, error)
+	// SendWithoutBiz is SendMessage for a button reply, without the <biz>
+	// node whatsmeow adds to one.
+	SendWithoutBiz(ctx context.Context, chat types.JID, msg *waE2E.Message, id types.MessageID) (whatsmeow.SendResponse, error)
 	// SendPeerMessage sends a message to the account's own phone.
 	SendPeerMessage(ctx context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error)
 	ParseWebMessage(chat types.JID, msg *waWeb.WebMessageInfo) (*events.Message, error)
+	DecryptSecretEncryptedMessage(ctx context.Context, msg *events.Message) (*waE2E.Message, error)
 	MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, kind types.ReceiptType) error
 	SendChatPresence(ctx context.Context, chat types.JID, state types.ChatPresence) error
 	SendPresence(ctx context.Context, state types.Presence) error
@@ -222,12 +226,20 @@ func (w *waClient) SendMessage(ctx context.Context, chat types.JID, msg *waE2E.M
 	return w.c.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
 }
 
+func (w *waClient) SendWithoutBiz(ctx context.Context, chat types.JID, msg *waE2E.Message, id types.MessageID) (whatsmeow.SendResponse, error) {
+	return w.c.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id, NoBizNode: true})
+}
+
 func (w *waClient) SendPeerMessage(ctx context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
 	return w.c.SendPeerMessage(ctx, msg)
 }
 
 func (w *waClient) ParseWebMessage(chat types.JID, msg *waWeb.WebMessageInfo) (*events.Message, error) {
 	return w.c.ParseWebMessage(chat, msg)
+}
+
+func (w *waClient) DecryptSecretEncryptedMessage(ctx context.Context, msg *events.Message) (*waE2E.Message, error) {
+	return w.c.DecryptSecretEncryptedMessage(ctx, msg)
 }
 
 func (w *waClient) MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, kind types.ReceiptType) error {

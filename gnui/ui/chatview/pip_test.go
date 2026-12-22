@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"testing"
+	"time"
 
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
@@ -54,6 +55,27 @@ func TestTheFloatingChatWindow(t *testing.T) {
 	r.Frames(4)
 	r.Must(ui.RoleDialog, "Floating: Grace Hopper")
 
+	reply := abi.Message{ID: []byte("r1"), Chat: []byte(grace), FromMe: true, Timestamp: s.Now().Unix(),
+		HasQuoted: true, Quoted: abi.Quoted{ID: []byte("original"), Sender: []byte("42@lid"),
+			SenderName: []byte("Old profile"), HasSenderName: true, Summary: []byte("Synthetic question")}}
+	reply.Content.Text.Text = []byte("My reply")
+	f.Emit(ev(abi.EventTagMessages, func(e *abi.Event) {
+		e.Messages = abi.EventMessages{Chat: []byte(grace), Batch: 1, Last: true, Messages: []abi.Message{reply}}
+	}))
+	s.Pump(0)
+	r.Frames(3)
+	r.Must(ui.RoleLabel, "Synthetic question")
+	names := 0
+	tree := r.Tree()
+	for _, node := range tree.Nodes {
+		if node.Role == ui.RoleLabel && string(tree.Text(node.Name)) == "Grace Hopper" {
+			names++
+		}
+	}
+	if names < 2 {
+		t.Fatal("the floating chat title and quote should both name Grace Hopper")
+	}
+
 	r.Play(widgettest.Click(ui.RoleTextField, "Reply to Grace Hopper"), widgettest.Type("brb"), widgettest.Key(ui.KeyEnter, 0), widgettest.Idle(3))
 	if got := sent(f, abi.CommandTagSendText); len(got) != 1 || string(got[0].SendText.Text) != "brb" {
 		t.Fatalf("the reply sent %v", f.SentTags())
@@ -83,7 +105,9 @@ func TestTheFloatingChatShowsMedia(t *testing.T) {
 	f := fake.New(nil)
 	s := state.New()
 	a := s.AddAccount("1", nil, f)
-	m := abi.Message{ID: []byte("p1"), Chat: []byte(grace), Sender: []byte(grace), Timestamp: 20}
+	yesterday := time.Date(2026, time.June, 2, 16, 37, 0, 0, time.Local)
+	s.Now = func() time.Time { return yesterday.AddDate(0, 0, 1) }
+	m := abi.Message{ID: []byte("p1"), Chat: []byte(grace), Sender: []byte(grace), Timestamp: yesterday.Unix()}
 	m.Content.Tag = abi.ContentTagImage
 	md := &m.Content.Image.Media
 	md.Mime, md.Size, md.Width, md.HasWidth, md.Height, md.HasHeight = []byte("image/png"), 5000, 400, true, 300, true
@@ -103,4 +127,18 @@ func TestTheFloatingChatShowsMedia(t *testing.T) {
 	r := widgettest.Open(t, scr.Config(s), pipW, pipH, 1, screen.NewWindow(s, state.WinPip, scr, nil, nil))
 	r.Frames(4)
 	r.Must(ui.RoleButton, "Download photo")
+	r.Must(ui.RoleLabel, "Yesterday")
+	r.Must(ui.RoleLabel, "16:37")
+
+	// A floating chat from the other account shows text in place of its
+	// player. Updating the message must replace that cached description.
+	other := s.AddAccount("2", nil, fake.New(nil))
+	s.SwitchAccount(other.Index)
+	r.Frames(2)
+	r.Must(ui.RoleLabel, "Photo")
+	m.Content = abi.Content{Tag: abi.ContentTagVideo, Video: abi.ContentVideo{Gif: true}}
+	f.Emit(ev(abi.EventTagMessageUpdated, func(e *abi.Event) { e.MessageUpdated.Message = m }))
+	s.Pump(0)
+	r.Frames(2)
+	r.Must(ui.RoleLabel, "GIF")
 }

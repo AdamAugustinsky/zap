@@ -23,6 +23,7 @@ func (s *Store) endSession() {
 	s.Contacts.reset()
 	s.Avatars.reset()
 	s.phones = nil
+	s.groupTitles = nil
 	for i := range s.convs {
 		v := &s.convs[i]
 		*v = Conversation{gen: v.gen + 1, orderGen: v.orderGen + 1}
@@ -69,6 +70,7 @@ func (c *Chats) reset() {
 	c.scratch = abi.Chat{}
 	c.gen++
 	c.orderGen++
+	c.namesGen++
 	c.base = c.gen
 }
 

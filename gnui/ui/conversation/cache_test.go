@@ -215,7 +215,7 @@ func TestConversationReadersSurviveAccountReindex(t *testing.T) {
 	if string(p.members(a, ca)) != "Alice" {
 		t.Fatal("A's member name missing")
 	}
-	avatar, picture := p.avatar(e, a, ca), p.senderImage(e, a, []byte(sender), 28)
+	avatar, picture := p.avatar(e, a, ca, 28), p.senderImage(e, a, []byte(sender), 28)
 	if avatar == 0 || picture == 0 {
 		t.Fatal("fixture images have no handles")
 	}
@@ -245,7 +245,7 @@ func TestConversationReadersSurviveAccountReindex(t *testing.T) {
 	if got := string(p.members(b, cb)); got != "Bob" {
 		t.Errorf("B's member name = %q", got)
 	}
-	if p.avatar(e, b, cb) == avatar {
+	if p.avatar(e, b, cb, 28) == avatar {
 		t.Error("B inherited A's avatar")
 	}
 	if p.senderImage(e, b, []byte(sender), 28) == picture {

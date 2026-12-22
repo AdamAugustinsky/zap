@@ -94,21 +94,36 @@ func (p *pollDraft) remove(i int) {
 func (s *Screen) createPoll(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	k, c, p := e.K, e.C(), &s.poll
 	creating := a.Model.PollCreating()
-	rexui.Label(k.Kit, i18n.T("Question"), rexui.LabelOpts{Style: rexui.TextSemibold, Color: secondary})
+	rexui.Label(k.Kit, i18n.T("Question"), rexui.LabelOpts{Style: rexui.TextSemibold})
 	k.BeginDisabled(creating)
-	qf := rexui.TextField(k.Kit, i18n.T("Ask a question"), &p.question, i18n.T("Ask a question"), rexui.FieldOpts{})
+	qf := rexui.TextField(k.Kit, i18n.T("Ask a question"), &p.question, i18n.T("Ask a question"), rexui.FieldOpts{Size: theme.SizeLarge})
 	if s.age == 2 {
 		c.SetFocus(qf.Key)
 	}
-	rexui.Label(k.Kit, i18n.T("Answers"), rexui.LabelOpts{Style: rexui.TextSemibold, Color: secondary})
+	k.Space(theme.Space1)
+	k.BeginContainer(ui.AxisX, ui.CrossCenter, "answers heading", ui.Pct(1), ui.Children(1), 0)
+	rexui.Label(k.Kit, i18n.T("Answers"), rexui.LabelOpts{Style: rexui.TextSemibold})
+	k.Spacer()
+	added := p.n < maxAnswers && rexui.Button(k.Kit, i18n.T("Add answer"), rexui.ButtonOpts{Size: theme.SizeSmall}).Clicked
+	if added {
+		p.n++
+	}
+	k.EndContainer()
 	_, h := winPt(e)
-	// in a short window the answers scroll rather than push the dialog out
-	k.NextHeight(k.Fixed(min(max(h-320, 76), 330, float32(p.n)*(36+answerGapPt)+4)))
+	// The answers take their content height until the window needs them to scroll.
+	maxAnswerHeight := min(max(h-320, 76), 330)
+	k.NextScrollMaxHeight(maxAnswerHeight)
 	v := k.BeginScroll("poll-answers", &s.scroll, widget.ScrollVertical)
-	// the answers apart, each field its own, clear of the overlay scroll bar
-	// that shows over their right edge (the remove buttons sit there)
 	k.NextGap(answerGapPt)
-	k.NextPadding(0, 0, theme.Space3, 0)
+	// Clear the focus ring at the scroll view's edges. Leave a gutter for
+	// the overlay scroll bar when there are enough answers to need it.
+	gutter := float32(theme.Space1)
+	fieldHeight := k.Theme().Sizes[theme.SizeLarge].FieldHeight / k.Scale()
+	contentHeight := (fieldHeight+answerGapPt)*float32(p.n) - answerGapPt + 2*theme.Space1
+	if contentHeight > maxAnswerHeight {
+		gutter = theme.Space3
+	}
+	k.NextPadding(theme.Space1, theme.Space1, gutter, theme.Space1)
 	k.BeginContainer(ui.AxisY, ui.CrossStart, "answers", ui.Pct(1), ui.Children(1), 0)
 	remove := -1
 	for i := 0; i < p.n; i++ {
@@ -119,7 +134,11 @@ func (s *Screen) createPoll(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 			p.hints[i] = i18n.Format(i18n.T("Answer {}"), "{}", strconv.Itoa(i+1))
 		}
 		hint := p.hints[i]
-		rexui.TextField(k.Kit, c.Fmt().Str(hint).Str("###answer").Int(i).String(), &p.options[i], hint, rexui.FieldOpts{})
+		f := rexui.TextField(k.Kit, c.Fmt().Str(hint).Str("###answer").Int(i).String(), &p.options[i], hint, rexui.FieldOpts{Size: theme.SizeLarge})
+		if added && i == p.n-1 {
+			c.SetFocus(f.Key)
+			c.SetScroll(v.Inner, 0, float64(k.Pt(contentHeight)))
+		}
 		if p.n > 2 && rexui.IconButton(k.Kit, p.removeIc, c.Fmt().Str(i18n.T("Remove answer")).Str("###remove").Int(i).String(), rexui.IconButtonOpts{Variant: rexui.IconBorderless}).Clicked {
 			remove = i
 		}
@@ -129,9 +148,6 @@ func (s *Screen) createPoll(e *screenEnv, a *state.Account, dl *rexui.Dialog) {
 	k.EndScroll(v)
 	if remove >= 0 {
 		p.remove(remove)
-	}
-	if p.n < maxAnswers && rexui.Button(k.Kit, i18n.T("Add answer"), rexui.ButtonOpts{}).Clicked {
-		p.n++
 	}
 	rexui.Switch(k.Kit, i18n.T("Allow multiple answers"), &p.multiple, rexui.SwitchOpts{})
 	k.EndDisabled()

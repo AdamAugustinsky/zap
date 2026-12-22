@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"gonativeui/icon"
 	"gonativeui/rexui"
 	"gonativeui/theme"
 	"gonativeui/ui"
@@ -58,7 +59,12 @@ type Screen struct {
 
 	st   base.VListState
 	sbar base.ScrollState
+	// where the rows go once an edit is in, where they were before the
+	// search, and the search the rows show ("" for the chats) (apply)
+	place, before placement
+	shownQ        string
 
+	showFilters                bool
 	chipScroll, labelScroll    base.ScrollState // the chip rows' sideways scroll
 	rowInner, rowBox, revealed ui.ID            // the row being built, and the chip last brought into view
 	fold                       state.Filter     // the first filter folded into the More chip; past FilterChannels when none is
@@ -89,7 +95,7 @@ type Screen struct {
 	nav      base.ListNav
 	rowFocus bool
 	focusRef model.ChatRef
-	mirrors   []*mirror // by account, Serial
+	mirrors  []*mirror // by account, Serial
 
 	// what the chips show
 	counts      [6]int
@@ -119,10 +125,9 @@ type Screen struct {
 	qgen                 uint32
 
 	// the rail's avatars
-	cst   base.VListState
-	cids  []uint64
-	cver  uint32
-	cOpen model.ChatRef
+	cst  base.VListState
+	cids []uint64
+	cver uint32
 }
 
 var _ screen.ListPane = (*Screen)(nil)
@@ -146,13 +151,14 @@ func (s *Screen) Init(e *screen.Env) error {
 
 // viewKey is everything the listed rows are computed from.
 type viewKey struct {
-	acct                   uint64 // Account.Serial
-	state                  uint64
-	chats, order, contacts uint32
-	mir                    uint64
-	query                  uint32
-	open                   model.ChatRef
-	dropped                uint64
+	acct                       uint64 // Account.Serial
+	state                      uint64
+	chats, order, contacts, me uint32
+	lang                       i18n.Locale
+	mir                        uint64
+	query                      uint32
+	open                       model.ChatRef
+	dropped                    uint64
 }
 
 // mirror is account a's mirror, by its Serial: an index moves when an
@@ -256,14 +262,14 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) {
 			s.setQuery(e, a, s.query)
 		}
 	}
+	s.settle() // an edit rebuilt over frames is in
 	mir := s.mirror(a)
 	s.refreshMirror(a, mir)
-	key := viewKey{acct: a.Serial, state: e.S.Gen(), chats: m.Chats.Gen(), order: m.Chats.OrderGen(), contacts: m.Contacts.Gen(),
+	key := viewKey{acct: a.Serial, state: e.S.Gen(), chats: m.Chats.Gen(), order: m.Chats.OrderGen(), contacts: m.Contacts.Gen(), me: m.Me.Gen(), lang: i18n.Current(),
 		mir: mir.gen, query: uint32(len(s.query)) + s.queryGen(), open: a.Open, dropped: droppedChats(m)}
 	if s.vok && key == s.vkey {
 		return
 	}
-	prev := s.vkey
 	s.vkey, s.vok = key, true
 	s.rebuild(e, a, mir)
 	s.version++
@@ -274,7 +280,8 @@ func (s *Screen) sync(e *screen.Env, a *state.Account) {
 			a.OpenChat(ref)
 		}
 	}
-	if a.Open != 0 && a.Open != prev.open {
+	if e.S.Req.RevealOpen {
+		e.S.Req.RevealOpen = false
 		s.reveal(a.Open)
 	}
 }
@@ -285,10 +292,44 @@ func droppedChats(m *model.Store) uint64 {
 	return m.DroppedOf(abi.EventTagChats) + m.DroppedOf(abi.EventTagChatUpdated)
 }
 
-// reveal scrolls the list to chat ref when it is listed.
+// reveal scrolls the list, and the rail's pictures, to chat ref when it is
+// listed. Only walking the list reveals (its keys, Req.RevealOpen): a chat
+// opened from elsewhere leaves the list where the reader put it.
 func (s *Screen) reveal(ref model.ChatRef) {
-	if _, ok := s.st.IndexOf(itemID(kChat, uint32(ref))); ok {
-		s.st.ScrollToID(itemID(kChat, uint32(ref)), base.AlignNearest)
+	id := itemID(kChat, uint32(ref))
+	if _, ok := s.st.IndexOf(id); ok && ref != 0 {
+		s.st.ScrollToID(id, base.AlignNearest)
+	}
+	if _, ok := s.cst.IndexOf(id); ok && ref != 0 {
+		s.cst.ScrollToID(id, base.AlignNearest)
+	}
+}
+
+// atTop reports whether st's view shows the top of its list.
+func atTop(st *base.VListState) bool {
+	id, off := st.Anchor()
+	first, ok := st.First()
+	return !ok || id == base.NoID || id == first && off < 0.5
+}
+
+// settle puts the list where an edit left it to go (s.place), once the
+// list holds the edit: the item and offset it names, or the top when that
+// item is gone or none is named.
+func (s *Screen) settle() {
+	if !s.place.on || s.st.Pending() {
+		return
+	}
+	s.place.on = false
+	id, off := s.place.id, s.place.off
+	if _, ok := s.st.IndexOf(id); !ok {
+		id, off = base.NoID, 0
+		if first, ok := s.st.First(); ok {
+			id = first
+		}
+	}
+	// already there: SetAnchor would only cancel a scroll under way
+	if now, at := s.st.Anchor(); id != base.NoID && (now != id || at != off) {
+		s.st.SetAnchor(id, off)
 	}
 }
 
@@ -390,7 +431,7 @@ func (s *Screen) rebuild(e *screen.Env, a *state.Account, mir *mirror) {
 	default:
 		s.collect(e, a, mir)
 	}
-	s.apply()
+	s.apply(s.searching(a))
 }
 
 // collect lists the chats the chips and the search show, then the search's
@@ -424,7 +465,7 @@ func (s *Screen) collect(e *screen.Env, a *state.Account, mir *mirror) {
 				continue
 			}
 		}
-		if s.query != "" && !s.matchChat(e, a, ch) {
+		if s.query != "" && !s.matchChat(a, ch) {
 			continue
 		}
 		if !searching && !a.InSpace(ch.ID()) {
@@ -540,10 +581,10 @@ func (s *Screen) folders(a *state.Account) {
 	}
 }
 
-// matchChat is upstream's search match: the title, the phone number, or the
-// latest message (zf:src/app.rs:2827).
-func (s *Screen) matchChat(e *screen.Env, a *state.Account, ch model.Chat) bool {
-	if format.ContainsFold(s.titleBytes(a, ch), s.needle) {
+// matchChat looks for the title, an unnamed group's full member names,
+// the phone number or the latest message (zf:src/app.rs:2827).
+func (s *Screen) matchChat(a *state.Account, ch model.Chat) bool {
+	if format.ContainsFold(a.Model.ChatName(ch), s.needle) || format.ContainsFold(a.Model.GroupSearchNames(ch), s.needle) {
 		return true
 	}
 	if ph := model.Phone(ch.ID()); ph != nil && len(s.needleB) > 0 && bytes.Contains(ph, s.needleB) {
@@ -562,7 +603,7 @@ func (s *Screen) people(a *state.Account) {
 		ct := m.Contacts.At(i)
 		id := ct.ID()
 		ph := model.Phone(id)
-		if ph == nil || bytes.Equal(id, me) || m.Chats.Find(id) != 0 {
+		if ph == nil || m.Me.Is(id) || m.Chats.Find(id) != 0 {
 			continue
 		}
 		if !format.ContainsFold(ct.DisplayName(), s.needle) && !(len(s.needleB) > 0 && bytes.Contains(ph, s.needleB)) {
@@ -576,23 +617,13 @@ func (s *Screen) people(a *state.Account) {
 	if len(s.contacts) > 15 {
 		s.contacts = s.contacts[:15]
 	}
-	s.offerSelf = false
-	if len(me) > 0 {
-		if ref := m.Chats.Find(me); ref == 0 || !m.Chats.At(ref).Locked() {
-			listed := false
-			for _, r := range s.scratch {
-				if bytes.Equal(m.Chats.At(r).ID(), me) {
-					listed = true
-				}
-			}
-			s.offerSelf = !listed && s.offersSelf(a, me)
-		}
-	}
+	target := m.SelfChatID()
+	s.offerSelf = len(target) > 0 && !slices.Contains(s.scratch, m.Chats.Find(target)) && s.offersSelf(a, me)
 }
 
 // offersSelf is app.offers_self: the search names us.
 func (s *Screen) offersSelf(a *state.Account, me []byte) bool {
-	hay := [...]string{s.selfTitle(a), i18n.T("Message yourself"), i18n.T("You"), "Message yourself"}
+	hay := [...]string{model.S(a.Model.Me.ChatName()), i18n.T("Message yourself"), i18n.T("You"), "Message yourself"}
 	for _, h := range hay {
 		if format.ContainsFold([]byte(h), s.needle) {
 			return true
@@ -602,9 +633,46 @@ func (s *Screen) offersSelf(a *state.Account, me []byte) bool {
 	return ph != nil && len(s.needleB) > 0 && bytes.Contains(ph, s.needleB)
 }
 
-// apply moves the virtual list to s.next, with Move and Splice where the
+// apply moves the virtual list to s.next (search results when searching),
+// and keeps the reader's place: a list shown from its top stays at its top,
+// so a chat that moves or arrives there is seen; search results start at
+// their top; and leaving a search goes back to where the list was before it.
+// Further down, the edits keep the rows on screen still (VListState).
+func (s *Screen) apply(searching bool) {
+	q := ""
+	if searching {
+		q = s.query
+	}
+	switch {
+	case q != "" && s.shownQ == "":
+		id, off := s.st.Anchor()
+		s.before = placement{id: id, off: off}
+		s.place = placement{id: base.NoID, on: true}
+	case q != s.shownQ && q != "":
+		s.place = placement{id: base.NoID, on: true}
+	case q == "" && s.shownQ != "":
+		s.place, s.before = s.before, placement{}
+		s.place.on = true
+	case atTop(&s.st):
+		s.place = placement{id: base.NoID, on: true}
+	}
+	s.shownQ = q
+	s.edit()
+	s.settle()
+}
+
+// placement is where the list goes once an edit is in (Screen.place), or
+// where it was before a search (Screen.before): the item at the view's top
+// and the points into it; NoID is the list's top.
+type placement struct {
+	id  uint64
+	off float64
+	on  bool
+}
+
+// edit moves the virtual list to s.next, with Move and Splice where the
 // change is one chat moving or arriving, and Reset otherwise.
-func (s *Screen) apply() {
+func (s *Screen) edit() {
 	old, nw := s.ids, s.next
 	defer func() { s.ids = append(s.ids[:0], nw...) }()
 	if len(old) == 0 || len(nw) == 0 {
@@ -643,7 +711,7 @@ func (s *Screen) header(e *screen.Env, a *state.Account) {
 	k := e.K
 	c := k.Context()
 	sc := k.Scale()
-	pad := theme.Snap(10 * sc)
+	pad := theme.Snap(k.Theme().Window.Sidebar.SearchInset)
 	c.NextAxis(ui.AxisY)
 	c.NextPadding(pad, theme.Snap(4*sc), pad, theme.Snap(8*sc))
 	c.NextGap(theme.Snap(8 * sc))
@@ -651,11 +719,8 @@ func (s *Screen) header(e *screen.Env, a *state.Account) {
 	box := c.BoxKeyed(0, ui.HashString(c.ParentKey(), "header"), nil)
 	c.Push(box)
 	s.searchField(e, a)
-	// Search lists every match, so the chips hide there (but not in the
-	// locked folder, where the field is a title search); the starred list
-	// replaces the chat list and its filters. In the archive and the locked
-	// folder they read as unchosen and do not filter.
-	if a.Mode != state.ListStarred && (a.Mode == state.ListLocked || s.query == "") {
+	// The ellipsis reveals filters in the main list outside search.
+	if s.showFilters && s.filterOn(a) {
 		s.chips(e, a)
 	}
 	c.Pop()
@@ -681,7 +746,8 @@ func (s *Screen) searchField(e *screen.Env, a *state.Account) {
 	if c.FocusKey() == key {
 		c.NextFieldCommander(&s.cmdr, "")
 	}
-	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeLarge})
+	k.NextHeight(ui.Px(k.Theme().Window.Sidebar.SearchH))
+	fs := rexui.SearchField(k.Kit, searchLabel, &s.search, i18n.T("Search"), rexui.FieldOpts{Size: theme.SizeRegular})
 	e.TabStopKey(screen.StopSearch, fs.Key)
 }
 
@@ -729,6 +795,12 @@ func (sc *searchCmd) FieldCommand(cmd ui.FieldCommand, _ rune) bool {
 	return false
 }
 
+// Keep white ink on green in light mode and use the theme's contrast
+// colour on the brighter dark-mode accent.
+func accentInk(r *theme.Resolved) rexui.Tint {
+	return rexui.OfPair(0xFFFFFFFF, r.Colors[theme.OnAccent])
+}
+
 // Toolbar builds the list's toolbar items: Back and the title of the folder
 // it shows and New chat (the list's toggle is the titlebar's).
 func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
@@ -753,35 +825,71 @@ func (s *Screen) Toolbar(e *screen.Env, tb *rexui.Toolbar) {
 	case a != nil && a.Mode == state.ListLocked:
 		title, back = i18n.T("Locked chats"), true
 	}
+	// Keep both controls the same size so the title sits at the pane centre.
+	button := func(ic icon.ID, name string, variant rexui.IconButtonVariant) base.Signal {
+		side := k.Theme().Window.Toolbars[theme.ToolbarUnified].CapsuleH
+		tb.BeginCustom(name, ui.Px(side))
+		c.NextCenter()
+		k.NextSize(ui.Px(side), ui.Px(side))
+		opts := rexui.IconButtonOpts{Variant: variant, Size: theme.SizeXLarge, Round: true}
+		if variant == rexui.IconPrimary {
+			rc := rexui.IconButtonRecipes[variant]
+			rc.Label = accentInk(k.Theme())
+			rc.LabelPressed = rc.Label
+			opts.Recipe = &rc
+		}
+		sig := rexui.IconButton(k.Kit, ic, name, opts)
+		tb.EndCustom()
+		return sig
+	}
 	if back {
-		it := tb.Item(s.ic.back, i18n.T("Back to chats"))
+		it := button(s.ic.back, i18n.T("Back to chats"), rexui.IconToolbar)
 		e.TabStop(screen.StopBack, it.ID)
 		if it.Clicked {
 			s.leave(e, a)
 		}
+	} else if !calls && a != nil && s.filterOn(a) {
+		it := button(s.ic.filters, i18n.T("Chat filters"), rexui.IconToolbar)
+		e.TabStop(screen.StopBack, it.ID)
+		if it.Clicked {
+			s.showFilters = !s.showFilters
+		}
+		// A collapsed filter must still explain why chats are missing.
+		if !s.showFilters && a.Filter != state.FilterAll {
+			if a.Filter <= state.FilterChannels {
+				title = filterNames()[a.Filter]
+			} else if a.Filter == state.FilterLabel && a.Label.Len() > 0 {
+				for _, label := range s.mirror(a).labels {
+					if label.id == string(a.Label.At(0)) {
+						title = label.name
+						break
+					}
+				}
+			}
+		}
+	} else if !calls && a != nil {
+		tb.Space(theme.MacWindow.Toolbars[theme.ToolbarUnified].ItemW)
 	}
 	tb.BeginCustom("list title", ui.Pct(1))
 	r := k.Theme()
-	st := &r.Styles[theme.StyleHeadline]
-	// First in the band, the title keeps a little more room from the
-	// window's buttons than the band's item gap.
-	inset := float32(0)
-	if !back {
-		inset = theme.Snap(e.Pt(6))
-	}
-	theme.At(c, 0, theme.Snap((tb.Height()-st.Line)/2), 0, st.Line)
+	st := &r.Styles[theme.StyleToolbarTitle]
+	c.NextCenter()
 	c.NextSize(ui.Pct(1), ui.Px(st.Line))
-	c.NextPadding(inset, 0, 0, 0)
+	c.NextAlign(ui.AlignCenter)
 	c.NextFont(st.Font)
-	c.NextTextColor(rexui.ToolbarLook.Title.RGBA(r))
+	titleColor := rexui.ToolbarLook.Title
+	if k.Inactive() {
+		titleColor = rexui.ToolbarLook.TitleInactive
+	}
+	c.NextTextColor(titleColor.RGBA(r))
 	c.NextRole(ui.RoleLabel)
 	c.NextSemName(title)
-	c.BoxKeyed(ui.DrawText|ui.FadeOverflowX|base.Floating, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
+	c.BoxKeyed(ui.DrawText|ui.EllipsisOverflowX, ui.HashString(c.ParentKey(), "title"), base.StrBytes(title))
 	tb.EndCustom()
 	if calls || a == nil || a.Mode == state.ListStarred {
 		return
 	}
-	nc := tb.Item(s.ic.newChat, i18n.T("New chat (⌘N)"))
+	nc := button(s.ic.newChat, i18n.T("New chat (⌘N)"), rexui.IconPrimary)
 	e.TabStop(screen.StopNewChat, nc.ID)
 	if nc.Clicked {
 		e.S.OpenDialog(state.Dialog{Kind: state.DialogNewChat})

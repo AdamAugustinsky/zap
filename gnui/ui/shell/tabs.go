@@ -52,6 +52,8 @@ type chatTabs struct {
 	pair      [maxGroupPics - 1]tabPic
 	pairTitle string
 	pairOf    []model.ChatRef
+	pairAcct  uint64
+	pairGen   uint32
 }
 
 // tabCount is a tab's unread count as its detail shows it, kept so that the
@@ -281,17 +283,23 @@ func hasTab(refs []model.ChatRef, ref model.ChatRef) bool {
 // group changes.
 func (sh *Shell) pairTitle(a *state.Account, g state.Group) string {
 	t := &sh.tabs
-	if slices.Equal(t.pairOf, g.Chats) && t.pairTitle != "" {
+	if t.pairAcct == a.Serial && t.pairGen == a.Model.Contacts.Gen() && slices.Equal(t.pairOf, g.Chats) && t.pairTitle != "" {
 		return t.pairTitle
 	}
 	var b strings.Builder
 	for i, ref := range g.Chats {
+		if i == 2 {
+			b.WriteString(" +")
+			b.WriteString(strconv.Itoa(len(g.Chats) - i))
+			break
+		}
 		if i > 0 {
 			b.WriteString(" · ")
 		}
 		ch, _ := a.Model.Chats.Get(ref)
 		b.Write(a.Model.ChatName(ch))
 	}
+	t.pairAcct, t.pairGen = a.Serial, a.Model.Contacts.Gen()
 	t.pairOf, t.pairTitle = append(t.pairOf[:0], g.Chats...), b.String()
 	return t.pairTitle
 }

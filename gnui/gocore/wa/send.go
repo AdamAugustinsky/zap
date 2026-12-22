@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"zapfast/abi"
+	"zapfast/gocore"
 	"zapfast/gocore/av"
 	"zapfast/gocore/store"
 )
@@ -258,6 +259,9 @@ func (e *Engine) sent(chat, id string, err error) {
 	e.emitMessage(chat, id)
 	e.emitChat(chat)
 	if err != nil {
+		// WhatsApp's refusals name no content; the log keeps them for a bug
+		// report once the toast is gone.
+		slog.Warn("zapfast wa: a message was not sent", "err", err)
 		e.emitError("Message not sent: " + err.Error())
 	}
 }
@@ -299,6 +303,19 @@ func (e *Engine) sendText(c *abi.CommandSendText) {
 	}
 	p := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
 	withContext(p, ctx, e.mentioned(strs(c.Mentions)))
+	e.outgoing(string(c.Chat), j, p, nil)
+}
+
+func (e *Engine) sendContact(c *abi.CommandSendContact) {
+	j, _, ok := e.ready(c.Chat, false, abi.ReplyTarget{}, func(*recordBlobs) abi.Unsent {
+		return abi.Unsent{Tag: abi.UnsentTagContact, Contact: abi.UnsentContact{Phone: c.Phone}}
+	})
+	if !ok {
+		return
+	}
+	p := &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
+		DisplayName: proto.String(string(c.Name)), Vcard: proto.String(gocore.ContactCard(c)),
+	}}
 	e.outgoing(string(c.Chat), j, p, nil)
 }
 
@@ -632,6 +649,7 @@ func (e *Engine) editText(chat, id, text string, mentions []string) {
 	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
 	withContext(content, nil, names)
 	edit := buildEdit(j, id, content)
+	editedAt := edit.GetEditedMessage().GetMessage().GetProtocolMessage().GetTimestampMS()
 	raw, _ := proto.Marshal(content)
 	cli, gen := e.cli, e.gen
 	e.job(func(ctx context.Context) func() {
@@ -646,9 +664,10 @@ func (e *Engine) editText(chat, id, text string, mentions []string) {
 				return
 			}
 			if err := e.arch.UpdateMessage(chat, id, func(m *store.Message) {
-				if m.Deleted {
+				if m.Deleted || m.EditedAtMS > editedAt {
 					return
 				}
+				m.EditedAtMS = editedAt
 				m.Text, m.Edited, m.LinkPreview, m.Raw = text, true, nil, raw
 				m.Mentions = nil
 				for _, n := range names {

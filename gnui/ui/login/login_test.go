@@ -175,6 +175,11 @@ func TestLinkingWithAPhoneNumberAsksForItAndSendsTheDigits(t *testing.T) {
 	if !r.has(ui.RoleLabel, "Link with a phone number") {
 		t.Fatalf("no phone entry:\n%s", widgettest.Dump(r.Tree()))
 	}
+	r.Frames(4)
+	content, viewport := r.Context().ScrollExtent(r.sc.scroll.v.Inner)
+	if content[1] > viewport[1] {
+		t.Errorf("phone form fits this window but scrolls by %.1f px", content[1]-viewport[1])
+	}
 	if n, ok := r.Focused(); !ok || n.Role != ui.RoleTextField {
 		t.Error("the number's field does not take the keyboard")
 	}

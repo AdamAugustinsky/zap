@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"zapfast/abi"
+	"zapfast/model"
 )
 
 // seed opens Ada's chat with n messages of mixed lengths, senders and
@@ -105,6 +106,35 @@ func BenchmarkScroll10k(b *testing.B) {
 		r.scroll(dy)
 	}
 	b.ReportMetric(float64(cpuNs()-cpu0)/float64(b.N)/1e6, "cpu-ms/frame")
+}
+
+// BenchmarkAppend10k measures receiving a message and updating the list,
+// before painting. Trim outside the timer to bound the loaded history.
+func BenchmarkAppend10k(b *testing.B) {
+	s := model.New()
+	loadHistory(s, 10_000)
+	v := s.Conversation([]byte(ada))
+	var tr transcript
+	tr.sync(v)
+	e := abi.Event{Tag: abi.EventTagIncoming}
+	e.Incoming.Chat = []byte(ada)
+	m := &e.Incoming.Message
+	*m = msg(ada, "", base0+9_999, false, "new message")
+	b.ReportAllocs()
+	for b.Loop() {
+		m.Timestamp++
+		m.ID = strconv.AppendInt(m.ID[:0], m.Timestamp, 10)
+		s.Event(&e)
+		tr.sync(v)
+		if v.Len() == 11_000 {
+			b.StopTimer()
+			s.Event(&abi.Event{Tag: abi.EventTagChatCleared, ChatCleared: abi.EventChatCleared{
+				Chat: e.Incoming.Chat, Through: m.Timestamp - 10_000,
+			}})
+			tr.sync(v)
+			b.StartTimer()
+		}
+	}
 }
 
 // An idle conversation asks for no frames.

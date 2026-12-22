@@ -80,3 +80,38 @@ func TestLargeGroupSteadyFramesAllocateNothing(t *testing.T) {
 		t.Errorf("500-member group: %g allocations per steady frame", n)
 	}
 }
+
+func TestMemberCacheTracksFallbackNames(t *testing.T) {
+	a := &state.Account{Model: model.New(), Serial: 1}
+	put := func(ch abi.Chat) {
+		a.Model.Event(&abi.Event{Tag: abi.EventTagChatUpdated, ChatUpdated: abi.EventChatUpdated{Chat: ch}})
+	}
+	person := abi.Chat{ID: []byte(ada), Name: []byte("Ada Lovelace")}
+	g := abi.Chat{ID: []byte(group), Kind: abi.ChatKindGroup, Participants: [][]byte{person.ID}}
+	put(person)
+	put(g)
+	ch := a.Model.Chats.At(a.Model.Chats.Find(g.ID))
+	s := New()
+	check := func(want string) {
+		t.Helper()
+		if got := string(s.members(a, ch)); got != want {
+			t.Fatalf("members %q, want %q", got, want)
+		}
+	}
+	check("Ada")
+	person.Unread++
+	put(person)
+	if n := testing.AllocsPerRun(20, func() {
+		person.Unread++
+		put(person)
+		s.members(a, ch)
+	}); n > 0 {
+		t.Errorf("unrelated unread event allocated %g times", n)
+	}
+	person.Name = []byte("Grace Hopper")
+	put(person)
+	check("Grace")
+	g.Participants = nil
+	put(g)
+	check("")
+}

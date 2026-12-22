@@ -24,10 +24,8 @@ type sendBufs struct {
 // as their caption, an edit of a message, or a text, quoting the reply
 // (zf:src/ui/conversation.rs:1835-1859, zf:src/app.rs:5371).
 func (s *Screen) send(e *screen.Env, a *state.Account, ch model.Chat) {
-	if len(s.edit) == 0 && e.S.QuoteHidden(a) {
-		// A private reply quoting a chat the reader may not see now sends
-		// nothing: the text, the attachments and the reply stay
-		// (zf:src/app.rs:6007; MM-007).
+	if len(s.edit) == 0 && s.quoteBlocked(a) {
+		// Keep the draft, all staged attachments and the reply together.
 		s.paste.sendQueued = false
 		quoteUnavailable(e.S)
 		return
@@ -85,8 +83,14 @@ func (s *Screen) send(e *screen.Env, a *state.Account, ch model.Chat) {
 	e.S.Touch()
 }
 
-// quoteUnavailable says why a send quoting a chat the reader may not see
-// went nowhere (Refusal::QuoteUnavailable's words).
+// quoteBlocked holds a reply when its original disappears. A target outside
+// the loaded history keeps its ID for the archive to validate on send.
+func (s *Screen) quoteBlocked(a *state.Account) bool {
+	p := &s.state.Panes
+	return s.state.QuoteHidden(a) || s.replyState == quoteMissing && p.Reply.Len() > 0 && bytes.Equal(p.Reply.At(0), s.reply)
+}
+
+// quoteUnavailable explains why the composer kept the unsent reply.
 func quoteUnavailable(st *state.State) {
 	st.Toast([]byte(i18n.T("Not sent: the message you’re replying to isn’t available on this computer. Cancel the reply to send without a quote.")), true)
 }

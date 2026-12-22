@@ -98,8 +98,8 @@ func ioError(err error) error {
 	return fmt.Errorf("av: could not read the file: %w", err)
 }
 
-// VoiceDecoder is core.VoiceDecoder for a Go backend: DecodeVoiceFile under
-// the account's folders, its PCM put in a blob of the backend's.
+// VoiceDecoder decodes under the account's folders. The caller can take
+// the PCM directly or ask for a blob that holds it.
 type VoiceDecoder struct {
 	// Roots gives the folders a note may be read from, at the time of the
 	// call: the account's state and cache, the download folder, and the
@@ -107,18 +107,35 @@ type VoiceDecoder struct {
 	Roots func() []string
 	// Put stores pcm in a new blob for the caller and names it.
 	Put func(pcm []byte) abi.BlobRef
+	// Done closes when the account shuts down. A nil channel stays open.
+	Done <-chan struct{}
 }
 
 var _ core.VoiceDecoder = (*VoiceDecoder)(nil)
+var _ core.VoicePCMDecoder = (*VoiceDecoder)(nil)
 
-// DecodeVoice decodes the note at path (absolute) as zfcore's
+// DecodeVoice puts the decoded PCM in a caller-owned blob.
+func (d *VoiceDecoder) DecodeVoice(path string) (abi.BlobRef, core.VoiceFormat, error) {
+	pcm, f, err := d.DecodeVoicePCM(path)
+	if err != nil {
+		return abi.BlobRef{}, core.VoiceFormat{}, err
+	}
+	return d.Put(pcm), f, nil
+}
+
+// DecodeVoicePCM decodes the note at path (absolute) as zfcore's
 // zf_voice_decode does, with its error codes: a relative path or one outside
 // the account's folders is EArg, a missing file ENotFound, one too long
 // ETooLarge, a damaged one EMalformed and a read that fails EIO. Without an
 // Opus decoder the error matches errors.ErrUnsupported (core.ErrUnsupported).
-func (d *VoiceDecoder) DecodeVoice(path string) (abi.BlobRef, core.VoiceFormat, error) {
-	fail := func(code int32, msg string) (abi.BlobRef, core.VoiceFormat, error) {
-		return abi.BlobRef{}, core.VoiceFormat{}, &core.Error{Op: "zf_voice_decode", Code: code, Msg: msg}
+func (d *VoiceDecoder) DecodeVoicePCM(path string) ([]byte, core.VoiceFormat, error) {
+	select {
+	case <-d.Done:
+		return nil, core.VoiceFormat{}, core.ErrClosed
+	default:
+	}
+	fail := func(code int32, msg string) ([]byte, core.VoiceFormat, error) {
+		return nil, core.VoiceFormat{}, &core.Error{Op: "zf_voice_decode", Code: code, Msg: msg}
 	}
 	if path == "" || !filepath.IsAbs(path) {
 		return fail(core.EArg, "the path is not absolute")
@@ -139,10 +156,17 @@ func (d *VoiceDecoder) DecodeVoice(path string) (abi.BlobRef, core.VoiceFormat, 
 	case errors.Is(err, ErrMalformed):
 		return fail(core.EMalformed, strings.TrimPrefix(err.Error(), "av: "))
 	case errors.Is(err, ErrUnavailable):
-		return abi.BlobRef{}, core.VoiceFormat{}, fmt.Errorf("%w: %w", core.ErrUnsupported, err)
+		return nil, core.VoiceFormat{}, fmt.Errorf("%w: %w", core.ErrUnsupported, err)
 	default:
 		return fail(core.EIO, strings.TrimPrefix(err.Error(), "av: "))
 	}
-	ref := d.Put(PCM(v.Samples))
-	return ref, core.VoiceFormat{Rate: Rate, Channels: 1, Frames: int64(len(v.Samples)), Waveform: v.Waveform}, nil
+	pcm := PCM(v.Samples)
+	// The account can close while the worker decodes a long note. This
+	// path no longer has the subsequent ReadBlob to catch that case.
+	select {
+	case <-d.Done:
+		return nil, core.VoiceFormat{}, core.ErrClosed
+	default:
+	}
+	return pcm, core.VoiceFormat{Rate: Rate, Channels: 1, Frames: int64(len(v.Samples)), Waveform: v.Waveform}, nil
 }
