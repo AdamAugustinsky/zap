@@ -274,6 +274,7 @@ func (sh *Shell) Accent() uint32 {
 func (sh *Shell) Init(a *app.App) error {
 	sh.a = a
 	sh.env = screen.Env{K: screen.NewKit(a, sh), A: a, S: sh.S}
+	sh.sp.icons = nil   // IDs in the last window's kit
 	if sh.imgs != nil { // the main window opened again: the last one's is done
 		sh.imgs.Close(0)
 	}
