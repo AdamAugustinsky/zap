@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -132,6 +131,7 @@ func runSyntheticSession(o *syntheticOptions, y *syntheticAccount, s *state.Stat
 	x := &synthSession{Shell: sh, o: o, y: y, s: s, stop: make(chan struct{})}
 	x.p = script.NewPlayer(x, nil, script.Options{})
 	sh.Traffic = true
+	app.FitCollector() // as app.Run does
 	s.Settings.WindowW, s.Settings.WindowH = 1200, 780
 	x.sample()
 	defer func() { close(x.stop); x.wg.Wait() }()
@@ -397,13 +397,11 @@ func (x *synthSession) burst() error {
 	})
 }
 
-// settle leaves the app alone for as long as it takes to be idle.
+// settle leaves the app alone as behind another window: no frames, until what
+// the framework gives back at rest (app.FitCollector) and what the graphics
+// driver charges for having drawn are gone.
 func (x *synthSession) settle() error {
 	x.rest(500 * time.Millisecond)
-	time.Sleep(5 * time.Second)
-	x.rest(100 * time.Millisecond)
-	runtime.GC()
-	debug.FreeOSMemory()
-	time.Sleep(time.Second)
+	time.Sleep(10 * time.Second)
 	return nil
 }

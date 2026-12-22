@@ -118,7 +118,7 @@ func (s *Screen) shortcuts(e *screenEnv, dl *rexui.Dialog) {
 		cols = 2
 	}
 	per := (len(list) + cols - 1) / cols
-	scrollH := max(h-190, 120)
+	scrollH := max(h-192, 120) // less the title, the switch on two lines and the button
 	k.NextHeight(k.Fixed(scrollH))
 	v := k.BeginScroll("shortcuts", &s.scroll, widget.ScrollVertical)
 	k.NextGap(shortcutsGutter)
