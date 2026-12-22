@@ -5428,3 +5428,9 @@ msgstr "发送给{chat}"
 
 msgid "Could not load chat history"
 msgstr "无法加载聊天记录"
+
+msgid "Notifications are off in macOS"
+msgstr "macOS 通知已关闭"
+
+msgid "Test notification"
+msgstr "测试通知"

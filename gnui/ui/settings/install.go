@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"gonativeui/app"
 	"gonativeui/app/selfupdate"
 
 	"zapfast/i18n"
@@ -295,10 +297,16 @@ func (u *Updates) selfInstall(path string) error {
 	return nil
 }
 
+// healthyAfter is how long after its first frame a run whose window nobody
+// can see counts as healthy. The helper gives it 30 s to report in.
+const healthyAfter = 5 * time.Second
+
 // Frame is the updater's ticker: a few frames in, it tells selfupdate this run
 // is healthy (the new version reports in, or the helper rolls it back) and
 // shows what the update that led to this run came to. It runs on every main
-// window frame and does nothing once it has run.
+// window frame and does nothing once it has run. A new version that starts
+// covered, or on a locked or sleeping screen, draws no more frames: it is
+// healthy when it still answers after healthyAfter.
 func (u *Updates) Frame(e *screen.Env) {
 	if u.started.Load() {
 		if u.noted.Load() || !u.resultReady.Load() {
@@ -315,10 +323,39 @@ func (u *Updates) Frame(e *screen.Env) {
 		u.started.Store(true)
 		return
 	}
+	if u.frames == 0 {
+		time.AfterFunc(healthyAfter, func() {
+			u.late.Store(true)
+			u.poke()
+		})
+		a := e.A
+		e.S.OnPumped(u, func(*state.State) {
+			if u.late.Load() && !u.started.Load() && unseen(a) {
+				u.healthy()
+			}
+		})
+	}
 	// two builds reach the glass, as the shell starts the cores after the third
 	if u.frames++; u.frames < 4 {
 		return
 	}
+	u.healthy()
+}
+
+// unseen reports whether a's window is closed, or where nobody can see it,
+// so that it draws no frames. A window in sight that draws none is not
+// healthy.
+func unseen(a *app.App) bool {
+	if a == nil || a.Win == nil {
+		return true
+	}
+	st := a.Win.DebugState()
+	return st.Valid && !st.Visible
+}
+
+// healthy reports this run in, and reads what the update that led to it came
+// to.
+func (u *Updates) healthy() {
 	u.started.Store(true)
 	u.mu.Lock()
 	sys := u.sys

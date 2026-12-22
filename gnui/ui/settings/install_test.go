@@ -508,3 +508,23 @@ func FuzzLatestJSON(f *testing.F) {
 		}
 	})
 }
+
+// A new version whose window nobody can see (covered, or a locked screen)
+// draws too few frames to report in by them. It does so from a drain once it
+// has run for a while; before that, or still in sight, it does not.
+func TestARunNobodySeesReportsInWithoutFrames(t *testing.T) {
+	self := &fakeSelf{}
+	r := newRig(t, 760, 900, func(_ *state.State, _ *fake.Core, scr *Screen) { scr.up.SetSystem(self) })
+	u := r.scr.up
+	u.Frame(r.scr.env) // the only frame; an offscreen window counts as out of sight
+	r.s.Pumped()
+	if u.started.Load() {
+		t.Fatal("reported in at once")
+	}
+	u.late.Store(true) // healthyAfter passed
+	r.s.Pumped()
+	r.wait("the report", func() bool { return u.resultReady.Load() })
+	if self.started != 1 {
+		t.Errorf("Started was called %d times", self.started)
+	}
+}

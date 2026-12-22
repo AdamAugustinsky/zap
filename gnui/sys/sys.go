@@ -209,6 +209,8 @@ func (y *System) appEvent(e *app.Event) bool {
 		return true
 	case app.EvActivated:
 		y.active = true
+		y.checkNotificationPermission()
+		y.startLogin()
 	case app.EvDeactivated:
 		y.active = false
 		if y.s != nil {

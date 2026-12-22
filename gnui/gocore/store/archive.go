@@ -915,7 +915,11 @@ func (s *Archive) Canonicalize(from, to string) error {
 	}
 	defer tx.Rollback()
 	var mapped string
-	if err = tx.QueryRow("SELECT target FROM identities WHERE source=?", from).Scan(&mapped); err == nil && mapped == to {
+	// A later sync can have filed a chat under the old ID while the
+	// client's mapping was unavailable. Only skip a still-complete move.
+	if err = tx.QueryRow(`SELECT target FROM identities WHERE source=?
+		AND NOT EXISTS (SELECT 1 FROM chats WHERE id=?)
+		AND NOT EXISTS (SELECT 1 FROM messages WHERE chat=?)`, from, from, from).Scan(&mapped); err == nil && mapped == to {
 		return tx.Commit()
 	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

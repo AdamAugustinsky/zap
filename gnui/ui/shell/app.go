@@ -10,16 +10,21 @@ import (
 	"zapfast/state"
 )
 
-// postCore is the app post that drains the cores while no window is open;
-// postLate the one that does for a main window that draws no frames.
+// postCore wakes the app even when the main window cannot draw; postLate
+// drains the cores for one that was asked for a frame and drew none.
 const (
 	postCore = 1
 	postLate = 2
 )
 
-// lateAfter is how long a wake waits for the main window's frame before the
-// cores are drained without one (App.late).
+// lateAfter is how long the cores wait for the frame the main window was
+// asked for before they are drained without one (App.late).
 const lateAfter = time.Second
+
+// startGrace is how long the cores wait for the main window's first frame
+// (Shell.Build starts them after it). A window that opens hidden (the login
+// item), covered or on a sleeping display never draws one.
+const startGrace = 2 * time.Second
 
 // App is the application (app.Handler for app.Main): it opens the main
 // window at Start and again when the Dock icon or a menu asks with none
@@ -33,13 +38,16 @@ type App struct {
 	// returns, so main's deferred calls never run.
 	Terminate func()
 
-	a    *app.App
-	main atomic.Pointer[app.Win]
-	// late posts postLate when no frame of the main window answered a wake
-	// (Shell.unanswered) in lateAfter. A window that cannot draw (the screen
-	// locked, the window covered) builds no frame until it can again, and a
-	// core wakes once until it is drained: its messages would wait, unread
-	// and unannounced, and pile up.
+	a           *app.App
+	main        atomic.Pointer[app.Win]
+	drainPosted atomic.Bool
+	inactive    bool // the app lost focus, even if no window drew the change
+	graceTimer  *time.Timer
+	graceOver   atomic.Bool // startGrace passed: the next drain starts the cores
+	// late posts postLate when no frame of the main window answered the one
+	// drainCores asked it for (Shell.unanswered) in lateAfter: a window can
+	// read as in sight and still draw nothing (the screen locked, the window
+	// covered and not reported hidden).
 	late *time.Timer
 }
 
@@ -55,8 +63,8 @@ func NewApp(sh *Shell) *App {
 }
 
 // answerLate has the cores drained in lateAfter unless a frame of the main
-// window does it first. Any goroutine. Only the first wake since the last
-// frame sets the timer: a steady run of wakes must not put it off.
+// window does it first. Only the first wake since the last frame sets the
+// timer: a steady run of wakes must not put it off.
 func (h *App) answerLate() {
 	if h.Shell.unanswered.CompareAndSwap(false, true) {
 		h.late.Reset(lateAfter)
@@ -72,6 +80,10 @@ func (h *App) lateFired() {
 // terminate ends the app's state: the screens' quit hooks (the open
 // draft), the settings written at once, then Terminate (the cores).
 func (h *App) terminate() {
+	if h.graceTimer != nil {
+		h.graceTimer.Stop()
+	}
+	h.late.Stop()
 	if w := h.main.Load(); w != nil && w.Open() {
 		h.Shell.noteFrame()
 	}
@@ -96,37 +108,55 @@ func (h *App) raiseMain() {
 	}
 }
 
-// Wake is the cores' Config.Wake: a frame of the main window while it is
-// open, else a post that drains them. Any goroutine: it reads the shell's
-// mainHandle, not the window (app.Win.Open is the main thread's). A wake that
-// reaches the window as it closes is drained by the post the close makes.
+// Wake is the cores' Config.Wake, from any goroutine. A covered window
+// may get no Metal frames until it comes to the front. Use the app queue
+// so messages can notify before the window is visible again.
 func (h *App) Wake() {
-	if w := h.Shell.mainHandle.Load(); w != nil {
-		h.answerLate()
-		w.Wake()
+	if h.drainPosted.Swap(true) {
 		return
 	}
-	h.postDrain()
-}
-
-// postDrain asks for the resident path's drain of the cores (postCore).
-// When the app's post queue is full it owes the drain instead: the loop
-// wakes for the posts waiting, and the next app event or main window frame
-// pumps (platform.Wake alone would drain nothing, and a core wakes once
-// until it is drained).
-func (h *App) postDrain() {
 	if !app.Post(app.Event{ID: postCore}, nil) {
+		// A full queue already owes us another app event. Let it drain
+		// the cores instead, since they signal only once until drained.
 		h.Shell.drainOwed.Store(true)
+		h.drainPosted.Store(false)
 		platform.Wake()
 	}
 }
 
-// drainCores is the resident path's drain of the cores, with no main window
-// open (postCore, or a drain the full queue refused) or none that draws
-// (postLate).
+// drawing reports whether win is in use on a screen someone can see, so a
+// frame it is asked for comes. The key window of the app in front may still
+// be out of sight (a sleeping display, another Space): it draws nothing.
+func drawing(win *platform.Window) bool {
+	if !win.Visible() || win.Miniaturized() || !win.Focused() {
+		return false
+	}
+	st := win.DebugState()
+	return !st.Valid || st.Visible
+}
+
+// A focused window pumps with its usual frame budget and current input.
+// Elsewhere, run the same services as when the window is closed. Read
+// native window state only here on the main thread, never in Wake.
 func (h *App) drainCores(a *app.App) {
+	if w := h.main.Load(); w != nil && w.Open() && !h.inactive {
+		if drawing(w.App().Win) {
+			h.answerLate()
+			w.Wake()
+			return
+		}
+	}
+	h.drain(a)
+}
+
+// drain pumps the cores with no frame of the main window, as unread.
+func (h *App) drain(a *app.App) {
 	s := h.S
+	s.Focused = false
 	h.Shell.drainOwed.Store(false) // this pump is the one owed
+	if h.graceOver.Swap(false) {
+		s.StartCores()
+	}
 	if s.Pump(0) {
 		h.Shell.WakeWindows() // a call window open alone shows the news
 	}
@@ -136,6 +166,7 @@ func (h *App) drainCores(a *app.App) {
 	if l := h.Shell.Set.Logic; l != nil {
 		l.Frame(s)
 	}
+	s.Pumped()
 	// The lock keeps counting with no window: hidden in the tray counts as
 	// unused.
 	if g := h.Shell.guard; g != nil {
@@ -149,7 +180,7 @@ func (h *App) drainCores(a *app.App) {
 		h.raiseMain()
 	} else if h.Shell.WindowsAlone(a) {
 		// A window opened alone comes forward once it is open.
-		app.Post(app.Event{ID: postCore}, nil)
+		h.Wake()
 	}
 }
 
@@ -162,6 +193,10 @@ func (h *App) Start(a *app.App) error {
 			return err
 		}
 	}
+	h.graceTimer = time.AfterFunc(startGrace, func() {
+		h.graceOver.Store(true)
+		h.Wake()
+	})
 	return h.openMain(a)
 }
 
@@ -186,13 +221,7 @@ func (h *App) Event(a *app.App, e *app.Event) {
 		// After the services have seen it, whatever they answer.
 		defer h.terminate()
 	} else if h.Shell.drainOwed.Load() && (e.Kind != app.EvPost || e.ID != postCore) {
-		// A drain the full queue refused (postDrain), whoever this event
-		// is for: the main window's next frame pumps, else this event.
-		if w := h.main.Load(); w != nil && w.Open() {
-			w.Wake()
-		} else {
-			h.drainCores(a)
-		}
+		h.drainCores(a)
 	}
 	if sys := h.Shell.Set.System; sys != nil && sys.AppEvent(a, s, e) {
 		return
@@ -216,29 +245,32 @@ func (h *App) Event(a *app.App, e *app.Event) {
 			// A wake it took for the cores and never drew a frame for would
 			// be lost (a core wakes once until it is drained): the resident
 			// path drains what it left.
-			h.postDrain()
+			h.Wake()
 		} else {
 			h.Shell.WindowClosed(e.Window)
 		}
+	case app.EvActivated:
+		h.inactive = false
 	case app.EvDeactivated:
+		h.inactive = true
 		s.Focused = false // the window's next frame says again
+		s.Pip.Focused = false
 		if mainOpen {
 			h.Shell.noteFrame() // it may have moved while the app was in front
+			h.Wake()            // finish any drain deferred to a frame that may never run
 		}
 	case app.EvPost:
 		switch {
-		case e.ID == postCore && !mainOpen:
-			h.drainCores(a)
 		case e.ID == postCore:
-			h.answerLate() // open, its first frame still to come
+			h.drainPosted.Store(false)
+			h.drainCores(a)
 		case e.ID == postLate && h.Shell.unanswered.Swap(false):
 			// No frame came: nobody sees the window, so nothing that arrives
 			// is read. Its next frame says otherwise.
-			s.Focused = false
 			if h.Shell.builds < 3 {
 				s.StartCores() // Build does at its third
 			}
-			h.drainCores(a)
+			h.drain(a)
 		}
 		return
 	case app.EvReopen:

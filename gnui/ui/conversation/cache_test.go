@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"gonativeui/icon"
 	"gonativeui/ui"
 	"gonativeui/widget/widgettest"
 
@@ -260,5 +261,28 @@ func TestConversationReadersSurviveAccountReindex(t *testing.T) {
 	p.h.Event(b, page)
 	if p.h.hist.first {
 		t.Error("B's own page was ignored")
+	}
+}
+
+// The main window closed and opened again has a new kit, where the last
+// one's icon IDs name other icons (the delivery ticks drew as bells).
+func TestAReopenedWindowGetsItsOwnIcons(t *testing.T) {
+	r := newRig(t)
+	env := func() *screen.Env {
+		return &screen.Env{A: r.Offscreen().App, S: r.s, K: screen.NewKit(r.Offscreen().App, nil)}
+	}
+	first := env()
+	first.K.AddIcon(icon.Lucide("bell")) // the windows' kits need not fill alike
+	reopened, fresh := New(), New()
+	for _, w := range []struct {
+		s *Screen
+		e *screen.Env
+	}{{reopened, first}, {reopened, env()}, {fresh, env()}} {
+		if err := w.s.Init(w.e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reopened.icons != fresh.icons {
+		t.Errorf("the reopened window's icons are the last window's: %+v, want %+v", reopened.icons, fresh.icons)
 	}
 }

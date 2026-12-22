@@ -157,6 +157,7 @@ type Updates struct {
 	probed                      bool
 	verified                    Release // the release the download was verified against
 	frames                      int
+	late                        atomic.Bool // healthyAfter passed since the first frame
 	started, noted, resultReady atomic.Bool
 	result                      selfupdate.Result
 	proxy                       string // the proxy the feed goes through: the setting, else the environment's

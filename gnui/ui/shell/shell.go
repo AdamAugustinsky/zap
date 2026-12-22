@@ -158,12 +158,8 @@ type Shell struct {
 	// raise brings the main window forward, opening it again if it closed
 	// (App sets it; else the main window's own handle).
 	raise func()
-	// mainHandle is the main window's handle while it is open, for App.Wake
-	// on the cores' goroutines (app.Win.Open is the main thread's): its
-	// frames set it, mainClosed clears it.
-	mainHandle atomic.Pointer[app.Win]
 	// drainOwed is a drain of the cores whose post the app's full queue
-	// refused (App.postDrain): the main window's next frame, or else the
+	// refused (App.Wake): the main window's next frame, or else the
 	// next app event, pumps.
 	drainOwed atomic.Bool
 	// unanswered is a wake of the main window that no frame has answered yet
@@ -284,10 +280,20 @@ func (sh *Shell) Accent() uint32 {
 func (sh *Shell) Init(a *app.App) error {
 	sh.a = a
 	sh.env = screen.Env{K: screen.NewKit(a, sh), A: a, S: sh.S}
+	sh.sp.icons = nil   // IDs in the last window's kit
 	if sh.imgs != nil { // the main window opened again: the last one's is done
 		sh.imgs.Close(0)
 	}
 	sh.imgs = screen.NewImages(a, sh.env.K, nil)
+	if imgs, s := sh.imgs, sh.S; imgs != nil {
+		// Hidden for five seconds, whether or not Zap is still the app in
+		// front (the display sleeps, another Space): no frame says so, and
+		// the phone keeps its notifications back while Zap counts as looked at.
+		a.SetHiddenTrim(func() {
+			imgs.TrimCold()
+			s.Wake()
+		})
+	}
 	a.UI.Reserve(4096)
 	a.Text.ReserveRuns(text.WorkingSetRuns, text.WorkingSetGlyphs, text.WorkingSetTextBytes)
 	k := sh.env.K
@@ -364,9 +370,6 @@ func (sh *Shell) CloseRequested(*app.App) bool {
 
 // Build builds the main window's frame.
 func (sh *Shell) Build(c *ui.Context) {
-	if sh.mainHandle.Load() == nil {
-		sh.mainHandle.Store(sh.a.Window())
-	}
 	w, h := c.Size()
 	if w <= 0 || h <= 0 || c.Scale() <= 0 {
 		return
@@ -402,6 +405,7 @@ func (sh *Shell) Build(c *ui.Context) {
 	if sh.Set.Logic != nil {
 		sh.Set.Logic.Frame(s)
 	}
+	s.Pumped()
 	// The app lock: a finished password check, the idle time, a lock asked
 	// for (⌘⇧L) or at launch; before routing, so a lock shows at once.
 	if sh.guard != nil {
@@ -2134,7 +2138,6 @@ func (sh *Shell) mainClosed() {
 		sh.imgs.Close(0)
 		sh.imgs = nil
 	}
-	sh.mainHandle.Store(nil) // App.Wake posts from here on
 }
 
 // closed ends window w, which has closed.

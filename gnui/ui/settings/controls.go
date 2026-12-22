@@ -86,6 +86,12 @@ func (s *Screen) control(e *screen.Env, d *rowDef, title string) {
 
 	case rNotify:
 		s.flip(e, title, &a.Settings.Notifications)
+	case rNotifyBlocked:
+		if button(e, i18n.T("Open Settings")) {
+			if err := openNotificationSettings(); err != nil {
+				e.S.Toast([]byte(err.Error()), true)
+			}
+		}
 	case rShowContent:
 		s.flip(e, title, &st.NotificationText)
 	case rMsgSound:

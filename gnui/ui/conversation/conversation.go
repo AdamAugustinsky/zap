@@ -206,7 +206,6 @@ type icons struct {
 	phoneHistory                      icon.ID
 	ticks                             receipt.Icons // the footer's delivery marks
 	aiBadge, aiBadgeSmall             aiaccess.Icons
-	ok                                bool
 }
 
 // New returns the conversation.
@@ -247,10 +246,9 @@ func (s *Screen) Init(e *screen.Env) error {
 	return nil
 }
 
+// addIcons adds the icons to the window's kit. A window opened again has a
+// new kit, where the last one's IDs name other icons.
 func (s *Screen) addIcons(e *screen.Env) {
-	if s.icons.ok {
-		return
-	}
 	k := e.K
 	ic := &s.icons
 	// Keep registration order: IDs are positions in the window's atlas.
@@ -287,7 +285,6 @@ func (s *Screen) addIcons(e *screen.Env) {
 	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, 11)
 	ic.ai = k.AddIcon(ztheme.ToolIcon("sparkles"))
 	ic.phoneHistory = k.AddIcon(icon.Lucide("smartphone").Size(40))
-	ic.ok = true
 }
 
 // styles rebuilds the bubbles' rich-text styles when the theme moved or

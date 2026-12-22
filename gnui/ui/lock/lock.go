@@ -2,6 +2,7 @@ package lock
 
 import (
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"gonativeui/rexui"
@@ -30,6 +31,8 @@ type Screen struct {
 	focus   bool       // the password field takes the keyboard when it can
 	mouse   [2]float32 // the pointer at the last Tick, to see it move
 	timer   *time.Timer
+	rings   time.Time   // when timer rings
+	rang    atomic.Bool // it did
 
 	// secs is the seconds the wait text was made for; waitText the text.
 	secs     int

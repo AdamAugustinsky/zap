@@ -5606,3 +5606,9 @@ msgstr "Отправить в чат {chat}"
 
 msgid "Could not load chat history"
 msgstr "Не удалось загрузить историю чата"
+
+msgid "Notifications are off in macOS"
+msgstr "Уведомления в macOS отключены"
+
+msgid "Test notification"
+msgstr "Тестовое уведомление"

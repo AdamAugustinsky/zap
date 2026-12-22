@@ -96,6 +96,7 @@ type Engine struct {
 	statusKey    string
 	qr           string
 	qrCancel     context.CancelFunc
+	redial       redial // the next try to connect (link.go)
 	pairCode     string
 	pairingPhone string
 
@@ -149,6 +150,7 @@ type Engine struct {
 	// Timings, shortened by the tests.
 	syncQuiet     time.Duration
 	olderPatience time.Duration
+	redialStep    time.Duration
 }
 
 var _ gocore.Engine = (*Engine)(nil)
@@ -177,6 +179,7 @@ func New(opts Options) *Engine {
 		prefetched:    map[string]bool{},
 		syncQuiet:     syncQuiet,
 		olderPatience: olderPatience,
+		redialStep:    2 * time.Second,
 	}
 }
 
@@ -300,6 +303,7 @@ func (e *Engine) shutdown() {
 	for _, r := range e.older {
 		r.timer.Stop()
 	}
+	e.redial.stop()
 	if e.qrCancel != nil {
 		e.qrCancel()
 	}
@@ -442,7 +446,9 @@ func (e *Engine) command(cmd *gocore.Command) {
 		c := &cmd.LoadUntil
 		e.loadUntil(string(c.Chat), string(c.ID), c.Before)
 	case abi.CommandTagFetchOlder:
-		e.fetchOlder(string(cmd.FetchOlder.Chat))
+		if chat := string(cmd.FetchOlder.Chat); !e.finishLocalHistory(chat) {
+			e.fetchOlder(chat)
+		}
 	case abi.CommandTagWatchHistory:
 		e.historyWindows = make(map[string]int64, len(cmd.WatchHistory.Windows))
 		for _, w := range cmd.WatchHistory.Windows {

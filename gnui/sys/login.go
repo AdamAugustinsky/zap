@@ -39,35 +39,40 @@ func setLogin(it loginItem, enable bool) (bool, error) {
 
 type loginState struct {
 	mu      sync.Mutex
-	has, on bool // the record, read at start
+	has, on bool // the record, as last read
+	was     bool // the setting as the reading began
 }
 
-// startLogin reads the record on a goroutine of its own.
+// startLogin reads the record on a goroutine of its own, at the start and
+// each time the app comes to the front: the person may have changed the item
+// in System Settings meanwhile.
 func (y *System) startLogin() {
 	if y.login == nil || y.s == nil {
 		return
 	}
-	l, it, wake := &y.l, y.login, y.s.Wake
+	l, it, wake, was := &y.l, y.login, y.s.Wake, y.s.Settings.StartAtLogin
 	go func() {
 		st, err := it.Status()
 		if err != nil {
 			return // not a bundled app, or not macOS: the setting keeps its value
 		}
 		l.mu.Lock()
+		l.was = was
 		l.has, l.on = true, st == login.Enabled || st == login.RequiresApproval
 		l.mu.Unlock()
 		wake()
 	}()
 }
 
-// syncLogin puts the record in the setting, once it was read.
+// syncLogin puts the record in the setting, once it was read. A setting the
+// person changed while it was being read stays: the record is from before.
 func (y *System) syncLogin() {
 	l := &y.l
 	l.mu.Lock()
-	has, on := l.has, l.on
+	has, on, was := l.has, l.on, l.was
 	l.has = false
 	l.mu.Unlock()
-	if has && y.s.Settings.StartAtLogin != on {
+	if has && y.s.Settings.StartAtLogin == was && was != on {
 		y.s.Settings.StartAtLogin = on
 		y.s.Touch()
 	}

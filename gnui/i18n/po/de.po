@@ -5621,3 +5621,9 @@ msgstr "An {chat} senden"
 
 msgid "Could not load chat history"
 msgstr "Chatverlauf konnte nicht geladen werden"
+
+msgid "Notifications are off in macOS"
+msgstr "Mitteilungen sind in macOS deaktiviert"
+
+msgid "Test notification"
+msgstr "Testmitteilung"

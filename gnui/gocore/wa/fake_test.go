@@ -88,6 +88,8 @@ type fakeClient struct {
 
 	x *fakeMore // WP4b's answers (fake_more_test.go)
 
+	connectErr error // Connect's, while WhatsApp cannot be reached
+
 	channels fakeChannels // profile_test.go
 
 	callClient calls.Client // the call signaling's (calls_test.go); nil: none
@@ -124,6 +126,12 @@ func (f *fakeClient) called(name string) int {
 func (f *fakeClient) setConnected(on bool) {
 	f.mu.Lock()
 	f.connected = on
+	f.mu.Unlock()
+}
+
+func (f *fakeClient) setConnectErr(err error) {
+	f.mu.Lock()
+	f.connectErr = err
 	f.mu.Unlock()
 }
 
@@ -182,9 +190,14 @@ func (f *fakeClient) qrEvent(evt *events.QR) {
 	ch <- whatsmeow.QRChannelItem{Event: whatsmeow.QRChannelEventCode, Code: evt.Codes[0], Timeout: time.Minute}
 }
 
-func (f *fakeClient) Connect(context.Context) error { f.call("Connect"); return nil }
-func (f *fakeClient) Disconnect()                   { f.call("Disconnect"); f.setConnected(false) }
-func (f *fakeClient) ResetConnection()              { f.call("ResetConnection") }
+func (f *fakeClient) Connect(context.Context) error {
+	f.call("Connect")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connectErr
+}
+func (f *fakeClient) Disconnect()      { f.call("Disconnect"); f.setConnected(false) }
+func (f *fakeClient) ResetConnection() { f.call("ResetConnection") }
 
 func (f *fakeClient) IsConnected() bool {
 	f.mu.Lock()
@@ -422,6 +435,7 @@ func newHarness(t *testing.T, o options) *harness {
 	}})
 	h.e.syncQuiet = 30 * time.Millisecond
 	h.e.olderPatience = 30 * time.Millisecond
+	h.e.redialStep = 5 * time.Millisecond
 	c, err := gocore.Open(core.Config{StateDir: h.state, CacheDir: h.cache, Account: "1", KeyringService: "test.zap.wa"}, h.e)
 	if err != nil {
 		t.Fatal(err)

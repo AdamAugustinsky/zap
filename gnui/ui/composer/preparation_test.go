@@ -248,3 +248,34 @@ func TestPicturePasteWithoutCoreKeepsPNGUntilRetry(t *testing.T) {
 		t.Fatal("successful retry lost caption/quote or did not clear sent inputs")
 	}
 }
+
+// Enter pressed while a pasted picture is still being read sends it once it
+// is, though the window draws no frame meanwhile.
+func TestAQueuedPictureGoesOutWithNoFrame(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	b, release := holdBlobs(r)
+	r.dropAt(ui.DropImage, pngOf(2, 2), 1)
+	select {
+	case <-b.entered:
+	case <-time.After(time.Second):
+		t.Fatal("picture worker never reached the blob boundary")
+	}
+	ch, _ := r.a.Model.Chats.Get(r.a.Open)
+	r.scr.send(r.scr.env, r.a, ch)
+	if _, ok := r.last(abi.CommandTagSendImage); ok {
+		t.Fatal("sent before the picture was read")
+	}
+	release()
+	for range 400 {
+		r.drained()
+		if c, ok := r.last(abi.CommandTagSendImage); ok {
+			if !eq(c.SendImage.Chat, ada) || len(r.s.Staged) != 0 {
+				t.Fatalf("sent to %q, %d still staged", c.SendImage.Chat, len(r.s.Staged))
+			}
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("the queued send waits for a frame")
+}

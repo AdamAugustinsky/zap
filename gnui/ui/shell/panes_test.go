@@ -412,8 +412,8 @@ func TestTheResidentDrainKeepsEveryAccountCurrent(t *testing.T) {
 func TestAWindowThatDrawsNothingIsDrained(t *testing.T) {
 	s := state.New()
 	h := NewApp(&Shell{S: s, Set: &screen.Set{}})
-	h.Shell.mainHandle.Store(new(app.Win)) // open, and it draws nothing
-	f := fake.New(h.Wake)
+	// the main window reads as in sight: drainCores asks it for a frame
+	f := fake.New(h.answerLate)
 	a := s.AddAccount("1", nil, f)
 	s.Focused = true
 	chats := func(id string) {

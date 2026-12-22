@@ -53,7 +53,7 @@ type demoPage struct {
 var demoParts = []string{
 	"chat", "empty", "light", "dark", "short-chat", "wide", "nosidebar", "rail", "ai-off", "ai-list",
 	"search", "spotlight", "folders", "space", "space-theme", "theme-creator", "boost", "ai-access", "ai-inspector", "ai-indicators", "ai-reply", "ai-settings", "peek", "float-peek", "split", "split-picker", "split3", "tabs", "pip", "pip-mini", "info", "info-media", "info-docs", "info-links", "group-info", "select", "select-delete", "delete-selection",
-	"settings", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
+	"settings", "notifications-blocked", "themes", "app-lock-settings", "shortcuts", "about", "new-chat", "new-contact", "share-contact", "share-contact-confirm",
 	"poll", "poll-create", "location", "unlink", "clear-media", "delete-chat", "clear-chat", "leave-group",
 	"delete-message", "forward", "reply", "private-reply", "edit", "message-info", "unread-divider",
 	"typers", "typing", "live", "preview", "toasts", "offline", "syncing", "history-retry", "history-empty", "login", "phone", "pair",
@@ -288,6 +288,9 @@ func (p *demoPage) apply(s *state.State, a *state.Account) {
 		case "select":
 			s.Panes.Selecting = true
 		case "settings", "themes", "app-lock-settings":
+			s.OpenWindow(state.WinSettings)
+		case "notifications-blocked":
+			s.NotificationsBlocked = true
 			s.OpenWindow(state.WinSettings)
 		case "shortcuts":
 			s.OpenDialog(state.Dialog{Kind: state.DialogShortcuts})

@@ -5604,3 +5604,9 @@ msgstr "Invia a {chat}"
 
 msgid "Could not load chat history"
 msgstr "Impossibile caricare la cronologia della chat"
+
+msgid "Notifications are off in macOS"
+msgstr "Le notifiche sono disattivate in macOS"
+
+msgid "Test notification"
+msgstr "Notifica di prova"

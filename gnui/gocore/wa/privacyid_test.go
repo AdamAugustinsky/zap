@@ -47,3 +47,39 @@ func TestAPrivacyIDChatIsFiledUnderItsNumber(t *testing.T) {
 		t.Errorf("the earlier message did not join the number's chat: %v", err)
 	}
 }
+
+func TestOpeningEmptyContactRecoversMappedHistory(t *testing.T) {
+	for _, locked := range []bool{false, true} {
+		h := newHarness(t, options{})
+		h.start()
+		lid := types.NewJID("88009990001", types.HiddenUserServer)
+		// A previously learned mapping does not rule out a later page filed
+		// under the privacy id while the client lacked the mapping.
+		if err := h.e.arch.Canonicalize(lid.String(), peer.String()); err != nil {
+			t.Fatal(err)
+		}
+		h.receive(lid, lid, "old", t0, text("earlier"))
+		if err := h.e.arch.UpdateChat(lid.String(), func(c *store.Chat) { c.Locked = locked }); err != nil {
+			t.Fatal(err)
+		}
+		h.send(abi.Command{Tag: abi.CommandTagEnsureChat, EnsureChat: abi.CommandEnsureChat{Chat: chatID(peer), Name: []byte("Grace")}})
+		h.take()
+		h.f.lids[lid] = peer
+		h.send(abi.Command{Tag: abi.CommandTagLoadChat, LoadChat: abi.CommandLoadChat{Chat: chatID(peer)}})
+		evs := h.take()
+		rows := messagesOf(evs)
+		if locked {
+			if len(rows) != 0 {
+				t.Fatal("opening an unlocked contact revealed a locked chat")
+			}
+		} else if len(rows) != 1 || string(rows[0].ID) != "old" || string(rows[0].Chat) != peer.String() {
+			t.Fatalf("missed mapped history on open: %s", tags(evs))
+		}
+		if c, err := h.e.arch.Chat(peer.String()); err != nil || c.Locked != locked {
+			t.Fatal("lost the lock when merging the contact")
+		}
+		if _, err := h.e.arch.Chat(lid.String()); !noRows(err) {
+			t.Fatal("left a duplicate chat under the privacy ID")
+		}
+	}
+}

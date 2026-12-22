@@ -5577,3 +5577,9 @@ msgstr "Kirim ke {chat}"
 
 msgid "Could not load chat history"
 msgstr "Tidak dapat memuat riwayat chat"
+
+msgid "Notifications are off in macOS"
+msgstr "Notifikasi dinonaktifkan di macOS"
+
+msgid "Test notification"
+msgstr "Notifikasi uji coba"

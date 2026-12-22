@@ -562,3 +562,22 @@ func TestTheEndedEventEndsTheNote(t *testing.T) {
 	q := r.player(1)
 	r.until("the run carries on", func() bool { return q.playing })
 }
+
+// A run goes on while the window draws no frame (covered, hidden, minimized):
+// the next note is decoded and plays from the drains alone.
+func TestARunCarriesOnWithNoFrame(t *testing.T) {
+	r := newRig(t, voice("v1", 10, false, "/v/3.ogg", 3), voice("v2", 11, false, "/v/4.ogg", 4))
+	r.Play(clickPlay(0))
+	p := r.player(0)
+	r.until("playing", func() bool { return p.playing })
+	p.end()
+	for range 400 {
+		r.s.Pump(0)
+		r.s.Pumped()
+		if len(r.players) == 2 && r.players[1].playing {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("the next note waits for a frame")
+}

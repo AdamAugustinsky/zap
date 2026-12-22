@@ -20,6 +20,7 @@ import (
 // The command line and the single instance (zf:src/single_instance.rs,
 // zf:src/main.rs): zapfast [quit | reload-themes | <number or link>].
 //
+// The test-notification command checks local delivery without opening a chat.
 // LaunchServices keeps one instance of a bundled app, but the binary inside
 // the bundle can be run from a terminal, which is how the command line
 // reaches a running copy: app/instance hands it the arguments.
@@ -27,10 +28,11 @@ import (
 type command uint8
 
 const (
-	cmdShow         command = iota // no argument: bring the window forward
-	cmdQuit                        // quit the running copy
-	cmdReloadThemes                // refresh the themes of the running copy
-	cmdLink                        // open a chat, an invite or a call link
+	cmdShow             command = iota // no argument: bring the window forward
+	cmdQuit                            // quit the running copy
+	cmdReloadThemes                    // refresh the themes of the running copy
+	cmdTestNotification                // local banner and sound, no WhatsApp message
+	cmdLink                            // open a chat, an invite or a call link
 )
 
 // parseArgs reads the positional arguments of a launch. An argument that
@@ -45,6 +47,8 @@ func parseArgs(args []string) (cmd command, arg string, err error) {
 			return cmdQuit, "", nil
 		case "reload-themes":
 			return cmdReloadThemes, "", nil
+		case "test-notification":
+			return cmdTestNotification, "", nil
 		}
 		if _, ok := parseLink(args[0]); ok {
 			return cmdLink, args[0], nil
@@ -118,7 +122,7 @@ func Launch(o LaunchOptions) (code int, done bool) {
 		case sec != nil:
 			return sendToRunning(sec, o, cmd), true
 		default:
-			if cmd == cmdQuit || cmd == cmdReloadThemes {
+			if cmd == cmdQuit || cmd == cmdReloadThemes || cmd == cmdTestNotification {
 				// A control command only talks to a running copy: with none
 				// running it does nothing and never starts ZapFast.
 				p.Close()

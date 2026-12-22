@@ -460,3 +460,20 @@ func TestSmileyTogglesThePicker(t *testing.T) {
 		t.Errorf("picker %v after the second click", r.s.Panes.Picker)
 	}
 }
+
+// The other side stops seeing "typing…", and the draft is stored, though the
+// window draws no frame after the last keystroke.
+func TestComposingStopsWithNoFrame(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.open(ada)
+	r.focus()
+	r.typeText("half a thought")
+	r.now = r.now.Add(composingTimeout + time.Second)
+	r.drained()
+	if c, _ := r.last(abi.CommandTagComposing); c.Composing.Composing {
+		t.Error("still typing")
+	}
+	if d, ok := r.last(abi.CommandTagSaveDraft); !ok || !eq(d.SaveDraft.Text, "half a thought") {
+		t.Errorf("the draft stored is %q", d.SaveDraft.Text)
+	}
+}

@@ -155,15 +155,7 @@ func (s *Screen) requestPaste(e *screen.Env) {
 // takePaste stages what the clipboard answered, the pictures the workers
 // have read and the files a dialog picked.
 func (s *Screen) takePaste(e *screen.Env) {
-	for {
-		select {
-		case p := <-s.paste.done:
-			s.pictureRead(p)
-			continue
-		default:
-		}
-		break
-	}
+	s.takePictures()
 	for i := range s.pendingPicks {
 		pk := &s.pendingPicks[i]
 		s.stage(e, pk.kind, pk.paths...)
@@ -171,6 +163,19 @@ func (s *Screen) takePaste(e *screen.Env) {
 	s.pendingPicks = s.pendingPicks[:0]
 	if p, ok := e.A.TakePaste(); ok && p.Tag == s.paste.tag {
 		s.pasted(e, p)
+	}
+}
+
+// takePictures takes the pictures the workers have read.
+func (s *Screen) takePictures() {
+	for {
+		select {
+		case p := <-s.paste.done:
+			s.pictureRead(p)
+			continue
+		default:
+		}
+		return
 	}
 }
 

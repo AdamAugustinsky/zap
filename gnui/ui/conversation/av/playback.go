@@ -380,7 +380,7 @@ func begin(s *state.State) {
 // opening follows a file Player while it opens: it plays once ready; a file
 // the system cannot decode either goes to the system's player, and one that
 // cannot be read says why.
-func opening(s *state.State, c *ui.Context) {
+func opening(s *state.State) {
 	p := pb.p
 	switch {
 	case p.Ready():
@@ -393,8 +393,6 @@ func opening(s *state.State, c *ui.Context) {
 			return
 		}
 		fail(s, errors.New(strings.Replace(i18n.T("Could not read the audio: {error}"), "{error}", err.Error(), 1)))
-	default:
-		c.WakeIn(int64(frameStep)) // Opened wakes the app too; this is in case
 	}
 }
 
@@ -431,10 +429,9 @@ var ticked struct {
 // lockOwner is this package's owner of its State.OnLock hook.
 var lockOwner struct{ s *state.State }
 
-// Frame keeps playback going, once per frame of the main window: it takes a
-// finished decode, notices a clip that played to its end, starts the next
-// note of a run, and stops playback when the account on screen changes or
-// the chat goes. Size and Build call it; the transcript (or the shell) may
+// Frame keeps playback going, once per frame of the main window: it does
+// what step does, asks for the frame that notices a clip's end, and runs the
+// video in place. Size and Build call it; the transcript (or the shell) may
 // call it every frame so that runs carry on while no voice note is on
 // screen.
 func Frame(e *screen.Env) {
@@ -454,8 +451,29 @@ func Frame(e *screen.Env) {
 			stopMotion()
 			waiting.reset()
 		})
+		s.OnPumped(&lockOwner, step)
 	}
-	a := e.Acct()
+	step(s)
+	now := s.Now()
+	if pb.ph == loading && pb.file && pb.p != nil {
+		c.WakeIn(int64(frameStep)) // Opened wakes the app too; this is in case
+	}
+	if pb.ph == playing && pb.p != nil {
+		// a frame at the end, to notice it; Build asks for more while the
+		// note is on screen
+		pb.expect(s)
+		c.WakeIn(int64(pb.endAt.Sub(now) + 5*time.Millisecond))
+	}
+	videoFrame(e, e.Acct(), now)
+}
+
+// step takes a finished decode, notices a clip that played to its end,
+// starts the next note of a run, and stops playback when the account on
+// screen changes or the chat goes. It needs no frame (State.OnPumped): a run
+// goes on while the window is covered or hidden, woken by the players' events
+// (Event).
+func step(s *state.State) {
+	a := s.Acct()
 	if pb.acct != nil && (pb.acct != a || !chatExists(a, pb.chat)) {
 		stop()
 	}
@@ -463,7 +481,7 @@ func Frame(e *screen.Env) {
 		loaded(s, r)
 	}
 	if pb.ph == loading && pb.file && pb.p != nil {
-		opening(s, c)
+		opening(s)
 	}
 	if t := later.take(); t != "" {
 		s.Toast([]byte(t), true)
@@ -498,13 +516,6 @@ func Frame(e *screen.Env) {
 			a.SideEnd(v.Chat)
 		}
 	}
-	if pb.ph == playing && pb.p != nil {
-		// a frame at the end, to notice it; Build asks for more while the
-		// note is on screen
-		pb.expect(s)
-		c.WakeIn(int64(pb.endAt.Sub(now) + 5*time.Millisecond))
-	}
-	videoFrame(e, a, now)
 }
 
 func chatExists(a *state.Account, ref model.ChatRef) bool {
@@ -520,7 +531,7 @@ func chatExists(a *state.Account, ref model.ChatRef) bool {
 // file that opened (media.Opened), and a video's end. It reports whether
 // the event was for one of this package's players. The app's handler passes
 // it every app event (State.OnAppEvent); without it Frame notices the same
-// by polling.
+// by polling, while the window draws.
 func Event(s *state.State, ev *app.Event) bool {
 	m, ok := media.EventOf(ev)
 	if !ok {
@@ -538,7 +549,7 @@ func Event(s *state.State, ev *app.Event) bool {
 	case pb.ph == playing && m.Kind == media.Failed:
 		pb.ph = idle
 	}
-	s.Wake() // a file that opened (or did not) is taken up by Frame
+	s.Wake() // a file that opened (or did not) is taken up by step
 	return true
 }
 

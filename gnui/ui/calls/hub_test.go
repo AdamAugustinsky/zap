@@ -525,3 +525,39 @@ func callMsg(chat, id string, fromMe bool, ts int64, st abi.CallStatus) abi.Mess
 }
 
 func rect(x, y, w, h float32) screen.Rect { return screen.Rect{X: x, Y: y, W: w, H: h} }
+
+// The farewell ends, and a call the core never answers is given up, with no
+// window drawing a frame: a timer wakes the app, and the drain does the rest.
+func TestACallsDeadlinesNeedNoFrame(t *testing.T) {
+	w := newWorld(t)
+	woken := make(chan struct{}, 16)
+	w.s.Wake = func() {
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	}
+	w.h.place(w.a, []byte(ada), false)
+	w.s.Pumped()
+	if want := w.now.Add(placingTimeout); !w.h.due.Equal(want) || w.h.timer == nil {
+		t.Fatalf("a placed call's deadline is %v, want %v", w.h.due, want)
+	}
+	w.now = w.now.Add(placingTimeout)
+	w.s.Pumped()
+	if w.h.call.u.Phase != abi.CallPhaseFailed || w.count(abi.CommandTagCancelCall) != 1 {
+		t.Fatalf("a call never answered is %v", w.h.call.u.Phase)
+	}
+	for len(woken) > 0 {
+		<-woken
+	}
+	select {
+	case <-woken:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing wakes the app as the farewell ends")
+	}
+	w.now = w.now.Add(farewell)
+	w.s.Pumped()
+	if w.h.call.on || w.h.timer != nil {
+		t.Error("the farewell stays")
+	}
+}

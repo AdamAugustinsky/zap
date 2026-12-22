@@ -21,6 +21,7 @@ type hooks struct {
 	unlinked  []hook[func(s *State, a *Account)]
 	chatGone  []hook[func(s *State, a *Account, chat []byte)]
 	acctGone  []hook[func(s *State, serial uint64)]
+	pumped    []hook[func(s *State)]
 }
 
 type hook[F any] struct {
@@ -128,6 +129,26 @@ func (s *State) OnChatClose(owner any, f func(s *State, a *Account, chat []byte)
 // :2299). The composer drops the chat's text, quote and attachments here.
 func (s *State) OnChatGone(owner any, f func(s *State, a *Account, chat []byte)) {
 	s.hooks.chatGone = add(s.hooks.chatGone, owner, f)
+}
+
+// OnPumped adds f to what runs each time the cores were drained, with or
+// without a frame: in every frame of the main window, and after a wake while
+// it is closed, covered, hidden, or on a display that sleeps, when no screen
+// builds, maybe for hours. What a worker or a timer finishes with State.Wake
+// belongs here when it must happen whether or not anyone looks (a recording
+// on its way out, the end of "typing…"). It runs on the main thread, twice
+// in a frame that also builds the screen: do only what is owed, and build
+// nothing. Register in Init with the screen as owner.
+func (s *State) OnPumped(owner any, f func(s *State)) {
+	s.hooks.pumped = add(s.hooks.pumped, owner, f)
+}
+
+// Pumped runs the OnPumped hooks. The shell calls it after Pump and the
+// reducers.
+func (s *State) Pumped() {
+	for _, h := range s.hooks.pumped {
+		h.f(s)
+	}
 }
 
 // OnAccountGone adds f to what runs when an account's Serial stops naming

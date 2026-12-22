@@ -37,6 +37,13 @@ func (e *Engine) loadChat(chat string, before *abi.PageKey) {
 		key = string(before.ID)
 	}
 	messages, more, err := e.arch.Messages(chat, key, page)
+	if err == nil && before == nil && len(messages) == 0 {
+		if readable, moveErr := e.recoverContactHistory(chat); moveErr != nil {
+			err = moveErr
+		} else if readable {
+			messages, more, err = e.arch.Messages(chat, "", page)
+		}
+	}
 	if err != nil {
 		if !noRows(err) {
 			e.emitError("Could not read the chat: " + err.Error())
@@ -54,6 +61,42 @@ func (e *Engine) loadChat(chat string, before *abi.PageKey) {
 		e.requestGroupInfo(chat, false)
 		e.followPresence(chat)
 	}
+}
+
+func (e *Engine) contactLID(pn types.JID) types.JID {
+	if pn.Server != types.DefaultUserServer {
+		return types.EmptyJID
+	}
+	lid, err := e.cli.LIDForPN(e.ctx, pn)
+	if err != nil || lid.Server != types.HiddenUserServer || lid.User == "" {
+		return types.EmptyJID
+	}
+	return lid.ToNonAD()
+}
+
+// A contact can be opened by number before the history filed under its
+// privacy ID has been associated with it. Reconcile only a mapping from
+// WhatsApp, and publish the merged lock state before returning any rows.
+func (e *Engine) recoverContactHistory(chat string) (bool, error) {
+	pn, _ := jidOf(chat)
+	lid := e.contactLID(pn)
+	if lid.IsEmpty() {
+		return false, nil
+	}
+	from := lid.String()
+	alias, err := e.arch.Chat(from)
+	if noRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := e.arch.Canonicalize(from, chat); err != nil {
+		return false, err
+	}
+	e.remapEarly(from, chat)
+	e.emitChats()
+	return !alias.Locked, nil
 }
 
 // followPresence subscribes to a direct chat's presence once a session.

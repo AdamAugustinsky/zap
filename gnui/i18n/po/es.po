@@ -5594,3 +5594,9 @@ msgstr "Enviar a {chat}"
 
 msgid "Could not load chat history"
 msgstr "No se pudo cargar el historial del chat"
+
+msgid "Notifications are off in macOS"
+msgstr "Las notificaciones están desactivadas en macOS"
+
+msgid "Test notification"
+msgstr "Notificación de prueba"

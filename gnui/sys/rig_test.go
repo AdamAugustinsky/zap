@@ -28,7 +28,9 @@ type fakeCenter struct {
 	removed   []string
 	cats      []notify.Category
 	asked     int
+	requested notify.Permission
 	statuses  int
+	statusErr error
 	postErr   error
 	n         int
 	responses []notify.Response
@@ -59,11 +61,15 @@ func (c *fakeCenter) RegisterCategories(cs ...notify.Category) error {
 	c.cats = append(c.cats, cs...)
 	return nil
 }
-func (c *fakeCenter) RequestPermission(notify.Permission) (notify.Ticket, error) {
+func (c *fakeCenter) RequestPermission(p notify.Permission) (notify.Ticket, error) {
 	c.asked++
+	c.requested = p
 	return notify.Ticket(1000 + c.asked), nil
 }
-func (c *fakeCenter) Status() (notify.Ticket, error) { c.statuses++; return notify.Ticket(2000), nil }
+func (c *fakeCenter) Status() (notify.Ticket, error) {
+	c.statuses++
+	return notify.Ticket(2000 + c.statuses), c.statusErr
+}
 
 // The events of the center are indexes: a test scripts the n-th.
 func (c *fakeCenter) Result(e *app.Event) (notify.Result, bool) {
@@ -295,7 +301,9 @@ func newRig(t *testing.T, opts ...opt) *rig {
 		}),
 	)
 	y.begin(r.s, false)
-	y.n.perm = permGranted
+	if y.n.perm == permChecking {
+		y.appEvent(r.c.result(notify.Result{Kind: notify.ResultStatus, Status: notify.StatusAuthorized}))
+	}
 	r.s.Pump(0)
 	r.frame()
 	return r

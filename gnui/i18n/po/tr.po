@@ -5572,3 +5572,9 @@ msgstr "Şuna gönder: {chat}"
 
 msgid "Could not load chat history"
 msgstr "Sohbet geçmişi yüklenemedi"
+
+msgid "Notifications are off in macOS"
+msgstr "macOS’te bildirimler kapalı"
+
+msgid "Test notification"
+msgstr "Test bildirimi"

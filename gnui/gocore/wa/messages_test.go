@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -19,6 +20,7 @@ import (
 
 	"zapfast/abi"
 	"zapfast/gocore/store"
+	"zapfast/state"
 )
 
 var t0 = time.Unix(1_790_000_000, 0)
@@ -526,6 +528,113 @@ func TestPrefetchOnlyDeliversToAWaitingTranscript(t *testing.T) {
 		if _, err := h.e.arch.Message(peer.String(), "O"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestEmptyChatGetsHistoryUnderItsPhoneNumber(t *testing.T) {
+	lid := types.NewJID("88009990001", types.HiddenUserServer)
+	for _, source := range []string{"conversation", "chunk"} {
+		t.Run(source, func(t *testing.T) {
+			h := newHarness(t, options{})
+			h.start()
+			h.e.olderPatience = time.Second
+			h.send(abi.Command{Tag: abi.CommandTagEnsureChat, EnsureChat: abi.CommandEnsureChat{Chat: chatID(peer), Name: []byte("Grace")}})
+			h.send(abi.Command{Tag: abi.CommandTagFetchOlder, FetchOlder: abi.CommandFetchOlder{Chat: chatID(peer)}})
+			h.take()
+			// whatsmeow can dispatch the chunk before its mapping store catches up.
+			conv := conversation(lid, "", webMessage("first", t0.Unix(), false, text("hello")))
+			chunk := &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{conv}}
+			if source == "conversation" {
+				conv.PnJID = proto.String(peer.String())
+			} else {
+				chunk.PhoneNumberToLidMappings = []*waHistorySync.PhoneNumberToLIDMapping{{
+					LidJID: proto.String(lid.String()), PnJID: proto.String(peer.User + "@c.us"),
+				}}
+			}
+			h.inject(&events.HistorySync{Data: chunk})
+			evs := h.take()
+			if f := one(t, evs, abi.EventTagOlderFetched).OlderFetched; f.Silent || string(f.Chat) != peer.String() {
+				t.Fatalf("the open chat is still waiting: %s", tags(evs))
+			}
+			if rows := messagesOf(evs); len(rows) != 1 || string(rows[0].Chat) != peer.String() || string(rows[0].Sender) != peer.String() {
+				t.Fatal("the first page was not delivered to the contact's chat")
+			}
+			h.inject(message(lid, lid, "next", t0.Add(time.Second), text("next")))
+			if rows := messagesOf(h.take()); len(rows) != 1 || string(rows[0].Chat) != peer.String() {
+				t.Fatal("a subsequent message split the chat again")
+			}
+		})
+	}
+}
+
+func TestEmptyChatFindsLocalHistoryBeforeAskingPhone(t *testing.T) {
+	h := newHarness(t, options{})
+	h.start()
+	a := state.New().AddAccount("1", nil, h.c)
+	a.Event(&abi.Event{Tag: abi.EventTagLink, Link: abi.EventLink{Status: linkTag(abi.LinkStatusTagConnected)}})
+	deliver := func(events []abi.Event) {
+		for i := range events {
+			a.Event(&events[i])
+		}
+	}
+	a.StartChat(chatID(peer), []byte("Grace"), nil)
+	deliver(h.take())
+	first := h.take()
+	if m := one(t, first, abi.EventTagMessages).Messages; !m.Complete || len(m.Messages) != 0 {
+		t.Fatal("expected an empty first page")
+	}
+	// A sync can land after LoadChat but before the UI registers its window.
+	conv := conversation(peer, "", webMessage("first", t0.Unix(), false, text("hello")))
+	conv.EndOfHistoryTransfer = proto.Bool(true)
+	h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+		SyncType: waHistorySync.HistorySync_RECENT.Enum(), Conversations: []*waHistorySync.Conversation{conv},
+	}})
+	deliver(first)
+	deliver(h.take())
+	v := a.Conversation()
+	if v == nil || v.Len() != 1 || string(v.At(0).ID()) != "first" || len(h.f.peer) != 0 {
+		t.Fatal("the open chat missed the local page or asked the phone unnecessarily")
+	}
+	if fetching, _ := v.FetchingPhone(); fetching || !v.PhoneExhausted() {
+		t.Fatal("the local answer did not finish the request")
+	}
+}
+
+func TestEmptyChatRecoversAfterUnansweredRequest(t *testing.T) {
+	for _, latePage := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, options{})
+			h.start()
+			h.e.olderPatience = olderPatience
+			h.send(abi.Command{Tag: abi.CommandTagEnsureChat, EnsureChat: abi.CommandEnsureChat{Chat: chatID(peer), Name: []byte("Grace")}})
+			h.send(abi.Command{Tag: abi.CommandTagWatchHistory, WatchHistory: abi.CommandWatchHistory{Windows: []abi.HistoryWindow{{Chat: chatID(peer)}}}})
+			h.send(abi.Command{Tag: abi.CommandTagFetchOlder, FetchOlder: abi.CommandFetchOlder{Chat: chatID(peer)}})
+			h.take()
+			lid := types.NewJID("88009990001", types.HiddenUserServer)
+			if latePage {
+				h.inject(&events.HistorySync{Data: &waHistorySync.HistorySync{
+					SyncType:      waHistorySync.HistorySync_ON_DEMAND.Enum(),
+					Conversations: []*waHistorySync.Conversation{conversation(lid, "", webMessage("late", t0.Unix(), false, text("hello")))},
+				}})
+				h.take()
+			}
+			h.f.lids[lid] = peer
+			evs := h.wait(firstPagePatience)
+			if latePage {
+				if len(h.f.peer) != 1 || len(messagesOf(evs)) != 1 || one(t, evs, abi.EventTagOlderFetched).OlderFetched.Silent {
+					t.Fatalf("did not deliver history after learning the mapping: %s", tags(evs))
+				}
+				return
+			}
+			if len(h.f.peer) != 2 || h.f.peer[1].GetProtocolMessage().GetPeerDataOperationRequestMessage().GetHistorySyncOnDemandRequest().GetChatJID() != lid.String() {
+				t.Fatal("did not try the contact's confirmed privacy ID")
+			}
+			expectTags(t, evs, "")
+			evs = h.wait(olderPatience)
+			if f := one(t, evs, abi.EventTagOlderFetched).OlderFetched; len(h.f.peer) != 2 || f.Silent || !f.More || string(f.Chat) != peer.String() {
+				t.Fatal("the unanswered alternate did not end with a retryable result")
+			}
+		})
 	}
 }
 

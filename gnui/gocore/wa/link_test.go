@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
@@ -192,6 +193,72 @@ func TestConnectionStates(t *testing.T) {
 	h.inject(&events.ConnectFailure{Reason: events.ConnectFailureServiceUnavailable})
 	if s := linkOf(t, one(t, h.take(), abi.EventTagLink)); s.Tag != abi.LinkStatusTagFailed {
 		t.Fatalf("failure: %+v", s)
+	}
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never came: %s", what)
+		}
+	}
+}
+
+// A linked account started with no network (a login item, before the Wi-Fi is
+// up) keeps trying, and is online once WhatsApp answers.
+func TestOfflineAtStartKeepsTrying(t *testing.T) {
+	h := newHarness(t, options{})
+	h.take()
+	h.f.setConnectErr(errors.New("dial tcp: lookup web.whatsapp.com: no such host"))
+	h.c.Start()
+	waitFor(t, "three tries", func() bool { return h.f.called("Connect") >= 3 })
+	h.f.setConnectErr(nil)
+	h.settle()
+	evs := h.take()
+	expectTags(t, evs, "Link Link") // Connecting, then offline once however many tries fail
+	if s := linkOf(t, evs[1]); s.Tag != abi.LinkStatusTagDisconnected || len(s.Disconnected.Reason) == 0 {
+		t.Fatalf("offline at the start: %+v", s)
+	}
+	n := h.f.called("Connect")
+	waitFor(t, "the try that gets through", func() bool { return h.f.called("Connect") > n })
+	h.f.setConnected(true)
+	h.inject(&events.Connected{})
+	if s := linkOf(t, h.take()[0]); s.Tag != abi.LinkStatusTagConnected {
+		t.Fatalf("back online: %+v", s)
+	}
+	n = h.f.called("Connect")
+	time.Sleep(50 * time.Millisecond)
+	if got := h.f.called("Connect"); got != n {
+		t.Fatalf("it still dials once connected: %d tries, then %d", n, got)
+	}
+}
+
+// Waking from sleep tries at once, rather than at the end of the wait.
+func TestResumedWhileWaitingToRedialTriesAtOnce(t *testing.T) {
+	h := newHarness(t, options{})
+	h.e.redialStep = time.Hour // redialMax bounds it: longer than the test
+	h.take()
+	h.f.setConnectErr(errors.New("network is unreachable"))
+	h.c.Start()
+	h.settle()
+	h.take()
+	h.send(abi.Command{Tag: abi.CommandTagResumed})
+	h.settle()
+	if got := h.f.called("Connect"); got != 2 {
+		t.Fatalf("%d tries after waking, want 2", got)
+	}
+}
+
+// whatsmeow's own wait after a lost connection stops growing.
+func TestReconnectWaitIsBounded(t *testing.T) {
+	c := newClient(&wastore.Device{}, "", nil).(*waClient).c
+	c.AutoReconnectErrors = 400
+	if !c.AutoReconnectHook(errors.New("offline")) {
+		t.Fatal("it stops reconnecting")
+	}
+	if wait := time.Duration(c.AutoReconnectErrors) * 2 * time.Second; wait != redialMax {
+		t.Fatalf("the next wait is %v, want %v", wait, redialMax)
 	}
 }
 
