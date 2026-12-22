@@ -149,20 +149,17 @@ func NewPane(name string) *Screen { return &Screen{name: name} }
 // waits until a chat actually needs the composer.
 func (s *Screen) Init(e *screen.Env) error {
 	k := e.K
-	add := func(name string, pt float32) icon.ID {
-		return k.AddIcon(icon.Lucide(name).Size(pt))
-	}
 	s.ic.plus = k.AddIcon(ztheme.ToolIcon("plus"))
 	s.ic.smile = k.AddIcon(ztheme.ToolIcon("smile"))
 	s.ic.mic = k.AddIcon(ztheme.ToolIcon("mic"))
 	s.ic.send = k.AddIcon(ztheme.ToolIcon("arrow-up"))
 	s.ic.check = k.AddIcon(ztheme.ToolIcon("check"))
 	s.ic.xmark = k.AddIcon(ztheme.SmallIcon("x"))
-	s.ic.pencil = add("pencil", 13)
+	s.ic.pencil = k.AddIcon(ztheme.LabelIcon("pencil"))
 	s.ic.keyboard = k.AddIcon(ztheme.SmallIcon("keyboard"))
-	s.ic.clip = add("paperclip", 26)
+	s.ic.clip = k.AddIcon(ztheme.PanelIcon("paperclip"))
 	s.ic.trash = k.AddIcon(ztheme.ToolIcon("trash-2"))
-	s.ic.sparkles = add("sparkles", 13)
+	s.ic.sparkles = k.AddIcon(ztheme.LabelIcon("sparkles"))
 	s.env, s.win, s.state = e, e.A.Win, e.S
 	s.enter = enterPolicy(e.S)
 	var text []byte

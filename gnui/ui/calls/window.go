@@ -16,6 +16,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -115,17 +116,16 @@ func (w *Window) Config(st *state.State) app.WindowConfig {
 // Init readies the screen for its window.
 func (w *Window) Init(e *screen.Env) error {
 	w.h = hubOf(e.S)
-	tb := theme.MacWindow.Capsule.Glyph + 2
 	ic := &w.ic
 	for _, it := range [...]struct {
 		dst  *icon.ID
 		spec icon.Spec
 	}{
-		{&ic.mic, icon.Lucide("mic").Size(18)}, {&ic.micOff, icon.Lucide("mic-off").Size(18)}, {&ic.video, icon.Lucide("video").Size(18)}, {&ic.videoOff, icon.Lucide("video-off").Size(18)},
-		{&ic.devices, icon.Lucide("volume-2").Size(18)}, {&ic.hangup, icon.Lucide("phone-off").Size(18)}, {&ic.accept, icon.Lucide("phone").Size(18)},
-		{&ic.hide, icon.Lucide("chevron-left").Size(tb)}, {&ic.full, icon.Lucide("maximize-2").Size(tb)}, {&ic.unfull, icon.Lucide("minimize-2").Size(tb)},
-		{&ic.link, icon.Lucide("link").Size(48)}, {&ic.badge, icon.Lucide("mic-off").Size(14)},
-		{&ic.micSmall, icon.Lucide("mic").Size(12)}, {&ic.speakerSmall, icon.Lucide("volume-2").Size(12)}, {&ic.videoSmall, icon.Lucide("video").Size(12)},
+		{&ic.mic, ztheme.ToolIcon("mic")}, {&ic.micOff, ztheme.ToolIcon("mic-off")}, {&ic.video, ztheme.ToolIcon("video")}, {&ic.videoOff, ztheme.ToolIcon("video-off")},
+		{&ic.devices, ztheme.ToolIcon("volume-2")}, {&ic.hangup, ztheme.ToolIcon("phone-off")}, {&ic.accept, ztheme.ToolIcon("phone")},
+		{&ic.hide, ztheme.ToolIcon("chevron-left")}, {&ic.full, ztheme.ToolIcon("maximize-2")}, {&ic.unfull, ztheme.ToolIcon("minimize-2")},
+		{&ic.link, ztheme.HeroIcon("link")}, {&ic.badge, ztheme.LabelIcon("mic-off")},
+		{&ic.micSmall, ztheme.SmallIcon("mic")}, {&ic.speakerSmall, ztheme.SmallIcon("volume-2")}, {&ic.videoSmall, ztheme.SmallIcon("video")},
 	} {
 		*it.dst = e.K.AddIcon(it.spec)
 	}

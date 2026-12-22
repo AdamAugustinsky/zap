@@ -30,6 +30,9 @@ coding agents and new contributors.
   hints, icons, formatting) belong in go-native-ui and its rexui kit: add
   what Zap needs there first, then use it here, rather than building it in
   the app.
+- Every icon comes from `gnui/theme/icons.go`, by name and role (`ToolIcon`,
+  `RowIcon`…): never a spec, a size or another icon set in a screen.
+  `TestOneIconFamily` and `TestIconsMatch` hold this; do not work around them.
 - Do not broaden a task into adjacent features or a general refactor.
   Preserve existing user behaviour unless the task changes it.
 

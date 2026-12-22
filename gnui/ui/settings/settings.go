@@ -134,15 +134,14 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.env = e
 	s.win.Store(e.A.Window())
 	s.titleLoc = i18n.Current()
-	pt := theme.MacWindow.Capsule.Glyph
-	s.icons.plus = e.K.AddIcon(icon.Lucide("plus").Size(pt))
-	s.icons.minus = e.K.AddIcon(icon.Lucide("minus").Size(pt))
-	s.icons.play = e.K.AddIcon(icon.Lucide("play").Filled().Size(pt))
-	s.icons.pencil = e.K.AddIcon(icon.Lucide("pencil").Size(pt))
+	s.icons.plus = e.K.AddIcon(ztheme.LabelIcon("plus"))
+	s.icons.minus = e.K.AddIcon(ztheme.LabelIcon("minus"))
+	s.icons.play = e.K.AddIcon(ztheme.LabelIcon("play"))
+	s.icons.pencil = e.K.AddIcon(ztheme.LabelIcon("pencil"))
 	for i, name := range [numSections + 1]string{
-		0: "layout-grid", secAppearance + 1: "palette", secChats + 1: "message-circle",
+		0: "layout-grid", secAppearance + 1: "palette", secChats + 1: "messages-square",
 		secNotifications + 1: "bell", secPrivacy + 1: "shield",
-		secSystem + 1: "settings", secUpdates + 1: "download", secAccount + 1: "user",
+		secSystem + 1: "settings", secUpdates + 1: "circle-arrow-down", secAccount + 1: "user",
 		secFiles + 1: "folder", secAbout + 1: "info",
 	} {
 		s.sectionGlyphs[i] = rexui.Sym(e.K.AddIcon(ztheme.SidebarIcon(name)))

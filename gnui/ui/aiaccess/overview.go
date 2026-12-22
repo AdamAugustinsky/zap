@@ -16,6 +16,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -53,10 +54,11 @@ func (s *Overview) Build(e *screen.Env, r screen.Rect) {
 		s.kit = k
 		s.command.Max = 2000
 		s.command.Reserve(2000)
+		claude, codex := ztheme.BrandIcons(ztheme.ToolIcon)
 		s.providers = [3]icon.ID{
-			k.AddIcon(icon.ClaudeCode(18)),
-			k.AddIcon(icon.Codex(18)),
-			k.AddIcon(icon.Lucide("terminal").Size(18)),
+			k.AddIcon(claude),
+			k.AddIcon(codex),
+			k.AddIcon(ztheme.ToolIcon("terminal")),
 		}
 		s.mcp = `"` + agent.MCPPath() + `" ` + agent.MCPArg
 	}
@@ -165,7 +167,7 @@ func (s *Overview) aiConnectBlock(e *screen.Env) {
 	} {
 		k.NextGap(8)
 		k.BeginContainer(ui.AxisX, ui.CrossCenter, it.name, ui.Pct(1), ui.Children(1), 0)
-		k.Icon(s.providers[i], it.ink)
+		screen.IconSlot(k, s.providers[i], it.ink, 28)
 		k.NextWidth(ui.Pct(1))
 		rexui.Label(k, it.name, rexui.LabelOpts{})
 		label := e.C().Fmt().Str(i18n.T("Copy command")).Str("###copy").Int(i).String()

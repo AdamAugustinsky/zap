@@ -664,7 +664,7 @@ func (s *Screen) phoneMenu(e *screen.Env, a *state.Account) {
 	)
 	item, ok, closed := rexui.MenuAt(e.K.Kit, e.C().Parent(), opening, ph.at[0], ph.at[1], func(m *[]ui.MenuItem) {
 		*m = append(*m, ui.MenuItem{Header: true, Title: model.S(ph.written)},
-			ui.MenuItem{ID: phMessage, Title: i18n.T("Message"), Symbol: "message", Icon: "message-circle", Disabled: len(ph.digits) == 0},
+			ui.MenuItem{ID: phMessage, Title: i18n.T("Message"), Symbol: "bubble.left", Icon: "message-circle", Disabled: len(ph.digits) == 0},
 			ui.MenuItem{ID: phCopy, Title: i18n.T("Copy number"), Symbol: "doc.on.doc", Icon: "copy"})
 	})
 	switch {

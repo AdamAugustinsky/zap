@@ -10,6 +10,7 @@ import (
 	"zapfast/abi"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/conversation/av/thumbnail"
 	"zapfast/ui/conversation/mkey"
 	"zapfast/ui/screen"
@@ -171,19 +172,19 @@ const (
 
 func iconSpecs() []icon.Spec {
 	return []icon.Spec{
-		icon.Lucide("play").Filled().Size(16),
-		icon.Lucide("pause").Filled().Size(16),
-		icon.Lucide("arrow-down").Size(16),
-		icon.Lucide("circle-alert").Size(18),
-		icon.Lucide("music").Size(18),
-		icon.Lucide("video").Size(16),
-		icon.Lucide("play").Filled().Size(22),
-		icon.Lucide("pause").Filled().Size(22),
-		icon.Lucide("circle-alert").Size(22),
-		icon.Lucide("external-link").Size(14), // as a document's (kinds)
-		icon.Lucide("maximize-2").Size(16),
-		icon.Lucide("volume-2").Size(16),
-		icon.Lucide("volume-x").Size(16),
+		ztheme.RowIcon("play"),
+		ztheme.RowIcon("pause"),
+		ztheme.RowIcon("arrow-down"),
+		ztheme.ToolIcon("circle-alert"),
+		ztheme.ToolIcon("music"),
+		ztheme.RowIcon("video"),
+		ztheme.CardIcon("play"),
+		ztheme.CardIcon("pause"),
+		ztheme.CardIcon("circle-alert"),
+		ztheme.LabelIcon("external-link"), // as a document's (kinds)
+		ztheme.RowIcon("maximize-2"),
+		ztheme.RowIcon("volume-2"),
+		ztheme.RowIcon("volume-x"),
 	}
 }
 

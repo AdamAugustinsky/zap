@@ -69,7 +69,8 @@ func (s *Screen) footWidth(e *screen.Env, f *footerMarks, over bool) float32 {
 		w += k.TextWidthBytes(font, base.StrBytes("★")) + gap
 	}
 	if f.pinned {
-		w += e.Pt(footMarkPt) + gap
+		pw, _ := k.IconSize(s.icons.pinSmall)
+		w += pw + gap
 	}
 	if f.edited && !over {
 		w += k.TextWidthBytes(font, base.StrBytes(i18n.T("edited"))) + gap
@@ -82,8 +83,6 @@ func (s *Screen) footWidth(e *screen.Env, f *footerMarks, over bool) float32 {
 	}
 	return theme.Snap(w) + 1
 }
-
-const footMarkPt = 10 // FOOTER_MARK: the pin's size
 
 // A bubble's time (ztheme.T.BubbleTimePt) is smaller than the list's
 // (MetaPt), as the text it ends is the message's, not a row's.
@@ -190,7 +189,6 @@ func (s *Screen) footRow(e *screen.Env, m model.Message, f *footerMarks, out boo
 		small(1, base.StrBytes(i18n.T("edited")), font, col)
 	}
 	if f.pinned {
-		c.NextSize(ui.Px(e.Pt(footMarkPt)), ui.Px(e.Pt(footMarkPt)))
 		k.Icon(s.icons.pinSmall, col)
 	}
 	small(2, f.stamp, s.look.time, col)

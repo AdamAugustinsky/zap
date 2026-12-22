@@ -12,6 +12,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -104,13 +105,16 @@ type Icons struct {
 	pt                        float32
 }
 
-func AddIcons(k *base.Kit, pt float32) Icons {
+// AddIcons adds the badge's icons at a role's size: ztheme.LabelIcon, or
+// ztheme.SmallIcon beside small text.
+func AddIcons(k *base.Kit, role func(name string) icon.Spec) Icons {
+	claude, codex := ztheme.BrandIcons(role)
 	return Icons{
-		claude: k.AddIcon(icon.ClaudeCode(pt)),
-		codex:  k.AddIcon(icon.Codex(pt)),
-		paper:  k.AddIcon(icon.Lucide("file-text").Size(pt)),
-		pen:    k.AddIcon(icon.Lucide("pencil").Size(pt)),
-		pt:     pt,
+		claude: k.AddIcon(claude),
+		codex:  k.AddIcon(codex),
+		paper:  k.AddIcon(role("file-text")),
+		pen:    k.AddIcon(role("pencil")),
+		pt:     claude.Pt,
 	}
 }
 

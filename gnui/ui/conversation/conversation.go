@@ -263,8 +263,7 @@ func (s *Screen) addIcons(e *screen.Env) {
 	}
 	ic.reply = k.AddIcon(ztheme.ToolIcon("reply"))
 	ic.close = k.AddIcon(ztheme.ToolIcon("x"))
-	// The Newest message button, 0.46 of its 40 pt.
-	ic.down = k.AddIcon(icon.Lucide("arrow-down").Size(newestPt * 0.46))
+	ic.down = k.AddIcon(ztheme.ToolIcon("arrow-down"))
 	for _, it := range [...]struct {
 		dst  *icon.ID
 		name string
@@ -278,13 +277,13 @@ func (s *Screen) addIcons(e *screen.Env) {
 	} {
 		*it.dst = k.AddIcon(ztheme.ToolIcon(it.name)) // the bars' items, as the header's
 	}
-	ic.pinSmall = k.AddIcon(icon.Lucide("pin").Size(footMarkPt))
-	ic.smile = k.AddIcon(icon.Lucide("smile").Size(16))
+	ic.pinSmall = k.AddIcon(ztheme.MiniIcon("pin"))
+	ic.smile = k.AddIcon(ztheme.RowIcon("smile"))
 	ic.ticks = receipt.AddIcons(k.Kit)
-	ic.aiBadge = aiaccess.AddIcons(k.Kit, 14)
-	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, 11)
+	ic.aiBadge = aiaccess.AddIcons(k.Kit, ztheme.LabelIcon)
+	ic.aiBadgeSmall = aiaccess.AddIcons(k.Kit, ztheme.SmallIcon)
 	ic.ai = k.AddIcon(ztheme.ToolIcon("sparkles"))
-	ic.phoneHistory = k.AddIcon(icon.Lucide("smartphone").Size(40))
+	ic.phoneHistory = k.AddIcon(ztheme.HeroIcon("smartphone"))
 }
 
 // styles rebuilds the bubbles' rich-text styles when the theme moved or

@@ -164,7 +164,7 @@ func (s *Screen) messageItems(e *screen.Env, a *state.Account, ch model.Chat, m 
 			if m.Kind() == abi.ContentTagVideo && !md.Gif {
 				open = "Open in system player"
 			}
-			add(ui.MenuItem{ID: mmOpen, Title: i18n.T(open), Symbol: "arrow.up.forward.app", Icon: "external-link"})
+			add(ui.MenuItem{ID: mmOpen, Title: i18n.T(open), Symbol: "arrow.up.right.square", Icon: "external-link"})
 			if m.Kind() == abi.ContentTagImage {
 				add(ui.MenuItem{ID: mmCopyImage, Title: i18n.T("Copy image"), Symbol: "doc.on.clipboard", Icon: "clipboard-copy"})
 			}

@@ -126,9 +126,9 @@ func New() *Screen { return &Screen{} }
 func (s *Screen) Init(e *screen.Env) error {
 	s.st = e.S
 	s.closeIc = e.K.AddIcon(ztheme.ToolIcon("x"))
-	s.keepIc = e.K.AddIcon(icon.Lucide("check").Size(15))
-	s.leftIc = e.K.AddIcon(icon.Lucide("rotate-ccw").Size(15))
-	s.rightIc = e.K.AddIcon(icon.Lucide("rotate-cw").Size(15))
+	s.keepIc = e.K.AddIcon(ztheme.ToolIcon("check"))
+	s.leftIc = e.K.AddIcon(ztheme.ToolIcon("rotate-ccw-square"))
+	s.rightIc = e.K.AddIcon(ztheme.ToolIcon("rotate-cw-square"))
 	e.S.Listen((*listener)(s), abi.EventTagPictureInspected, abi.EventTagPictureEdited)
 	return nil
 }

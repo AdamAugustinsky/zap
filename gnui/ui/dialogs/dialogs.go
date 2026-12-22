@@ -4,7 +4,6 @@ import (
 	"hash/maphash"
 
 	"gonativeui/app"
-	"gonativeui/icon"
 	"gonativeui/img"
 	"gonativeui/rexui"
 	"gonativeui/theme"
@@ -83,8 +82,8 @@ func (s *Screen) Init(e *screen.Env) error {
 	e.S.OnLock(s, func(*state.State) { s.withdrawAlert() })
 	e.S.OnAccountGone(&s.lab, s.lab.gone)
 	s.poll.removeIc = e.K.AddIcon(ztheme.SmallIcon("x"))
-	s.lab.iconEdit = e.K.AddIcon(icon.Lucide("pencil").Size(13))
-	s.lab.iconTrash = e.K.AddIcon(icon.Lucide("trash-2").Size(13))
+	s.lab.iconEdit = e.K.AddIcon(ztheme.LabelIcon("pencil"))
+	s.lab.iconTrash = e.K.AddIcon(ztheme.LabelIcon("trash-2"))
 	e.S.Listen((*listener)(s),
 		abi.EventTagChats, abi.EventTagChatUpdated, abi.EventTagLink, abi.EventTagAccountRemoved,
 		abi.EventTagPollCreated, abi.EventTagInvitePreview, abi.EventTagInviteJoined,

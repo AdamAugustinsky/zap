@@ -35,7 +35,7 @@ type folderUI struct {
 func (f *folderUI) add(k *base.Kit) {
 	f.icons = f.icons[:0]
 	for _, sym := range state.FolderIcons {
-		f.icons = append(f.icons, k.AddIcon(ztheme.ToolIcon(state.FolderLucide(sym))))
+		f.icons = append(f.icons, k.AddIcon(ztheme.SidebarIcon(state.FolderLucide(sym))))
 	}
 	f.open = k.AddIcon(ztheme.SmallIcon("chevron-down"))
 	f.shut = k.AddIcon(ztheme.SmallIcon("chevron-right"))
@@ -86,8 +86,8 @@ func (s *Screen) folderRow(e *screen.Env, a *state.Account, fi int) {
 	if fd.Collapsed {
 		chev = s.fdr.shut
 	}
-	k.Icon(chev, r.Colors[theme.Label3])
-	k.Icon(s.fdr.iconOf(fd.Icon), r.Colors[theme.Label2])
+	screen.IconSlot(k.Kit, chev, r.Colors[theme.Label3], 12)
+	screen.IconSlot(k.Kit, s.fdr.iconOf(fd.Icon), r.Colors[theme.Label2], 20)
 	if renaming {
 		k.NextWidth(ui.Pct(1))
 		f := rexui.TextField(k.Kit, i18n.T("Folder name")+"###folder name", &s.fdr.name, i18n.T("Folder name"), rexui.FieldOpts{Size: theme.SizeSmall})
@@ -174,7 +174,7 @@ func (s *Screen) folderMenu(items *[]ui.MenuItem, a *state.Account, fi int) {
 	// its space's colour, as Arc's (state.SpaceTints)
 	tints := []ui.MenuItem{{ID: miFolderTint, Title: i18n.T("No colour")}}
 	for i, name := range state.SpaceTints {
-		tints = append(tints, ui.MenuItem{ID: miFolderTint + 1 + i, Title: tintLabel(name), Symbol: "circle.fill", Icon: "circle"})
+		tints = append(tints, ui.MenuItem{ID: miFolderTint + 1 + i, Title: tintLabel(name), Symbol: "circle.fill", Icon: "circle"}) // icon:ok a swatch, filled
 	}
 	for i := range tints {
 		if name := tintAt(tints[i].ID - miFolderTint); name == fd.Tint && fd.TintDots[0] == 0 {

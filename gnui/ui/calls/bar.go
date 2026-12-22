@@ -10,6 +10,7 @@ import (
 
 	"zapfast/abi"
 	"zapfast/i18n"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -35,10 +36,8 @@ func NewBar() *Bar { return &Bar{} }
 // Init readies the bar for the main window.
 func (b *Bar) Init(e *screen.Env) error {
 	b.h = hubOf(e.S)
-	add := func(name string, pt float32) icon.ID {
-		return e.K.AddIcon(icon.Lucide(name).Size(pt))
-	}
-	b.ic.voice, b.ic.video, b.ic.hangup = add("phone", 15), add("video", 15), add("phone-off", 15)
+	add := func(name string) icon.ID { return e.K.AddIcon(ztheme.RowIcon(name)) }
+	b.ic.voice, b.ic.video, b.ic.hangup = add("phone"), add("video"), add("phone-off")
 	return nil
 }
 

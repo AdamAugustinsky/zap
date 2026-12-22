@@ -11,6 +11,7 @@ import (
 	"zapfast/abi"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -330,34 +331,31 @@ const (
 )
 
 func iconSpecs() []icon.Spec {
-	s := func(name string, pt float32, w float32) icon.Spec {
-		return icon.Spec{Lucide: name, Pt: pt, Weight: w}
-	}
 	return []icon.Spec{
-		s("file-text", 18, 0),
-		s("external-link", 14, 0),
-		s("circle-arrow-down", 20, 0),
-		s("circle-alert", 20, 0),
-		s("map-pin", 16, 0),
-		s("circle-user", 18, 0),
-		s("smile", 20, 0),
-		s("ban", 13, 0),
-		s("smartphone", 13, 0),
-		s("copy", 14, 0),
-		s("list", 14, 0),
-		s("phone", 18, 0),
-		s("phone-incoming", 18, 0),
-		s("phone-outgoing", 18, 0),
-		s("phone-incoming", 18, 0.3),
-		s("phone-off", 18, 0),
-		s("video", 18, 0),
-		s("play", 14, 0).Filled(),
-		s("circle-check", 16, 0),
-		s("circle", 16, 0),
-		s("map", 18, 0),
-		s("check", 10, 0.56),
-		s("pause", 14, 0).Filled(),
-		s("clock", 18, 0),
+		ztheme.ToolIcon("file-text"),
+		ztheme.LabelIcon("external-link"),
+		ztheme.CardIcon("circle-arrow-down"),
+		ztheme.CardIcon("circle-alert"),
+		ztheme.RowIcon("map-pin"),
+		ztheme.ToolIcon("circle-user"),
+		ztheme.CardIcon("smile"),
+		ztheme.LabelIcon("ban"),
+		ztheme.LabelIcon("smartphone"),
+		ztheme.LabelIcon("copy"),
+		ztheme.LabelIcon("list"),
+		ztheme.ToolIcon("phone"),
+		ztheme.ToolIcon("phone-incoming"),
+		ztheme.ToolIcon("phone-outgoing"),
+		ztheme.ToolIcon("phone-incoming"),
+		ztheme.ToolIcon("phone-off"),
+		ztheme.ToolIcon("video"),
+		ztheme.LabelIcon("play"),
+		ztheme.RowIcon("circle-check"),
+		ztheme.RowIcon("circle"),
+		ztheme.ToolIcon("map"),
+		ztheme.MiniIcon("check"),
+		ztheme.LabelIcon("pause"),
+		ztheme.ToolIcon("clock"),
 	}
 }
 

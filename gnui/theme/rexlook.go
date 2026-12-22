@@ -25,6 +25,9 @@ func init() {
 	// The focused source-list selection follows the same contrast pair
 	// as the rest of the window, including a user's custom space colour.
 	rexui.SidebarLook.Sel = rexui.Of(gtheme.Accent)
+	// Every symbol sits centred in the icon column, whatever its width, so
+	// the titles beside them start at one place.
+	rexui.SidebarLook.DotW = 100
 	rexui.AvatarLook.Palette = []gtheme.Role{gtheme.Gray, gtheme.Accent, gtheme.Brown}
 
 	// The titlebar tabs use the same neutral surfaces as the window.

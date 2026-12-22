@@ -14,6 +14,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -75,20 +76,19 @@ func New() *Screen { return &Screen{} }
 func (s *Screen) Init(e *screen.Env) error {
 	k := e.K
 	emoji.Warm()
-	pt := float32(15)
-	add := func(name string) icon.ID { return k.AddIcon(icon.Lucide(name).Size(pt)) }
+	add := func(name string) icon.ID { return k.AddIcon(ztheme.RowIcon(name)) }
 	s.ic.clock = add("clock")
 	s.ic.star = add("star")
 	s.ic.starOff = add("star-off")
 	s.ic.bubble = add("message-circle")
-	s.ic.plus = icon.Plus
+	s.ic.plus = add("plus")
 	s.ic.trash = add("trash-2")
 	s.ic.send = add("forward")
 	s.ic.photo = add("image")
 	s.ic.link = add("external-link")
 	s.ic.doc = add("file-text")
-	s.ic.check = icon.Check
-	s.ic.xmark = icon.Close
+	s.ic.check = add("check")
+	s.ic.xmark = add("x")
 	s.ic.sticker = add("smile")
 	s.em.init()
 	s.gif.init()

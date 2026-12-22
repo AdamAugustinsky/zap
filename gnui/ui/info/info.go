@@ -112,15 +112,15 @@ func (s *Screen) Init(e *screen.Env) error {
 		dst  *icon.ID
 		spec icon.Spec
 	}{
-		{&ic.chevronRight, icon.Lucide("chevron-right").Size(theme.SmallIconPt)},
-		{&ic.chevronDown, icon.Lucide("chevron-down").Size(theme.SmallIconPt)},
-		{&ic.check, icon.Lucide("check").Size(13)}, {&ic.pencil, icon.Lucide("pencil").Size(12)},
-		{&ic.message, icon.Lucide("message-circle").Size(13)}, {&ic.person, icon.Lucide("user-plus").Size(13)}, {&ic.copy, icon.Lucide("copy").Size(13)},
-		{&ic.bell, icon.Lucide("bell").Size(13)}, {&ic.bellOff, icon.Lucide("bell-off").Size(13)}, {&ic.pin, icon.Lucide("pin").Size(13)}, {&ic.pinOff, icon.Lucide("pin-off").Size(13)},
-		{&ic.archive, icon.Lucide("archive").Size(13)}, {&ic.unarchive, icon.Lucide("archive-restore").Size(13)},
-		{&ic.photo, icon.Lucide("image").Size(22)}, {&ic.video, icon.Lucide("video").Size(22)}, {&ic.play, icon.Lucide("play").Filled().Size(14)},
-		{&ic.doc, icon.Lucide("file-text").Size(20)}, {&ic.link, icon.Lucide("link").Size(20)}, {&ic.refresh, icon.Lucide("rotate-cw").Size(13)},
-		{&ic.sparkles, icon.Lucide("sparkles").Size(theme.SmallIconPt)},
+		{&ic.chevronRight, ztheme.SmallIcon("chevron-right")},
+		{&ic.chevronDown, ztheme.SmallIcon("chevron-down")},
+		{&ic.check, ztheme.LabelIcon("check")}, {&ic.pencil, ztheme.LabelIcon("pencil")},
+		{&ic.message, ztheme.LabelIcon("message-circle")}, {&ic.person, ztheme.LabelIcon("user-plus")}, {&ic.copy, ztheme.LabelIcon("copy")},
+		{&ic.bell, ztheme.LabelIcon("bell")}, {&ic.bellOff, ztheme.LabelIcon("bell-off")}, {&ic.pin, ztheme.LabelIcon("pin")}, {&ic.pinOff, ztheme.LabelIcon("pin-off")},
+		{&ic.archive, ztheme.LabelIcon("archive")}, {&ic.unarchive, ztheme.LabelIcon("archive-restore")},
+		{&ic.photo, ztheme.CardIcon("image")}, {&ic.video, ztheme.CardIcon("video")}, {&ic.play, ztheme.LabelIcon("play")},
+		{&ic.doc, ztheme.CardIcon("file-text")}, {&ic.link, ztheme.CardIcon("link")}, {&ic.refresh, ztheme.LabelIcon("rotate-cw")},
+		{&ic.sparkles, ztheme.SmallIcon("sparkles")},
 	} {
 		*it.dst = k.AddIcon(it.spec)
 	}

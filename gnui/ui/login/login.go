@@ -14,6 +14,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/accounts/acct"
 	"zapfast/ui/screen"
 )
@@ -59,9 +60,9 @@ func New() *Screen { return &Screen{} }
 
 // Init readies the screen for a window.
 func (s *Screen) Init(e *screen.Env) error {
-	s.phoneIc = e.K.AddIcon(icon.Lucide("smartphone").Size(28))
-	s.alertIc = e.K.AddIcon(icon.Lucide("circle-alert").Size(28))
-	s.copy = e.K.AddIcon(icon.Lucide("copy").Size(13))
+	s.phoneIc = e.K.AddIcon(ztheme.PanelIcon("smartphone"))
+	s.alertIc = e.K.AddIcon(ztheme.PanelIcon("circle-alert"))
+	s.copy = e.K.AddIcon(ztheme.LabelIcon("copy"))
 	return nil
 }
 

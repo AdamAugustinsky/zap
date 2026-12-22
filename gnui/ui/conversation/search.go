@@ -420,7 +420,7 @@ func (p *Search) Init(e *screen.Env) error {
 	p.backIc = e.K.AddIcon(ztheme.ToolIcon("chevron-left"))
 	p.nextIc = e.K.AddIcon(ztheme.ToolIcon("chevron-right"))
 	p.calIc = e.K.AddIcon(ztheme.ToolIcon("calendar"))
-	p.findIc = e.K.AddIcon(icon.Lucide("search").Size(28))
+	p.findIc = e.K.AddIcon(ztheme.PanelIcon("search"))
 	p.ticks = receipt.AddIcons(e.K.Kit)
 	return nil
 }

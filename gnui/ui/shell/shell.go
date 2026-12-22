@@ -298,7 +298,7 @@ func (sh *Shell) Init(a *app.App) error {
 	a.Text.ReserveRuns(text.WorkingSetRuns, text.WorkingSetGlyphs, text.WorkingSetTextBytes)
 	k := sh.env.K
 	add := func(name string) icon.ID { return k.AddIcon(ztheme.SidebarIcon(name)) }
-	sh.ic.chats = add("message-circle")
+	sh.ic.chats = add("messages-square")
 	sh.railMore = add("ellipsis")
 	sh.ic.calls = add("phone")
 	sh.ic.starred = add("star")
@@ -314,7 +314,7 @@ func (sh *Shell) Init(a *app.App) error {
 	sh.ic.float = add("picture-in-picture-2")
 	sh.ic.shortcuts = add("keyboard")
 	sh.ic.copy = k.AddIcon(ztheme.ToolIcon("copy"))
-	sh.ic.logo = k.AddIcon(ztheme.ToolIcon("message-circle").In(icon.StyleLargeTitle, icon.ScaleLarge))
+	sh.ic.logo = k.AddIcon(ztheme.HeroIcon("messages-square"))
 	if !sh.inits {
 		sh.inits = true
 		if sh.Set.Logic != nil {

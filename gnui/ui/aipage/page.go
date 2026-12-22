@@ -30,7 +30,7 @@ func (p *Page) Init(e *screen.Env) error {
 	p.gear = k.AddIcon(ztheme.SidebarIcon("settings"))
 	p.back = k.AddIcon(ztheme.ToolIcon("chevron-left"))
 	p.open = k.AddIcon(ztheme.ToolIcon("message-circle"))
-	p.badge = aiaccess.AddIcons(k, 13)
+	p.badge = aiaccess.AddIcons(k, ztheme.LabelIcon)
 	p.editor.Init(e)
 	e.S.OnQuit(p, p.overview.Leave)
 	e.S.OnLock(p, p.overview.Leave)

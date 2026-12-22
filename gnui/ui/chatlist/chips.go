@@ -108,9 +108,6 @@ func (s *Screen) revealFocused(e *screen.Env, sig base.Signal) {
 	c.ScrollIntoView(s.rowInner, [4]float32{r[0] - in[0], r[1] - in[1], r[2] - in[0], r[3] - in[1]})
 }
 
-// chevPt is the More chip's chevron, in points.
-const chevPt = 9
-
 // filterNames are the filters' chip names, by state.Filter.
 func filterNames() [state.FilterChannels + 1]string {
 	return [...]string{i18n.T("All"), i18n.T("Unread"), i18n.T("Private"), i18n.T("Favorites"), i18n.T("Groups"), i18n.T("Channels")}
@@ -210,6 +207,9 @@ func (s *Screen) moreChip(e *screen.Env, a *state.Account, chosen bool, names *[
 		c.ContextMenu(sig.ID, r[0], r[3], *items)
 	}
 }
+
+// chevPt is the width the More chip gives its chevron, in points.
+const chevPt = 9
 
 // chipWidth is the width in pixels chip gives a chip with name (its text up
 // to "###") and count, with the More chip's chevron when chev.
@@ -335,7 +335,18 @@ func (s *Screen) chip(e *screen.Env, name string, count int, on, dotted bool, do
 		rexui.BadgeCountN(k.Kit, count, badge)
 	}
 	if chev {
+		// The symbol's picture has a clear margin wider than the chip can
+		// spare: it hangs over the chevron's own width.
+		c.NextSize(ui.Px(theme.Snap(chevPt*sc)), ui.Px(theme.Snap(chevPt*sc)))
+		c.Push(c.Box(0, "more chevron"))
+		iw, ih := k.IconSize(s.ic.more)
+		c.NextCenter()
+		c.NextSize(ui.Px(iw), ui.Px(ih))
+		c.NextAuditExempt(ui.AuditOverflow.Mask())
+		c.Push(c.Box(base.Floating, "symbol"))
 		k.Icon(s.ic.more, fg)
+		c.Pop()
+		c.Pop()
 	}
 	return k.EndToggle(&tg)
 }

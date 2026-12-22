@@ -17,6 +17,7 @@ import (
 	"zapfast/i18n"
 	"zapfast/model"
 	"zapfast/state"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -131,27 +132,26 @@ func (s *Screen) Init(e *screen.Env) error {
 	s.e = e
 	s.win.Store(e.A.Window())
 	s.cache = e.K.Images()
-	pt := theme.MacWindow.Capsule.Glyph + 2
 	ic := &s.ic
 	// Preserve registration order, including the differently sized glyphs.
 	for _, it := range [...]struct {
 		dst  *icon.ID
 		spec icon.Spec
 	}{
-		{&ic.prev, icon.Lucide("chevron-left").Size(pt + 4)}, {&ic.next, icon.Lucide("chevron-right").Size(pt + 4)},
-		{&ic.close, icon.Lucide("x").Size(pt)}, {&ic.plus, icon.Lucide("plus").Size(pt)}, {&ic.minus, icon.Lucide("minus").Size(pt)},
-		{&ic.reply, icon.Lucide("reply").Size(pt)}, {&ic.react, icon.Lucide("smile").Size(pt)},
-		{&ic.forward, icon.Lucide("forward").Size(pt)}, {&ic.save, icon.Lucide("download").Size(pt)},
-		{&ic.download, icon.Lucide("circle-arrow-down").Size(pt)}, {&ic.chat, icon.Lucide("message-circle").Size(pt)},
-		{&ic.open, icon.Lucide("external-link").Size(pt)}, {&ic.copy, icon.Lucide("copy").Size(pt)},
-		{&ic.fullscreen, icon.Lucide("maximize-2").Size(pt)},
-		{&ic.exitFull, icon.Lucide("minimize-2").Size(pt)},
-		{&ic.play, icon.Lucide("circle-play").Size(pt)}, {&ic.photo, icon.Lucide("image").Size(pt)}, {&ic.failed, icon.Lucide("circle-alert").Size(pt)},
-		{&ic.video, icon.Lucide("video").Size(pt)},
-		{&ic.bigPlay, icon.Lucide("play").Filled().Size(28)}, {&ic.bigVideo, icon.Lucide("video").Size(48)}, {&ic.bigPhoto, icon.Lucide("image").Size(48)},
-		{&ic.playSm, icon.Lucide("play").Filled().Size(16)}, {&ic.pauseSm, icon.Lucide("pause").Filled().Size(16)},
-		{&ic.vol, icon.Lucide("volume-2").Size(16)}, {&ic.volOff, icon.Lucide("volume-x").Size(16)},
-		{&ic.star, icon.Lucide("star").Size(pt)}, {&ic.starOff, icon.Lucide("star-off").Size(pt)},
+		{&ic.prev, ztheme.ToolIcon("chevron-left")}, {&ic.next, ztheme.ToolIcon("chevron-right")},
+		{&ic.close, ztheme.ToolIcon("x")}, {&ic.plus, ztheme.ToolIcon("plus")}, {&ic.minus, ztheme.ToolIcon("minus")},
+		{&ic.reply, ztheme.ToolIcon("reply")}, {&ic.react, ztheme.ToolIcon("smile")},
+		{&ic.forward, ztheme.ToolIcon("forward")}, {&ic.save, ztheme.ToolIcon("download")},
+		{&ic.download, ztheme.ToolIcon("circle-arrow-down")}, {&ic.chat, ztheme.ToolIcon("message-circle")},
+		{&ic.open, ztheme.ToolIcon("external-link")}, {&ic.copy, ztheme.ToolIcon("copy")},
+		{&ic.fullscreen, ztheme.ToolIcon("maximize-2")},
+		{&ic.exitFull, ztheme.ToolIcon("minimize-2")},
+		{&ic.play, ztheme.ToolIcon("circle-play")}, {&ic.photo, ztheme.ToolIcon("image")}, {&ic.failed, ztheme.ToolIcon("circle-alert")},
+		{&ic.video, ztheme.ToolIcon("video")},
+		{&ic.bigPlay, ztheme.PanelIcon("play")}, {&ic.bigVideo, ztheme.HeroIcon("video")}, {&ic.bigPhoto, ztheme.HeroIcon("image")},
+		{&ic.playSm, ztheme.RowIcon("play")}, {&ic.pauseSm, ztheme.RowIcon("pause")},
+		{&ic.vol, ztheme.RowIcon("volume-2")}, {&ic.volOff, ztheme.RowIcon("volume-x")},
+		{&ic.star, ztheme.ToolIcon("star")}, {&ic.starOff, ztheme.ToolIcon("star-off")},
 	} {
 		*it.dst = e.K.AddIcon(it.spec)
 	}

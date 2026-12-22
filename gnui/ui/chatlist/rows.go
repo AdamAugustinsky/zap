@@ -33,7 +33,6 @@ type icons struct {
 }
 
 func (ic *icons) add(k *base.Kit, tb float32) {
-	big := func(name string) icon.Spec { return icon.Lucide(name).Size(38) }
 	// the row's indicators and small buttons at Zap's small size, the
 	// toolbar's items as Rex's (theme/icons.go)
 	for _, it := range [...]struct {
@@ -43,7 +42,7 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 		{&ic.pin, ztheme.SmallIcon("pin")},
 		{&ic.muted, ztheme.SmallIcon("bell-off")},
 		{&ic.mention, ztheme.SmallIcon("at-sign")},
-		{&ic.timer, icon.Spec{Lucide: "timer", Pt: 9, Weight: 0.3}}, // on the avatar's edge
+		{&ic.timer, ztheme.MiniIcon("timer")}, // on the avatar's edge
 		{&ic.newChat, ztheme.ToolIcon("plus")},
 		{&ic.filters, ztheme.ToolIcon("ellipsis")},
 		{&ic.sidebar, ztheme.ToolIcon("panel-left")},
@@ -51,17 +50,17 @@ func (ic *icons) add(k *base.Kit, tb float32) {
 		{&ic.plus, ztheme.SmallIcon("plus")},
 		{&ic.pencil, ztheme.SmallIcon("pencil")},
 		{&ic.trash, ztheme.SmallIcon("trash-2")},
-		{&ic.more, icon.Spec{Lucide: "chevron-down", Pt: chevPt, Weight: 0.3}},
-		{&ic.eChat, big("messages-square")},
-		{&ic.eStar, big("star")},
-		{&ic.eLock, big("lock-open")},
-		{&ic.eSearch, big("search")},
-		{&ic.eArchive, big("archive")},
+		{&ic.more, ztheme.MiniIcon("chevron-down")},
+		{&ic.eChat, ztheme.HeroIcon("messages-square")},
+		{&ic.eStar, ztheme.HeroIcon("star")},
+		{&ic.eLock, ztheme.HeroIcon("lock-open")},
+		{&ic.eSearch, ztheme.HeroIcon("search")},
+		{&ic.eArchive, ztheme.HeroIcon("archive")},
 	} {
 		*it.dst = k.AddIcon(it.spec)
 	}
 	ic.receipts = receipt.AddIcons(k)
-	ic.ai = aiaccess.AddIcons(k, 13)
+	ic.ai = aiaccess.AddIcons(k, ztheme.LabelIcon)
 }
 
 // Row geometry, in points: Rex's chat row with a one-line preview.

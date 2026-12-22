@@ -7,6 +7,7 @@ import (
 	"gonativeui/ui"
 
 	"zapfast/i18n"
+	ztheme "zapfast/theme"
 	"zapfast/ui/screen"
 )
 
@@ -26,7 +27,7 @@ func NewContent() *Content { return &Content{} }
 // Init readies the pane for the main window.
 func (p *Content) Init(e *screen.Env) error {
 	p.h = hubOf(e.S)
-	p.ic = e.K.AddIcon(icon.Lucide("phone-forwarded").Size(16))
+	p.ic = e.K.AddIcon(ztheme.RowIcon("phone-forwarded"))
 	return nil
 }
 

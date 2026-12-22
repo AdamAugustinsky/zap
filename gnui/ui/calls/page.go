@@ -112,9 +112,6 @@ func NewPage() *Page {
 func (p *Page) Init(e *screen.Env) error {
 	p.h = hubOf(e.S)
 	p.pics.reset()
-	add := func(name string, pt float32) icon.ID {
-		return e.K.AddIcon(icon.Lucide(name).Size(pt))
-	}
 	// a row's call buttons and the title row's items as toolbar items, a
 	// call's direction as the row's indicators (theme/icons.go)
 	tool := func(name string) icon.ID { return e.K.AddIcon(ztheme.ToolIcon(name)) }
@@ -122,7 +119,7 @@ func (p *Page) Init(e *screen.Env) error {
 	p.ic = pageIcons{
 		voice: tool("phone"), video: tool("video"), newCall: tool("phone-forwarded"),
 		back: tool("chevron-left"), out: small("phone-outgoing"), in: small("phone-incoming"),
-		missed: small("phone-missed"), link: add("link", 18), big: add("phone", 40),
+		missed: small("phone-missed"), link: tool("link"), big: e.K.AddIcon(ztheme.HeroIcon("phone")),
 	}
 	return nil
 }

@@ -52,7 +52,7 @@ func (p *Pip) Init(e *screen.Env) error {
 	p.mini = k.AddIcon(ztheme.ToolIcon("minus"))
 	p.open = k.AddIcon(ztheme.ToolIcon("app-window"))
 	p.close = k.AddIcon(ztheme.ToolIcon("x"))
-	p.glyph = k.AddIcon(ztheme.LargeIcon("message-circle"))
+	p.glyph = k.AddIcon(ztheme.ToolIcon("messages-square"))
 	p.xsmall = k.AddIcon(ztheme.SmallIcon("x"))
 	p.shrunk, p.focused = false, false
 	return p.v.Init(e)
