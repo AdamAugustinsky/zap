@@ -3,108 +3,182 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zap: WhatsApp, native on your Mac</title>
-<meta name="description" content="Zap is a fast, native WhatsApp app for macOS. It opens in about a tenth of a second and idles in 85 MB.">
+<title>Zap: WhatsApp that behaves like a Mac app</title>
+<meta name="description" content="A small, native WhatsApp client for macOS. Two chats side by side, every message one ⌘K away, and an encrypted archive on your own Mac. Free and open source.">
 <meta name="color-scheme" content="light dark">
-<meta property="og:title" content="Zap: WhatsApp, native on your Mac">
-<meta property="og:description" content="A fast, native WhatsApp app for macOS. Opens in about a tenth of a second, idles in 85 MB.">
-<meta property="og:image" content="https://zap.a3lab.ai/assets/chat-light.jpg">
+<meta name="theme-color" content="#F2F4EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101713" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Zap: WhatsApp that behaves like a Mac app">
+<meta property="og:description" content="Two chats side by side, every message one ⌘K away. Free and open source, for Macs with Apple silicon.">
+<meta property="og:image" content="https://zap.a3lab.ai/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta property="og:url" content="https://zap.a3lab.ai/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://zap.a3lab.ai/">
 <link rel="icon" href="/assets/favicon-64.png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
+<script src="/site.js" defer></script>
 </head>
 <body>
-<div class="field" aria-hidden="true"></div>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="bar">
-  <a class="brand" href="/"><img src="/assets/icon-256.png" alt="" width="28" height="28">Zap</a>
-  <nav>
+  <a class="brand" href="/"><img src="/assets/icon-256.png" alt="" width="36" height="36">Zap</a>
+  <nav aria-label="Page">
     <a href="#features">Features</a>
     <a href="#privacy">Privacy</a>
-    <a class="pill small" href="#download">Download</a>
+    <a href="#questions">Questions</a>
+    <a class="button small" href="https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" data-download data-short>Download</a>
   </nav>
 </header>
 
-<main>
+<main id="main">
   <section class="hero">
-    <img class="icon" src="/assets/icon-256.png" alt="Zap's icon" width="128" height="128">
-    <h1>WhatsApp, native on your Mac.</h1>
-    <p class="lede">Zap is a WhatsApp app built for macOS. It opens in about a tenth of a second, sits in 85&nbsp;MB while it waits, and keeps your chats on your Mac.</p>
-    <div class="cta">
-      <a class="pill primary" href="https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" data-download>Download for Mac</a>
-      <span class="req">Free · macOS 14 or later · Apple silicon</span>
+    <h1>WhatsApp that behaves like a Mac&nbsp;app.</h1>
+    <div class="intro">
+      <p class="lede">Answer one chat with another open beside it. Find any message with <kbd>⌘K</kbd>. Zap is a small native client that links to your phone and keeps your messages on your Mac.</p>
+      <div class="cta">
+        <a class="button" href="https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" data-download>Download for Mac</a>
+        <p class="req" data-req aria-live="polite">Free. macOS 14 or later, Apple silicon.</p>
+      </div>
     </div>
-    <figure class="shot">
-      <picture>
-        <source srcset="/assets/chat-dark.jpg" media="(prefers-color-scheme: dark)">
-        <img src="/assets/chat-light.jpg" alt="Zap showing the chat list and a conversation with a video, a document, a link preview and a voice message" width="2880" height="1800">
-      </picture>
+
+    <figure class="split">
+      <div class="half light"><img src="/assets/hero-light.webp" width="2000" height="1250" alt="Zap with two chats side by side: Ada Lovelace on the left, the Rust Berlin group on the right" fetchpriority="high"></div>
+      <div class="half dark"><img src="/assets/hero-dark.webp" width="2000" height="1250" alt=""></div>
+      <span class="grip" aria-hidden="true"></span>
+      <input type="range" min="0" max="100" value="54" aria-label="Compare light and dark mode">
     </figure>
   </section>
 
-  <section class="numbers" aria-label="Measured performance">
-    <div class="glass stat"><b>0.14&nbsp;s</b><span>from launch to its window, half the time of the egui app it grew from</span></div>
-    <div class="glass stat"><b>85&nbsp;MB</b><span>of memory at idle, against 186&nbsp;MB for that app</span></div>
-    <div class="glass stat"><b>0%</b><span>CPU when nothing is happening. No timers, no redraws</span></div>
-  </section>
+  <div class="facts">
+    <dl>
+      <div><dt>To open</dt><dd>¼ second</dd></div>
+      <div><dt>Memory at rest</dt><dd>72&nbsp;MB</dd></div>
+      <div><dt>To download</dt><dd>15&nbsp;MB</dd></div>
+    </dl>
+    <p><a href="#measured">How these were measured</a></p>
+  </div>
 
-  <section id="features" class="features">
-    <h2>Everything you use on your phone</h2>
-    <div class="grid">
-      <article class="glass card">
-        <h3>Messages</h3>
-        <p>Formatted text, replies, edits, reactions, forwards, pictures, files, stickers, GIFs, polls and voice messages.</p>
+  <section id="features">
+    <h2>Built for a big screen and a real keyboard</h2>
+    <div class="cards">
+      <article class="card wide">
+        <h3>Find any message from one field</h3>
+        <p>Press <kbd>⌘K</kbd> and type a word. Chats, people, messages, files and links come up together, across every number you’ve linked.</p>
+        <picture><source srcset="/assets/find-dark.webp" media="(prefers-color-scheme: dark)"><img src="/assets/find-light.webp" width="1480" height="820" loading="lazy" alt="Search results for “an”, showing messages, then files and links"></picture>
       </article>
-      <article class="glass card">
-        <h3>Media in place</h3>
-        <p>Voice messages, videos, round videos, GIFs and animated stickers play right in the chat.</p>
+      <article class="card">
+        <h3>Read a chat and leave it unread</h3>
+        <p>Peek opens a chat over the one you’re in. Answer from there if you like; it stays on your unread list.</p>
+        <picture><source srcset="/assets/peek-dark.webp" media="(prefers-color-scheme: dark)"><img src="/assets/peek-light.webp" width="1280" height="880" loading="lazy" alt="A group chat open in a panel marked “Peeking: it stays unread”"></picture>
       </article>
-      <article class="glass card">
-        <h3>Calls</h3>
-        <p>Voice and video calls, in a window of their own.</p>
+      <article class="card">
+        <h3>Give work its own space</h3>
+        <p>Put chats into Spaces, each with its own colour. Switch with <kbd>⌃1</kbd>, <kbd>⌃2</kbd> and so on.</p>
+        <picture><source srcset="/assets/space-dark.webp" media="(prefers-color-scheme: dark)"><img src="/assets/space-light.webp" width="840" height="800" loading="lazy" alt="A Space called Work, in green and violet, with two chats"></picture>
       </article>
-      <article class="glass card">
-        <h3>Your history</h3>
-        <p>Chats stay in an encrypted archive on your Mac. Older messages come from your phone as you scroll.</p>
-      </article>
-      <article class="glass card">
-        <h3>Several numbers</h3>
-        <p>Link more than one WhatsApp number and switch between them in one window.</p>
-      </article>
-      <article class="glass card">
-        <h3>A real Mac app</h3>
-        <p>The menu bar, keyboard shortcuts, notifications, light and dark mode, and text you can select across messages.</p>
+      <article class="card wide">
+        <h3>Let your AI agent draft. You press Send.</h3>
+        <p>Give Claude Code, Codex or another MCP agent a single chat. Its replies wait for your approval unless you say otherwise, and it never learns that your other chats exist. <a href="https://github.com/AdamAugustinsky/zap/blob/main/docs/ai-access.md">How AI access works</a></p>
+        <picture><source srcset="/assets/agent-dark.webp" media="(prefers-color-scheme: dark)"><img src="/assets/agent-light.webp" width="1170" height="620" loading="lazy" alt="A reply written by an agent, marked “Not sent yet”, with Discard, Edit and Send buttons"></picture>
       </article>
     </div>
   </section>
 
-  <section id="privacy" class="privacy glass">
+  <section class="keys">
     <div>
-      <h2>Your chats stay with you</h2>
-      <p>Zap links to your phone as a companion device, the way WhatsApp's own desktop app does, and talks to WhatsApp directly. There is no server of ours in between, and no account to make.</p>
-      <p>Lock chats behind a code, or the whole window behind an app lock.</p>
+      <h2>Keep your hands on the keys</h2>
+      <p>Tabs, splits and floating chats all have a shortcut. <kbd>⌘/</kbd> shows the full list in the app.</p>
+      <p>What you use on your phone is here too: replies, edits, reactions, polls, stickers, GIFs, files, voice messages, and voice and video calls.</p>
     </div>
-    <ol class="steps">
-      <li><b>Open Zap.</b> It shows a QR code.</li>
-      <li><b>On your phone,</b> open WhatsApp, then Settings, Linked devices, Link a device, and scan it.</li>
-      <li><b>Your recent chats arrive.</b> Older ones follow as you scroll up.</li>
+    <dl>
+      <div><dt>Search everything</dt><dd><kbd>⌘K</kbd></dd></div>
+      <div><dt>Split with the next tab</dt><dd><kbd>⌃⌥V</kbd></dd></div>
+      <div><dt>Float the chat over other apps</dt><dd><kbd>⌃⌥P</kbd></dd></div>
+      <div><dt>Previous or next chat</dt><dd><kbd>⌥↑</kbd> <kbd>⌥↓</kbd></dd></div>
+      <div><dt>Go to a tab</dt><dd><kbd>⌘1</kbd> to <kbd>⌘9</kbd></dd></div>
+      <div><dt>Archive the open chat</dt><dd><kbd>⌘E</kbd></dd></div>
+      <div><dt>Lock Zap</dt><dd><kbd>⇧⌘L</kbd></dd></div>
+    </dl>
+  </section>
+
+  <section id="privacy" class="privacy">
+    <h2>There’s no Zap server for your chats to pass through.</h2>
+    <div class="points">
+      <div>
+        <h3>Straight to WhatsApp</h3>
+        <p>Zap links to your phone as a companion device, the way WhatsApp’s own desktop app does. There’s no Zap account and no telemetry.</p>
+      </div>
+      <div>
+        <h3>Encrypted on your Mac</h3>
+        <p>Messages are stored in an encrypted archive on your disk. The key is in your Mac’s Keychain.</p>
+      </div>
+      <div>
+        <h3>Locked when you want</h3>
+        <p>Put single chats behind a code, or the whole app behind a password.</p>
+      </div>
+      <div>
+        <h3>Open to inspection</h3>
+        <p>The code is public under GPL-3.0. <a href="https://github.com/AdamAugustinsky/zap">Read it on GitHub</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup" class="setup">
+    <h2>Set up with one scan</h2>
+    <ol>
+      <li><h3>Install Zap</h3><p>Open the disk image and drag Zap to Applications. It’s signed by A3 Direct Solutions and notarized by Apple.</p></li>
+      <li><h3>Scan the code</h3><p>On your phone, open WhatsApp and go to Settings, Linked devices, Link a device. Point it at the code in Zap.</p></li>
+      <li><h3>Start typing</h3><p>Recent chats arrive first. Older messages come from your phone as you scroll up.</p></li>
     </ol>
   </section>
 
-  <section id="download" class="download glass">
-    <img src="/assets/icon-256.png" alt="" width="96" height="96">
-    <h2>Get Zap</h2>
-    <p>Signed by A3 Direct Solutions and notarized by Apple. Open the disk image and drag Zap to Applications.</p>
-    <a class="pill primary" href="https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" data-download>Download for Mac</a>
-    <p class="req">macOS 14 or later, on a Mac with Apple silicon (M1 or newer).<br><a href="https://github.com/AdamAugustinsky/zap/releases">All releases</a></p>
+  <section id="questions" class="questions">
+    <h2>Before you link your phone</h2>
+    <div>
+      <details open>
+        <summary>Could WhatsApp suspend my account for using Zap?</summary>
+        <p>It could. Zap is an unofficial client, and using one may be against WhatsApp’s terms of service. Use it at your own risk.</p>
+      </details>
+      <details>
+        <summary>What still needs my phone?</summary>
+        <p>Linking Zap and opening view-once messages. You can read locked chats in Zap, but you can’t send from them yet.</p>
+      </details>
+      <details>
+        <summary>Does anything leave my Mac besides my messages?</summary>
+        <p>Zap checks GitHub for updates. If you turn on AI access for a chat, what the agent reads goes to the company that runs its model. AI access is off until you turn it on.</p>
+      </details>
+      <details>
+        <summary>Does it run on an Intel Mac?</summary>
+        <p>No. Zap needs an M1 or newer and macOS 14 or later.</p>
+      </details>
+      <details>
+        <summary>What does it cost?</summary>
+        <p>Nothing. Zap is free and open source.</p>
+      </details>
+      <details id="measured">
+        <summary>How were the speed and memory measured?</summary>
+        <p>On 24 December 2026, with a development build of version 0.20.30 on a Mac mini (M4, 16&nbsp;GB) that was busy with other work. Zap opened its sample chats in 0.17 to 0.25 seconds over six launches. With a made-up account of 200 chats, it settled at 72&nbsp;MB. Your numbers will depend on your Mac and your account.</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="download" class="get">
+    <img src="/assets/icon-256.png" alt="" width="128" height="128" loading="lazy">
+    <h2>Put Zap in your Dock</h2>
+    <a class="button" href="https://github.com/AdamAugustinsky/zap/releases/latest/download/Zap.dmg" data-download>Download for Mac</a>
+    <p class="req">Free. macOS 14 or later, Apple silicon. <a href="https://github.com/AdamAugustinsky/zap/releases">See what’s new</a></p>
   </section>
 </main>
 
 <footer>
-  <p>Zap is an unofficial client and is not affiliated with WhatsApp or Meta. Using an unofficial client may be against WhatsApp's terms of service and could get an account suspended. Use it at your own risk. WhatsApp is a trademark of WhatsApp LLC.</p>
-  <p>Zap is based on <a href="https://github.com/crmne/zapfast">ZapFast</a> by Carmine Paolino, under the MIT licence, and built with <a href="https://github.com/AdamAugustinsky/go-native-ui">go-native-ui</a>. Its messaging core uses <a href="https://github.com/oxidezap/whatsapp-rust">whatsapp-rust</a>.</p>
-  <p>© 2026 A3 Direct Solutions LLP · <a href="https://a3lab.ai">A3 Lab</a></p>
+  <p>Zap is not affiliated with WhatsApp or Meta. WhatsApp is a trademark of WhatsApp LLC.</p>
+  <p>Zap began as a fork of <a href="https://github.com/crmne/zapfast">ZapFast</a> by Carmine Paolino. It connects through <a href="https://github.com/tulir/whatsmeow">whatsmeow</a> and is drawn with <a href="https://github.com/AdamAugustinsky/go-native-ui">go-native-ui</a>.</p>
+  <p>© 2026 A3 Direct Solutions LLP. Made by <a href="https://a3lab.ai">A3 Lab</a>.</p>
 </footer>
 </body>
 </html>

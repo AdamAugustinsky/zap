@@ -18,8 +18,8 @@ SQLCipher, and runs calls on its own Go call engine. There is no browser
 engine and no server in between.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/chat-dark.jpg">
-  <img src="site/public/assets/chat-light.jpg" alt="Zap showing the chat list and a conversation">
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/hero-dark.webp">
+  <img src="site/public/assets/hero-light.webp" alt="Zap with two chats side by side">
 </picture>
 
 Measured against upstream ZapFast's egui app on the same core, on an Apple M4
