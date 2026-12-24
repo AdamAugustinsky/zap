@@ -1,27 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- Zap's icon: one speech bubble split by a bolt into two voices. icon-1024.png is this file rendered at 1024 px. -->
 <defs>
+<path id="shape" d="M383.4 100 C301.8 100 261 100 217.1 113.9 C169.1 131.3 131.3 169.1 113.9 217.1 C100 261 100 301.8 100 383.4 V640.6 C100 722.2 100 763 113.9 806.9 C131.3 854.9 169.1 892.7 217.1 910.1 C261 924 301.8 924 383.4 924 H640.6 C722.2 924 763 924 806.9 910.1 C854.9 892.7 892.7 854.9 910.1 806.9 C924 763 924 722.2 924 640.6 V383.4 C924 301.8 924 261 910.1 217.1 C892.7 169.1 854.9 131.3 806.9 113.9 C763 100 722.2 100 640.6 100 Z"/>
+<path id="bubble" d="M214 510 A306 306 0 1 1 520 816 H268 Q214 816 214 762 Z"/>
 <linearGradient id="tile" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#F6FBF7"/>
-<stop offset="1" stop-color="#E6EFE9"/>
+<stop offset="0" stop-color="#FBFBF8"/>
+<stop offset="1" stop-color="#ECEEE8"/>
 </linearGradient>
-<linearGradient id="bolt" x1="560" y1="220" x2="640" y2="700" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#3BE28A"/>
-<stop offset="1" stop-color="#0F9D6B"/>
+<linearGradient id="edge" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#101814" stop-opacity="0.05"/>
+<stop offset="1" stop-color="#101814" stop-opacity="0.16"/>
 </linearGradient>
-<filter id="tileShadow" x="-30%" y="-30%" width="160%" height="170%">
-<feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
-<feOffset dy="8" result="off"/>
-<feFlood flood-color="#000000" flood-opacity="0.16"/>
-<feComposite in2="off" operator="in"/>
-<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+<linearGradient id="sage" x1="0" y1="240" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#8FAE9C"/>
+<stop offset="1" stop-color="#7C9D8A"/>
+</linearGradient>
+<linearGradient id="forest" x1="0" y1="240" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#2B4438"/>
+<stop offset="1" stop-color="#20352B"/>
+</linearGradient>
+<filter id="tileShadow" x="-20%" y="-20%" width="140%" height="140%">
+<feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.26"/>
 </filter>
-<!-- The bolt breaks the ring: a gap 110 px wider than the bolt's outline. -->
-<mask id="breach">
+<filter id="markShadow" x="-20%" y="-20%" width="140%" height="140%">
+<feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#101814" flood-opacity="0.14"/>
+</filter>
+<clipPath id="inTile"><use href="#shape"/></clipPath>
+<!-- The bolt is the gap between the halves: 64 px along the crack. -->
+<mask id="bolt">
 <rect width="1024" height="1024" fill="#FFFFFF"/>
-<path d="M645.2 204.7 L729.3 210.5 L618.2 376.8 L704.8 382.9 L502.9 639.7 L580.7 451.2 L484.2 444.5 Z" fill="#000000" stroke="#000000" stroke-width="110" stroke-linejoin="round"/>
+<path d="M700 128 L444 536 L596 484 L340 896" fill="none" stroke="#000000" stroke-width="64" stroke-miterlimit="8"/>
 </mask>
+<clipPath id="left"><path d="M0 0 H700 V128 L444 536 L596 484 L340 896 V1024 H0 Z"/></clipPath>
+<clipPath id="right"><path d="M1024 0 H700 V128 L444 536 L596 484 L340 896 V1024 H1024 Z"/></clipPath>
 </defs>
-<path d="M285.4 100 H738.6 A185.4 185.4 0 0 1 924 285.4 V738.6 A185.4 185.4 0 0 1 738.6 924 H285.4 A185.4 185.4 0 0 1 100 738.6 V285.4 A185.4 185.4 0 0 1 285.4 100 Z" fill="url(#tile)" filter="url(#tileShadow)"/>
-<path d="M293.8 667 A222 222 0 1 1 391.5 758.1 Q343.5 766.4 283.8 779.7 Q302 731.6 293.8 667 Z" fill="none" stroke="#12B26F" stroke-width="84" stroke-linejoin="round" mask="url(#breach)"/>
-<path d="M645.2 204.7 L729.3 210.5 L618.2 376.8 L704.8 382.9 L502.9 639.7 L580.7 451.2 L484.2 444.5 Z" fill="url(#bolt)" stroke="url(#bolt)" stroke-width="26" stroke-linejoin="round"/>
+<use href="#shape" fill="url(#tile)" filter="url(#tileShadow)"/>
+<g filter="url(#markShadow)"><g mask="url(#bolt)">
+<use href="#bubble" fill="url(#sage)" clip-path="url(#left)"/>
+<use href="#bubble" fill="url(#forest)" clip-path="url(#right)"/>
+</g></g>
+<use href="#shape" fill="none" stroke="url(#edge)" stroke-width="6" clip-path="url(#inTile)"/>
 </svg>
